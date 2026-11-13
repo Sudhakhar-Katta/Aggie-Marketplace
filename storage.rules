@@ -1,0 +1,18 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function student() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email.lower().matches('^[^@]+@ucdavis[.]edu$');
+    }
+    match /listings/{uid}/{listingId}/{imageId} {
+      allow read: if student();
+      allow create: if student() && request.auth.uid == uid
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if student() && request.auth.uid == uid;
+      allow update: if false;
+    }
+    match /{path=**} { allow read, write: if false; }
+  }
+}

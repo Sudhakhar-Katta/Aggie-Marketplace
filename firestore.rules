@@ -1,0 +1,129 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function student() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email.lower().matches('^[^@]+@ucdavis[.]edu$');
+    }
+    function self(uid) { return student() && request.auth.uid == uid; }
+    function unblocked(a, b) {
+      return !exists(/databases/$(database)/documents/users/$(a)/blocks/$(b))
+        && !exists(/databases/$(database)/documents/users/$(b)/blocks/$(a));
+    }
+    function validListing(data) {
+      return data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'createdAt', 'acceptedConversationId'])
+        && data.ownerId is string && data.ownerName is string && data.ownerName.size() > 0 && data.ownerName.size() <= 100
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 20 && data.description.size() <= 2000
+        && data.price is number && data.price >= 0 && data.price <= 10000
+        && data.category in ['Seating', 'Desks & tables', 'Beds', 'Storage', 'Lighting']
+        && data.condition in ['Like new', 'Good', 'Fair']
+        && data.area in ['Central Davis', 'North Davis', 'South Davis', 'West Davis', 'On campus']
+        && data.dimensions is string && data.dimensions.size() > 0 && data.dimensions.size() <= 100
+        && data.imageUrls is list && data.imageUrls.size() >= 1 && data.imageUrls.size() <= 4
+        && data.imageUrls[0] is string
+        && (data.imageUrls.size() < 2 || data.imageUrls[1] is string)
+        && (data.imageUrls.size() < 3 || data.imageUrls[2] is string)
+        && (data.imageUrls.size() < 4 || data.imageUrls[3] is string)
+        && data.status in ['available', 'reserved', 'sold'] && data.createdAt is number;
+    }
+    function ownerListingUpdate(id) {
+      let next = request.resource.data;
+      return self(resource.data.ownerId)
+        && next.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'acceptedConversationId'])
+        && (
+          (next.status == resource.data.status && !next.diff(resource.data).affectedKeys().hasAny(['acceptedConversationId']))
+          || (resource.data.status == 'available' && next.status == 'sold' && !next.diff(resource.data).affectedKeys().hasAny(['acceptedConversationId']))
+          || (resource.data.status == 'available' && next.status == 'reserved'
+            && next.acceptedConversationId is string
+            && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.requestStatus == 'accepted'
+            && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.listingId == id
+            && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.sellerId == request.auth.uid)
+        );
+    }
+    function buyerCompletes(id) {
+      let conversation = resource.data.acceptedConversationId;
+      return student() && resource.data.status == 'reserved' && request.resource.data.status == 'sold'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && get(/databases/$(database)/documents/conversations/$(conversation)).data.buyerId == request.auth.uid
+        && get(/databases/$(database)/documents/conversations/$(conversation)).data.listingId == id
+        && getAfter(/databases/$(database)/documents/conversations/$(conversation)).data.requestStatus == 'completed';
+    }
+    match /listings/{id} {
+      allow read: if student();
+      allow create: if student() && validListing(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'available'
+        && !request.resource.data.keys().hasAny(['acceptedConversationId']);
+      allow update: if student() && validListing(request.resource.data) && (ownerListingUpdate(id) || buyerCompletes(id));
+      allow delete: if false;
+    }
+    match /users/{uid} {
+      allow read, write: if false;
+      match /{kind}/{id} {
+        allow read, delete: if self(uid) && kind in ['saved', 'skipped', 'blocks'];
+        allow create, update: if self(uid) && kind in ['saved', 'skipped', 'blocks']
+          && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt is number
+          && (kind != 'blocks' || uid != id);
+      }
+    }
+    match /conversations/{id} {
+      function participant() { return student() && request.auth.uid in resource.data.participantIds; }
+      function validConversation(data) {
+        return data.keys().hasOnly(['listingId', 'listingTitle', 'buyerId', 'sellerId', 'participantIds', 'buyerName', 'sellerName', 'createdAt', 'requestStatus'])
+          && data.listingId is string && data.listingTitle is string && data.listingTitle.size() <= 100
+          && data.buyerId is string && data.sellerId is string && data.buyerId != data.sellerId
+          && data.participantIds == [data.buyerId, data.sellerId]
+          && data.buyerName is string && data.buyerName.size() > 0 && data.buyerName.size() <= 100
+          && data.sellerName is string && data.sellerName.size() > 0 && data.sellerName.size() <= 100
+          && data.createdAt is number && data.requestStatus in ['none', 'pending', 'accepted', 'declined', 'cancelled', 'completed'];
+      }
+      function validTransition() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let listing = get(/databases/$(database)/documents/listings/$(before.listingId)).data;
+        let nextListing = getAfter(/databases/$(database)/documents/listings/$(before.listingId)).data;
+        return after.diff(before).affectedKeys().hasOnly(['requestStatus']) && unblocked(before.buyerId, before.sellerId) && (
+          (request.auth.uid == before.buyerId && before.requestStatus == 'none' && after.requestStatus == 'pending' && listing.status == 'available')
+          || (request.auth.uid == before.buyerId && before.requestStatus == 'pending' && after.requestStatus == 'cancelled')
+          || (request.auth.uid == before.sellerId && before.requestStatus == 'pending' && after.requestStatus == 'declined')
+          || (request.auth.uid == before.sellerId && before.requestStatus == 'pending' && after.requestStatus == 'accepted'
+            && listing.status == 'available' && nextListing.status == 'reserved' && nextListing.acceptedConversationId == id)
+          || (request.auth.uid == before.buyerId && before.requestStatus == 'accepted' && after.requestStatus == 'completed'
+            && listing.status == 'reserved' && listing.acceptedConversationId == id && nextListing.status == 'sold')
+        );
+      }
+      allow get: if student() && (!exists(/databases/$(database)/documents/conversations/$(id)) || request.auth.uid in resource.data.participantIds);
+      allow list: if participant();
+      allow create: if student() && validConversation(request.resource.data)
+        && request.resource.data.buyerId == request.auth.uid && request.resource.data.requestStatus == 'none'
+        && id == request.resource.data.listingId + '_' + request.auth.uid
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerId == request.resource.data.sellerId
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.title == request.resource.data.listingTitle
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerName == request.resource.data.sellerName
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
+        && unblocked(request.resource.data.buyerId, request.resource.data.sellerId);
+      allow update: if participant() && validConversation(request.resource.data) && validTransition();
+      allow delete: if false;
+      match /messages/{messageId} {
+        function parent() { return get(/databases/$(database)/documents/conversations/$(id)).data; }
+        allow read: if student() && request.auth.uid in parent().participantIds;
+        allow create: if student() && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt is number;
+        allow update, delete: if false;
+      }
+    }
+    match /reports/{id} {
+      allow create: if student() && request.resource.data.keys().hasOnly(['reporterId', 'listingId', 'reason', 'createdAt', 'status'])
+        && request.resource.data.reporterId == request.auth.uid && request.resource.data.listingId is string
+        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && request.resource.data.reason is string && request.resource.data.reason.size() >= 10 && request.resource.data.reason.size() <= 1000
+        && request.resource.data.createdAt is number && request.resource.data.status == 'open';
+      // Reports are reviewed through trusted administrative tooling; students cannot enumerate them.
+      allow read, update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

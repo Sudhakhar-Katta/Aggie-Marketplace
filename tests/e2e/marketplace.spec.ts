@@ -1,0 +1,120 @@
+import { test, expect } from "@playwright/test";
+
+for (const width of [375, 768, 1280]) {
+  test(`browse layout at ${width}px has no overflow and correct navigation`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Make yourselfat home.");
+    await expect(page.locator(".listing-card")).toHaveCount(8);
+    const firstPhoto = page.locator(".listing-card img").first();
+    await expect(firstPhoto).toHaveJSProperty("complete", true);
+    expect(await firstPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(page.getByRole("navigation", { name: width < 768 ? "Mobile navigation" : "Main navigation", exact: true })).toBeVisible();
+    const lastPhoto = page.locator(".listing-card img").last();
+    await lastPhoto.scrollIntoViewIfNeeded();
+    await expect(lastPhoto).toHaveJSProperty("complete", true);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.screenshot({ path: `test-results/browse-${width}.png`, fullPage: true });
+  });
+}
+test("search, free budget filter, empty state and reset", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("searchbox", { name: "Search furniture" }).fill("solid wood");
+  await expect(page.locator(".listing-card")).toHaveCount(1);
+  await page.getByRole("button", { name: "Free", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "No furniture matches just yet." })).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await expect(page.locator(".listing-card")).toHaveCount(8);
+});
+test("saving persists through refresh and can be undone", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Save Compact linen loveseat", exact: true }).click();
+  await page.goto("/saved");
+  await expect(page.locator(".listing-card")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Compact linen loveseat" })).toBeVisible();
+  await page.getByRole("button", { name: "Unsave Compact linen loveseat", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Your next favorite is out there." })).toBeVisible();
+});
+test("Discover supports keyboard save/skip with retained focus", async ({ page }) => {
+  await page.goto("/discover");
+  const deck = page.getByRole("region", { name: /^Discover furniture/ });
+  const first = await page.locator(".discover-card h2").innerText();
+  await deck.focus(); await page.keyboard.press("ArrowRight");
+  await expect(deck).toBeFocused();
+  await expect(page.locator(".discover-card h2")).not.toHaveText(first);
+  await page.keyboard.press("ArrowLeft");
+  await page.goto("/saved");
+  await expect(page.getByRole("heading", { name: first, exact: true })).toBeVisible();
+  await expect(page.locator(".listing-card")).toHaveCount(1);
+});
+test("Discover supports mouse dragging right to save and left to skip", async ({ page }) => {
+  await page.goto("/discover");
+  const first = await page.locator(".discover-card h2").innerText();
+  async function drag(offset: number) {
+    const box = (await page.locator(".discover-card img").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + offset, box.y + box.height / 2, { steps: 12 });
+    await page.mouse.up();
+  }
+  await drag(150);
+  await expect(page.locator(".discover-card h2")).not.toHaveText(first);
+  const second = await page.locator(".discover-card h2").innerText();
+  await drag(-150);
+  await expect(page.locator(".discover-card h2")).not.toHaveText(second);
+  await page.goto("/saved");
+  await expect(page.locator(".listing-card")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: first, exact: true })).toBeVisible();
+});
+test("Discover supports a phone touch swipe", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto("/discover");
+  const first = await page.locator(".discover-card h2").innerText();
+  const box = (await page.locator(".discover-card img").boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (const offset of [20, 50, 80, 110, 140]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + offset, y }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.locator(".discover-card h2")).not.toHaveText(first);
+  await page.goto("/saved");
+  await expect(page.getByRole("heading", { name: first, exact: true })).toBeVisible();
+});
+test("create, edit and archive a local preview listing", async ({ page }) => {
+  await page.goto("/sell");
+  const png = await page.evaluate(() => { const canvas = document.createElement("canvas"); canvas.width = 40; canvas.height = 40; const context = canvas.getContext("2d")!; context.fillStyle = "#0066ff"; context.fillRect(0, 0, 40, 40); return canvas.toDataURL("image/png").split(",")[1]; });
+  await page.getByLabel(/^Photos/).setInputFiles({ name: "chair.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await page.getByLabel("Listing title").fill("My study chair");
+  await page.getByLabel(/^Price/).fill("24.50");
+  await page.getByLabel(/^Dimensions/).fill("20 × 20 × 30 in");
+  await page.getByLabel("Tell us about it").fill("Comfortable study chair with a few small marks from everyday use.");
+  await page.getByRole("button", { name: "Create preview listing" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("My study chair");
+  await expect(page.locator(".detail-price")).toHaveText("$24.50");
+  await page.getByRole("link", { name: "Edit listing", exact: true }).click();
+  await page.getByLabel("Listing title").fill("Updated study chair");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Updated study chair");
+  await page.getByRole("button", { name: "Mark as sold" }).click();
+  await expect(page.getByText("Found a new home", { exact: true })).toBeVisible();
+});
+test("preview messaging, purchase requests, reporting and blocking are explicit", async ({ page }) => {
+  await page.goto("/listings/sample-1");
+  await page.getByRole("button", { name: "Report listing" }).click();
+  await page.getByLabel("What should a moderator know?").fill("This is a sample report for a concerning listing.");
+  await page.getByRole("button", { name: "Submit report" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "not been sent to a moderator" })).toBeVisible();
+  await page.getByRole("button", { name: "Message seller" }).click();
+  await expect(page.getByText("Preview conversation.", { exact: false })).toBeVisible();
+  await page.getByLabel("Message", { exact: true }).fill("Is this available for pickup this weekend?");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByRole("log")).toContainText("Is this available for pickup this weekend?");
+  await page.getByRole("button", { name: "Request to buy" }).click();
+  await expect(page.getByRole("button", { name: "Cancel request" })).toBeVisible();
+  await page.getByRole("button", { name: "Block", exact: true }).click();
+  await expect(page.getByText("You’ve blocked this student.", { exact: false })).toBeVisible();
+  await page.goto("/"); await expect(page.getByRole("heading", { name: "Compact linen loveseat", exact: true })).toHaveCount(0);
+});
