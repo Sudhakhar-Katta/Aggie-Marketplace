@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { canTransition, checkMessage, defaultFilters, filterListings, isStudent, meetupSpots, shippingRulesPattern, priceLabel, validateListing, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, canTransition, checkMessage, defaultFilters, filterListings, isStudent, meetupSpots, shippingRulesPattern, priceLabel, validateListing, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Shields Library entrance", dimensions: "40 × 22 × 29 in" };
-const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, ...values });
+const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
 test("only verified exact university-domain emails count as student accounts", () => {
   assert.equal(isStudent("aggie@ucdavis.edu", true), true);
   assert.equal(isStudent("aggie@UCDAVIS.EDU", true), true);
@@ -21,7 +21,7 @@ test("listing validation handles free furniture, cents, malformed prices and pri
   assert.ok(validateListing({ ...input, dimensions: "" }));
 });
 test("search and filters combine, preserve free prices, and exclude unavailable listings", () => {
-  const listings = [fixture("free", { price: 0 }), fixture("cheap", { price: 20 }), fixture("expensive", { price: 80 }), fixture("sold", { price: 5, status: "sold" })];
+  const listings = [fixture("free", { price: 0 }), fixture("cheap", { price: 20 }), fixture("expensive", { price: 80 }), fixture("sold", { price: 5, status: "sold" }), fixture("reported", { price: 1, hidden: true, reportCount: 3 })];
   assert.deepEqual(filterListings(listings, { ...defaultFilters, maxPrice: 0 }).map(item => item.id), ["free"]);
   assert.deepEqual(filterListings(listings, { ...defaultFilters, search: "WOOD desk", maxPrice: 25 }).map(item => item.id), ["free", "cheap"]);
   assert.deepEqual(filterListings(listings, { ...defaultFilters, category: "Seating" }), []);
@@ -58,4 +58,9 @@ test("chat blocks shipping and delivery requests without flagging ordinary picku
 test("the Firestore rules enforce the same shipping pattern as the client", () => {
   const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
   assert.ok(rules.includes(`.matches('${shippingRulesPattern.replace(/\\/g, "\\\\")}')`));
+});
+test("the third report hides a listing, and reports never un-hide it", () => {
+  assert.deepEqual(afterReport({ hidden: false, reportCount: 0 }), { hidden: false, reportCount: 1 });
+  assert.deepEqual(afterReport({ hidden: false, reportCount: 2 }), { hidden: true, reportCount: 3 });
+  assert.deepEqual(afterReport({ hidden: true, reportCount: 0 }), { hidden: true, reportCount: 1 });
 });

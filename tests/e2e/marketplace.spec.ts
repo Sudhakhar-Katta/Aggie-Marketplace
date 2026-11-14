@@ -106,9 +106,13 @@ test("preview messaging, purchase requests, reporting and blocking are explicit"
   await page.getByRole("button", { name: "Report listing" }).click();
   await page.getByLabel("What should a moderator know?").fill("This is a sample report for a concerning listing.");
   await page.getByRole("button", { name: "Submit report" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "not been sent to a moderator" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Preview report saved in this browser" })).toBeVisible();
   await page.getByRole("button", { name: "Message seller" }).click();
   await expect(page.getByText("Preview conversation.", { exact: false })).toBeVisible();
+  await page.getByLabel("Message", { exact: true }).fill("Could you ship it to my apartment instead?");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "pickup only" })).toBeVisible();
+  await expect(page.getByRole("log")).not.toContainText("ship it to my apartment");
   await page.getByLabel("Message", { exact: true }).fill("Is this available for pickup this weekend?");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByRole("log")).toContainText("Is this available for pickup this weekend?");
@@ -117,4 +121,21 @@ test("preview messaging, purchase requests, reporting and blocking are explicit"
   await page.getByRole("button", { name: "Block", exact: true }).click();
   await expect(page.getByText("You’ve blocked this student.", { exact: false })).toBeVisible();
   await page.goto("/"); await expect(page.getByRole("heading", { name: "Compact linen loveseat", exact: true })).toHaveCount(0);
+});
+test("reports reach the moderation page, where an admin can hide and restore a listing", async ({ page }) => {
+  await page.goto("/listings/sample-2");
+  await expect(page.getByText("Shields Library entrance", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Report listing" }).click();
+  await page.getByLabel("What should a moderator know?").fill("Asked me to pay before pickup.");
+  await page.getByRole("button", { name: "Submit report" }).click();
+  await page.getByRole("link", { name: "Moderation", exact: true }).click();
+  const card = page.getByRole("article", { name: "Review Solid wood study desk" });
+  await expect(card).toContainText("Asked me to pay before pickup.");
+  await card.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Hidden, waiting for review (1)" })).toBeVisible();
+  await page.goto("/"); await expect(page.locator(".listing-card")).toHaveCount(7);
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Restore listing" }).click();
+  await expect(page.getByRole("heading", { name: "Hidden, waiting for review (0)" })).toBeVisible();
+  await page.goto("/"); await expect(page.locator(".listing-card")).toHaveCount(8);
 });

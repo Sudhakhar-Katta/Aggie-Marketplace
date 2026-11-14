@@ -21,6 +21,20 @@ export interface Listing {
   status: ListingStatus;
   createdAt: number;
   acceptedConversationId?: string;
+  /** Hidden while a moderator reviews reports. Only the owner and admins can still see it. */
+  hidden: boolean;
+  /** Open reports from different students; at REPORTS_TO_HIDE the listing is hidden automatically. */
+  reportCount: number;
+}
+export const REPORTS_TO_HIDE = 3;
+export type ReportStatus = "open" | "dismissed" | "actioned";
+export interface Report { id: string; reporterId: string; listingId: string; reason: string; createdAt: number; status: ReportStatus }
+/** Report document id: one report per student per listing (enforced by firestore.rules). */
+export const reportId = (listingId: string, uid: string) => `${listingId}_${uid}`;
+/** What a new report does to the listing: count +1, hide at the threshold, never un-hide. */
+export function afterReport(listing: Pick<Listing, "hidden" | "reportCount">): Pick<Listing, "hidden" | "reportCount"> {
+  const reportCount = listing.reportCount + 1;
+  return { reportCount, hidden: listing.hidden || reportCount >= REPORTS_TO_HIDE };
 }
 export type ListingInput = Pick<Listing, "title" | "description" | "price" | "category" | "condition" | "area" | "dimensions">;
 export interface Filters {
@@ -64,7 +78,7 @@ export function validateListing(input: ListingInput): string | null {
 }
 export function filterListings(listings: Listing[], filters: Filters, saved: string[] = []): Listing[] {
   const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const results = listings.filter(item => item.status === "available"
+  const results = listings.filter(item => item.status === "available" && !item.hidden
     && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
     && (filters.category === "All furniture" || item.category === filters.category)
     && (filters.maxPrice === null || item.price <= filters.maxPrice)

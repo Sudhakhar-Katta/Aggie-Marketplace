@@ -49,10 +49,25 @@ Firestore collections:
 - `users/{uid}/saved`, `/skipped`, `/blocks`: private preferences; readable/writable only by that student.
 - `conversations/{listingId_buyerId}`: fixed buyer/seller membership and purchase status. Participant-constrained queries use `array-contains`.
 - `conversations/{id}/messages`: immutable, sender-attributed messages; only participants can read. Blocking in either direction prevents sending and new request transitions.
-- `reports/{id}`: student-submitted, write-only reports. Review through trusted administrative Firebase tooling; no student-accessible moderation dashboard is included.
+- `reports/{listingId_uid}`: one report per student per listing, never on your own listing. Written in the same batch that adds 1 to the listing's `reportCount`; the third open report must set `hidden: true`. Students cannot read reports; admins can read them and close them as `dismissed` or `actioned`.
+- `admins/{uid}`: marks a moderator. Create it by hand in the Firebase console (any field, e.g. `createdAt`); nobody can write it from the app.
+- `listings.hidden` / `listings.reportCount`: hidden listings are readable only by their owner and admins, so browse queries filter `hidden == false` (composite index in `firestore.indexes.json`).
 - Storage `listings/{ownerId}/{listingId}/{imageId}`: verified-student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
 
 Purchase requests follow `none → pending → accepted → completed`, with buyer cancellation or seller decline while pending. Only sellers accept, only buyers confirm pickup completion. Acceptance atomically reserves the listing and pins the accepted conversation; completion atomically marks it sold. Archiving an available listing marks it sold instead of deleting the reference. No payment processing or escrow is implemented. External payments are explicitly unverified.
+
+## Moderation (`/admin`)
+
+Listings are hidden automatically after 3 reports from different students. Admins see a **Moderation** link (top nav on wide screens, profile page everywhere) and can:
+
+- **Restore listing / Dismiss reports**: make it visible again and close its reports. Those students can't report it a second time.
+- **Hide**: hide a reported listing before it reaches 3 reports.
+- **Take down**: archive it (marked sold, stays hidden), closing its reports.
+- **Hide all from seller**: hide every other listing from that seller. To stop someone from signing in, disable their account in Firebase console → Authentication (the page shows their user ID).
+
+To make someone an admin: they sign in once, then in Firebase console → Firestore create a document `admins/<their uid>` (the uid is in Authentication → Users). In the local preview, everyone can open `/admin` and reports stay in the browser.
+
+Other safety rules: sellers pick one of six public campus meetup spots (`meetupSpots` in `src/lib/domain.ts`, mirrored in `firestore.rules`), and chat messages asking to ship, mail or deliver an item are rejected both in the app and by `firestore.rules`.
 
 ## Verification
 

@@ -36,12 +36,12 @@ const navigation: { href: string; label: string; icon: IconName }[] = [
 ];
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { demo, saved, notice, notify, user } = useMarketplace();
+  const { demo, saved, notice, notify, user, admin } = useMarketplace();
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="header-inner">
       <Link href="/" className="brand" aria-label="Aggie Furniture Plus home"><span className="brand-mark"><Icon name="sofa" size={25} /></span><span>Aggie Furniture<span className="brand-plus"> Plus</span><small>A SECOND HOME FOR GOOD FURNITURE</small></span></Link>
-      <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}</Link>)}</nav>
+      <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}</Link>)}{admin && <Link className="nav-admin" href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>Moderation</Link>}</nav>
       <div className="header-actions"><Link className="button primary sell-link" href="/sell"><Icon name="plus" size={18} /><span>Sell furniture</span></Link><Link href="/profile" className="avatar" aria-label={user ? "Your profile" : "Student sign-in"}><Icon name="user" size={20} /></Link></div>
     </div></header>
     {demo && <div className="preview-banner">Local preview <span aria-hidden="true">·</span> Sample listings. Changes stay in this browser. <Link href="/profile">Connect your student account <span aria-hidden="true">↗</span></Link></div>}

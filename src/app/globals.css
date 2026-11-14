@@ -354,3 +354,29 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
   .empty-state .button { white-space:normal; }
 }
 @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } *,*::before,*::after { animation:none!important; transition:none!important; } }
+
+/* Moderation (/admin) */
+.review-section { margin-bottom:40px; }
+.review-section h2 { margin-bottom:16px; }
+.review-card { display:grid; grid-template-columns:120px 1fr; gap:16px; padding:16px; border:1px solid var(--border); border-radius:8px; margin-bottom:12px; background:white; }
+.review-card img { width:120px; height:100px; border-radius:4px; object-fit:cover; }
+.review-copy { min-width:0; }
+.review-title { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.review-title h3 { font-size:16px; }
+.review-badge { font-size:11px; font-weight:650; padding:2px 8px; border-radius:4px; background:#eaf6ef; color:var(--success); }
+.review-badge.is-hidden { background:#fff1f1; color:#a92323; }
+.review-copy .field-help { margin-top:4px; font-size:12px; }
+.review-reasons { margin:8px 0 0 18px; font-size:14px; }
+.review-reasons li { margin-bottom:4px; overflow-wrap:anywhere; }
+.review-reasons span { color:var(--muted); font-size:12px; }
+.review-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+.review-help { margin-top:12px; font-size:12px; color:var(--muted); }
+.review-help summary { cursor:pointer; min-height:32px; }
+.review-help code { overflow-wrap:anywhere; }
+@media (max-width: 767px) {
+  .review-card { grid-template-columns:1fr; }
+  .review-card img { width:100%; height:180px; }
+  .review-actions .button { flex:1 1 calc(50% - 8px); }
+}
+/* Not enough room in the tablet header; admins use the link on their profile page instead. */
+@media (max-width: 1023px) { .desktop-nav .nav-admin { display:none; } }

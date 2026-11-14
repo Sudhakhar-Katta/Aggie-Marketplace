@@ -14,5 +14,5 @@ const products = [
 export const sampleListings: Listing[] = products.map((item, index) => ({
   id: `sample-${index + 1}`, ownerId: `sample-seller-${index + 1}`, ownerName: ["Alex", "Jordan", "Sam", "Taylor"][index % 4],
   title: item.name, description: item.description, category: item.category, price: item.price, condition: item.condition,
-  area: item.area, dimensions: item.dimensions, imageUrls: [`/images/${item.photo}.png`], status: "available", createdAt: 1794200000000 - index * 3600000,
+  area: item.area, dimensions: item.dimensions, imageUrls: [`/images/${item.photo}.png`], status: "available", hidden: false, reportCount: 0, createdAt: 1794200000000 - index * 3600000,
 }));

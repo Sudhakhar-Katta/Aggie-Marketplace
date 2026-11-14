@@ -17,7 +17,7 @@ function authError(error: unknown): string {
   return code ? "Unable to complete sign-in. Check that email/password sign-in is enabled for this Firebase project." : (error as Error).message;
 }
 export function ProfilePage() {
-  const { demo, user, member, uid, listings, blocked, block, logOut, notify } = useMarketplace();
+  const { demo, user, member, uid, admin, listings, blocked, block, logOut, notify } = useMarketplace();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -58,7 +58,8 @@ export function ProfilePage() {
       }}>Forgot your password?</button></form></>}
     {error && <div role="alert" className="inline-error">{error}</div>}
     </section><section id="safety" className="profile-panel"><h2>A little care goes a long way.</h2><p>Email confirmation helps us keep this a student community. It does not guarantee anyone’s safety.</p><ul className="safety-list"><li>Meet only at the public campus spot on the listing. Never share your home address.</li><li>Meet in a public place where practical, and bring a friend for pickup.</li><li>Inspect the furniture and agree on payment before completing a transaction.</li><li>External payments are not verified or protected by this platform.</li><li>Report concerning listings and block unwanted contact.</li></ul></section></div>
-    {(demo || member) && <section className="own-listings"><div className="browse-heading"><h2>Your listings</h2><Link className="text-link" href="/sell">List an item<Icon name="plus" size={18} /></Link></div>{own.length ? own.map(listing => <article className="own-listing-row" key={listing.id}><FurniturePhoto src={listing.imageUrls[0]} title={listing.title} /><div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p>{priceLabel(listing.price)} · {listing.status}</p></div><Link className="button" href={`/sell?edit=${listing.id}`}>Edit</Link></article>) : <p className="info-note">A good piece deserves another chapter. Your listings will appear here.</p>}</section>}
+    {admin && <section className="own-listings"><div className="browse-heading"><h2>Moderation</h2><Link className="text-link" href="/admin">Review reported listings<Icon name="arrow" size={18} /></Link></div></section>}
+    {(demo || member) && <section className="own-listings"><div className="browse-heading"><h2>Your listings</h2><Link className="text-link" href="/sell">List an item<Icon name="plus" size={18} /></Link></div>{own.length ? own.map(listing => <article className="own-listing-row" key={listing.id}><FurniturePhoto src={listing.imageUrls[0]} title={listing.title} /><div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p>{priceLabel(listing.price)} · {listing.status}{listing.hidden ? " · hidden for review" : ""}</p></div><Link className="button" href={`/sell?edit=${listing.id}`}>Edit</Link></article>) : <p className="info-note">A good piece deserves another chapter. Your listings will appear here.</p>}</section>}
     {blocked.length > 0 && <section className="own-listings"><h2>Blocked students</h2>{blocked.map(otherId => <div key={otherId} className="own-listing-row"><p>Blocked student</p><button className="button" onClick={() => block(otherId).catch(error => notify(error.message))}>Unblock</button></div>)}</section>}
   </div></Shell>;
 }
