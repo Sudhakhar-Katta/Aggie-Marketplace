@@ -2,11 +2,11 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { areas, categories, conditions, type ListingInput } from "@/lib/domain";
+import { categories, conditions, meetupSpots, type ListingInput } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, FurniturePhoto, Icon, Shell } from "./ui";
 
-const initial: ListingInput = { title: "", description: "", price: 0, category: "Seating", condition: "Good", area: "Central Davis", dimensions: "" };
+const initial: ListingInput = { title: "", description: "", price: 0, category: "Seating", condition: "Good", area: meetupSpots[0], dimensions: "" };
 export function ListingForm() {
   const { listings, uid, demo, loading, saveListing } = useMarketplace();
   const editId = useSearchParams().get("edit");
@@ -34,7 +34,7 @@ export function ListingForm() {
       <label className="form-field">Price ($)<input required type="number" min="0" max="10000" step="0.01" value={Number.isNaN(input.price) ? "" : input.price} onChange={event => update({ price: event.target.value === "" ? NaN : Number(event.target.value) })} /><small>Enter 0 to give it away for free.</small></label>
       <label className="form-field">Category<select value={input.category} onChange={event => update({ category: event.target.value as ListingInput["category"] })}>{categories.slice(1).map(category => <option key={category}>{category}</option>)}</select></label>
       <label className="form-field">Condition<select value={input.condition} onChange={event => update({ condition: event.target.value as ListingInput["condition"] })}>{conditions.map(condition => <option key={condition}>{condition}</option>)}</select></label>
-      <label className="form-field">General pickup area<select value={input.area} onChange={event => update({ area: event.target.value })}>{areas.map(area => <option key={area}>{area}</option>)}</select><small>Keep your exact address private.</small></label>
+      <label className="form-field">Public meetup spot<select value={input.area} onChange={event => update({ area: event.target.value })}>{meetupSpots.map(spot => <option key={spot}>{spot}</option>)}</select><small>Pickup only, at a public campus spot. Never share your home address.</small></label>
       <label className="form-field full">Dimensions<input required maxLength={100} value={input.dimensions} onChange={event => update({ dimensions: event.target.value })} placeholder="Width × depth × height, including units" /><small>Help another student know if it fits.</small></label>
       <label className="form-field full">Tell us about it<textarea required minLength={20} maxLength={2000} rows={5} value={input.description} onChange={event => update({ description: event.target.value })} placeholder="Materials, wear, and anything a buyer should know…" /></label>
     </div><div className="form-actions"><Link href={existing ? `/listings/${existing.id}` : "/"} className="button">Cancel</Link><button className="button primary" disabled={busy} type="submit">{busy ? "Saving…" : existing ? "Save changes" : demo ? "Create preview listing" : "Publish listing"}<Icon name="arrow" size={18} /></button></div></form></>}

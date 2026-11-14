@@ -7,7 +7,7 @@ import { ref, uploadBytes, getBytes, deleteObject } from "firebase/storage";
 let env;
 const projectId = "demo-aggie-furniture-plus";
 const student = uid => env.authenticatedContext(uid, { email: `${uid}@ucdavis.edu`, email_verified: true });
-const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 20 × 30 in", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1 };
+const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Shields Library entrance", dimensions: "40 × 20 × 30 in", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1 };
 const conversation = { listingId: "desk", listingTitle: listing.title, buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], buyerName: "Buyer", sellerName: "Seller", requestStatus: "none", createdAt: 1 };
 before(async () => {
   env = await initializeTestEnvironment({ projectId,

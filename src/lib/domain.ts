@@ -1,6 +1,8 @@
 export const categories = ["All furniture", "Seating", "Desks & tables", "Beds", "Storage", "Lighting"] as const;
 export const conditions = ["Like new", "Good", "Fair"] as const;
-export const areas = ["Central Davis", "North Davis", "South Davis", "West Davis", "On campus"] as const;
+// Public, well-trafficked campus spots. Sellers pick one; exact home addresses are never collected.
+// Keep in sync with the `area` list in firestore.rules (tests/domain.test.ts checks this).
+export const meetupSpots = ["Shields Library entrance", "Memorial Union (MU) plaza", "ARC entrance", "The Silo", "Tercero Residence Halls", "UC Davis Police Dept. lobby"] as const;
 export type Category = Exclude<(typeof categories)[number], "All furniture">;
 export type Condition = (typeof conditions)[number];
 export type ListingStatus = "available" | "reserved" | "sold";
@@ -56,7 +58,7 @@ export function validateListing(input: ListingInput): string | null {
   if (!Number.isFinite(input.price) || input.price < 0 || input.price > 10000 || Math.abs(Math.round(input.price * 100) - input.price * 100) > 0.000001) return "Enter a price from $0 to $10,000, with up to two decimal places.";
   if (!categories.slice(1).includes(input.category)) return "Choose a furniture category.";
   if (!conditions.includes(input.condition)) return "Choose the item's condition.";
-  if (!areas.some(area => area === input.area)) return "Choose a general pickup area.";
+  if (!meetupSpots.some(spot => spot === input.area)) return "Choose a public meetup spot.";
   if (!input.dimensions.trim() || input.dimensions.length > 100) return "Add item dimensions (up to 100 characters).";
   return null;
 }

@@ -18,7 +18,7 @@ service cloud.firestore {
         && data.price is number && data.price >= 0 && data.price <= 10000
         && data.category in ['Seating', 'Desks & tables', 'Beds', 'Storage', 'Lighting']
         && data.condition in ['Like new', 'Good', 'Fair']
-        && data.area in ['Central Davis', 'North Davis', 'South Davis', 'West Davis', 'On campus']
+        && data.area in ['Shields Library entrance', 'Memorial Union (MU) plaza', 'ARC entrance', 'The Silo', 'Tercero Residence Halls', 'UC Davis Police Dept. lobby']
         && data.dimensions is string && data.dimensions.size() > 0 && data.dimensions.size() <= 100
         && data.imageUrls is list && data.imageUrls.size() >= 1 && data.imageUrls.size() <= 4
         && data.imageUrls[0] is string
