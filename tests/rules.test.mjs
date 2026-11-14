@@ -58,6 +58,14 @@ test("messages are participant-only and cannot forge the sender", async () => {
   await assertFails(getDocs(collection(stranger, "conversations/desk_buyer/messages")));
   await assertSucceeds(getDocs(query(collection(buyer, "conversations"), where("participantIds", "array-contains", "buyer"))));
 });
+test("messages asking for shipping or delivery are rejected by the rules", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  for (const [i, text] of ["Can you ship it to me?", "Please DELIVER it to my dorm", "I'll pay for FedEx", "mail it\nto me", "send it   to Sacramento"].entries()) {
+    await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/ship${i}`), { senderId: "buyer", text, createdAt: 1 }));
+  }
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok"), { senderId: "buyer", text: "Can I pick it up at Shields Library on Saturday? Our relationship with pick-ups is great.", createdAt: 1 }));
+});
 test("blocking either direction prevents new messages and requests", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);

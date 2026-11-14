@@ -82,3 +82,14 @@ export function canTransition(status: RequestStatus, next: RequestStatus, role: 
   if (role === "buyer") return (status === "none" && next === "pending") || (status === "pending" && next === "cancelled") || (status === "accepted" && next === "completed");
   return status === "pending" && (next === "accepted" || next === "declined");
 }
+// Pickup only: chat messages that ask to ship, mail or deliver an item are rejected.
+// Enforced here (friendly error) and in firestore.rules (cannot be bypassed); a unit test keeps the two in sync.
+export const shippingTerms = ["ship", "ships", "shipped", "shipping", "deliver", "delivers", "delivered", "delivering", "delivery", "deliveries", "courier", "fedex", "usps", "dhl", "by ups", "via ups", "mail it", "mail me", "send it to", "send it via"] as const;
+export const shippingRulesPattern = `(?s).*\\b(${shippingTerms.map(term => term.replace(/ /g, "\\s+")).join("|")})\\b.*`;
+const shippingPattern = new RegExp(shippingRulesPattern.replace("(?s)", ""), "is");
+export function checkMessage(text: string): string | null {
+  const body = text.trim();
+  if (!body || body.length > 2000) return "Messages must be 1–2,000 characters.";
+  if (shippingPattern.test(body.toLowerCase())) return "This marketplace is pickup only. Shipping, mailing and delivery aren’t allowed, so please agree on a public campus meetup instead.";
+  return null;
+}

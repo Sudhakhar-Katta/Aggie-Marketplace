@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { canTransition, defaultFilters, filterListings, isStudent, meetupSpots, priceLabel, validateListing, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { canTransition, checkMessage, defaultFilters, filterListings, isStudent, meetupSpots, shippingRulesPattern, priceLabel, validateListing, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Shields Library entrance", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, ...values });
@@ -49,4 +49,13 @@ test("meetup spots are public campus places and match the Firestore rules", () =
   const ruleSpots = /data\.area in \[([^\]]+)\]/.exec(rules)![1].split(",").map(spot => spot.trim().slice(1, -1));
   assert.deepEqual(ruleSpots, [...meetupSpots]);
   for (const spot of meetupSpots) assert.doesNotMatch(spot, /\d/); // no street addresses
+});
+test("chat blocks shipping and delivery requests without flagging ordinary pickup talk", () => {
+  for (const text of ["Can you ship it to my dorm?", "Please DELIVER it", "mail it to me", "I can pay for FedEx", "send it to Sacramento", "Could you deliver\nit?"]) assert.ok(checkMessage(text), text);
+  for (const text of ["Is this still available? I can pick it up at the MU.", "Our relationship with this desk is over", "Great for pick-ups", "Ups and downs of moving"]) assert.equal(checkMessage(text), null, text);
+  assert.ok(checkMessage("   ")); assert.ok(checkMessage("x".repeat(2001)));
+});
+test("the Firestore rules enforce the same shipping pattern as the client", () => {
+  const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
+  assert.ok(rules.includes(`.matches('${shippingRulesPattern.replace(/\\/g, "\\\\")}')`));
 });
