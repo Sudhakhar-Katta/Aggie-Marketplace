@@ -42,6 +42,19 @@ test("saved items and block lists remain private", async () => {
   await assertFails(getDocs(collection(stranger, "users/buyer/saved")));
   await assertFails(setDoc(doc(stranger, "users/buyer/blocks/seller"), { createdAt: 1 }));
 });
+test("preference models and event snapshots are private and cannot be forged", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'userPreferences/buyer'), { weights: [0], interactionCount: 0 });
+    await setDoc(doc(context.firestore(), 'userPreferences/buyer/events/one'), { choice: 'skip' });
+  });
+  const buyer = student('buyer').firestore(), stranger = student('stranger').firestore();
+  await assertSucceeds(getDoc(doc(buyer, 'userPreferences/buyer')));
+  await assertSucceeds(getDoc(doc(buyer, 'userPreferences/buyer/events/one')));
+  await assertFails(getDoc(doc(stranger, 'userPreferences/buyer')));
+  await assertFails(getDocs(collection(stranger, 'userPreferences/buyer/events')));
+  await assertFails(setDoc(doc(buyer, 'userPreferences/buyer'), { weights: [999] }));
+  await assertFails(setDoc(doc(buyer, 'userPreferences/buyer/events/forged'), { choice: 'selectedA' }));
+});
 test("conversation creation binds seller and participants to the listing", async () => {
   const buyer = student("buyer").firestore();
   await assertSucceeds(getDoc(doc(buyer, "conversations/desk_buyer")));

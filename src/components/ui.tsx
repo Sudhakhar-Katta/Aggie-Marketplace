@@ -71,12 +71,18 @@ export function ListingCard({ listing }: { listing: Listing }) {
     <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p></div>
   </article>;
 }
+export function FurnitureGrid({ listings }: { listings: Listing[] }) {
+  return <div className="furniture-grid">{listings.map(listing => <ListingCard key={listing.id} listing={listing} />)}</div>;
+}
+export function LoadingState({ label = 'Loading furniture', count = 6 }: { label?: string; count?: number }) {
+  return <div role="status" aria-label={label} className={`skeleton-grid ${count === 2 ? 'comparison-skeleton' : ''}`}><span className="sr-only">{label}</span>{Array.from({ length: count }, (_, i) => <div aria-hidden="true" className="skeleton" key={i} />)}</div>;
+}
 export function EmptyState({ icon = "sofa", title, children, action }: { icon?: IconName; title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return <div className="empty-state"><span className="empty-icon"><Icon name={icon} size={32} /></span><h2>{title}</h2><p>{children}</p>{action}</div>;
 }
 export function AccessGate({ children }: { children: React.ReactNode }) {
   const { demo, member, loading } = useMarketplace();
-  if (loading) return <div className="skeleton-grid" aria-label="Loading marketplace">{Array.from({ length: 6 }, (_, i) => <div className="skeleton" key={i} />)}</div>;
+  if (loading) return <LoadingState label="Loading marketplace" />;
   if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<Link href="/profile" className="button primary">Sign in with your UC Davis email<Icon name="arrow" size={18} /></Link>}>Verify your university email to browse furniture and connect with other Aggies.</EmptyState>;
   return children;
 }

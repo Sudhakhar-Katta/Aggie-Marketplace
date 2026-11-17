@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
+import type { Listing } from '../src/lib/domain.ts';
+const a: Listing = { id: 'a', ownerId: 'seller', ownerName: 'Seller', title: 'Desk', description: '', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '', imageUrls: [], status: 'available', createdAt: 1 };
+const b: Listing = { ...a, id: 'b', price: 400, category: 'Seating', condition: 'Like new' };
+test('deterministic bounded features, unknowns and invalid values', () => {
+  assert.deepEqual(encode(a), encode(a)); assert.equal(encode(a).length, 13);
+  assert.equal(encode({ ...a, category: 'unknown' as Listing['category'] })[8], 1);
+  assert.equal(encode({ ...a, price: undefined as unknown as number })[2], 1);
+  for (const price of [NaN, Infinity, -1]) assert.throws(() => encode({ ...a, price }));
+  assert.throws(() => predict(initialState(), [], encode(a)));
+  assert.throws(() => validateState({ ...initialState(), featureSchemaVersion: 2 }));
+  assert.throws(() => validateState({ ...initialState(), weights: Array(13).fill(NaN) }));
+  assert.throws(() => constraints({ maxPrice: Infinity }));
+});
+test('independent students learn opposite rankings and skip does not train', () => {
+  const original = initialState(), x = encode(a), y = encode(b);
+  assert.equal(predict(original, x, x), .5);
+  const alice = learn(original, x, y, 'selectedA'), bob = learn(original, x, y, 'selectedB');
+  assert.ok(predict(alice, x, y) > .5); assert.ok(predict(bob, x, y) < .5);
+  assert.deepEqual(original, initialState()); assert.deepEqual(learn(alice, x, y, 'skip'), alice);
+  assert.equal(recommend([a, b], 'alice', noConstraints, alice)[0].id, 'a');
+  assert.equal(recommend([a, b], 'bob', noConstraints, bob)[0].id, 'b');
+  let state = original; for (let i = 0; i < 10000; i++) state = learn(state, x, y, 'selectedA');
+  assert.ok(state.weights.every(Number.isFinite));
+});
+test('hard eligibility, sparse inventory, cold diversity, reverse dedupe and orientation', () => {
+  const items = [a, b, { ...a, id: 'sold', status: 'sold' as const }, { ...a, id: 'own', ownerId: 'alice' }];
+  assert.deepEqual(recommend(items, 'alice', { ...noConstraints, maxPrice: 30 }, initialState()).map(i => i.id), ['a']);
+  assert.deepEqual(recommend(items, 'alice', { ...noConstraints, area: 'North Davis' }, initialState()), []);
+  assert.deepEqual(recommend(items, 'alice', { ...noConstraints, category: 'Seating' }, initialState()).map(i => i.id), ['b']);
+  assert.equal(selectPair([], initialState(), new Set(), 0), null);
+  assert.equal(selectPair([a], initialState(), new Set(), 0), null);
+  assert.equal(pairKey('a','b'), pairKey('b','a'));
+  assert.equal(selectPair([a,b], initialState(), new Set([pairKey('b','a')]), 0), null);
+  assert.equal(selectPair([a,b], initialState(), new Set(), 0, () => 0)![0].id, 'a');
+  assert.equal(selectPair([a,b], initialState(), new Set(), 0, () => 1)![0].id, 'b');
+  assert.equal(new Set(recommend([a, { ...a, id:'c' }, b], 'alice', noConstraints, initialState()).slice(0,2).map(i => i.category)).size, 2);
+});

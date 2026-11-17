@@ -1,0 +1,21 @@
+import { test, expect } from '@playwright/test';
+for (const width of [375,768,1280]) test(`comparison learning persists and fits ${width}px`, async ({ page }) => {
+  await page.setViewportSize({width,height:900});
+  await page.goto('/discover');
+  await page.getByRole('button',{name:'Compare & learn'}).click();
+  await expect(page.locator('.preference-card')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button',{name:'Save A',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'0 comparisons learned.'})).toBeVisible();
+  await page.getByRole('button',{name:'Choose this: A',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'1 comparisons learned.'})).toBeVisible();
+  await page.getByRole('button',{name:'Skip both',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Pair skipped.'})).toContainText('1 comparisons learned.');
+  await page.reload(); await page.getByRole('button',{name:'Compare & learn'}).click();
+  await expect(page.getByRole('status').filter({hasText:'1 comparisons learned.'})).toBeVisible();
+  const region=page.getByRole('region',{name:/Compare furniture/}); await region.focus(); await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('status').filter({hasText:'2 comparisons learned.'})).toBeVisible();
+  await page.getByLabel('Maximum price').fill('0');
+  await page.getByRole('button',{name:'Apply filters / load another pair'}).click();
+  await expect(page.getByText('No new pairs match your filters.',{exact:false})).toBeVisible();
+});
