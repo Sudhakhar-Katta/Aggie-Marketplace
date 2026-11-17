@@ -13,7 +13,7 @@ interface MarketplaceContextValue {
   demo: boolean; user: User | null; member: boolean; uid: string; loading: boolean;
   listings: Listing[]; saved: string[]; skipped: string[]; blocked: string[]; conversations: Conversation[];
   notice: string; notify: (message: string) => void;
-  toggleSave: (id: string) => Promise<void>; skip: (id: string) => Promise<void>; resetSkipped: () => Promise<void>;
+  toggleSave: (id: string) => Promise<void>; skip: (id: string) => Promise<void>; resetSkipped: () => Promise<void>; unskip: (id: string) => Promise<void>;
   saveListing: (input: ListingInput, files: File[], existing?: Listing) => Promise<string>;
   deleteListing: (listing: Listing) => Promise<void>;
   startConversation: (listing: Listing) => Promise<string>;
@@ -103,8 +103,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       onSnapshot(query(collection(db, "listings"), orderBy("createdAt", "desc"), limit(200)), snapshot => {
         setListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing)); setLoading(false);
       }, fail),
-      onSnapshot(collection(db, "users", user.uid, "saved"), snapshot => setSaved(snapshot.docs.map(item => item.id)), fail),
-      onSnapshot(collection(db, "users", user.uid, "skipped"), snapshot => setSkipped(snapshot.docs.map(item => item.id)), fail),
+      onSnapshot(collection(db, "users", user.uid, "saved"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSaved(snapshot.docs.slice().sort((a, b) => (a.data().createdAt ?? 0) - (b.data().createdAt ?? 0) || a.id.localeCompare(b.id)).map(item => item.id)); }, fail),
+      onSnapshot(collection(db, "users", user.uid, "skipped"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSkipped(snapshot.docs.map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "blocks"), snapshot => setBlocked(snapshot.docs.map(item => item.id)), fail),
       onSnapshot(query(collection(db, "conversations"), where("participantIds", "array-contains", user.uid)), snapshot => {
         setConversations(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Conversation));
@@ -114,26 +114,41 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }, [demo, member, user, notify]);
 
   function requireMember() { if (!demo && !member) throw new Error("Sign in and verify your UC Davis email to continue."); }
+  // Commit preview storage before exposing a successful decision.
+  function persistDecision(nextSaved: string[], nextSkipped: string[]) {
+    localStorage.setItem("aggie-preview-v1", JSON.stringify({ listings, saved: nextSaved, skipped: nextSkipped, conversations, blocked }));
+  }
   async function toggleSave(id: string) {
     requireMember();
     const exists = saved.includes(id);
-    if (demo) setSaved(current => exists ? current.filter(value => value !== id) : [...current, id]);
+    const next = exists ? saved.filter(value => value !== id) : [...saved, id];
+    if (demo) persistDecision(next, skipped);
     else {
       const target = doc(getFirebase().db, "users", uid, "saved", id);
       if (exists) await deleteDoc(target); else await setDoc(target, { createdAt: Date.now() });
     }
+    setSaved(current => exists ? current.filter(value => value !== id) : [...current.filter(value => value !== id), id]);
     notify(exists ? "Removed from saved furniture." : "Saved. Find it in your Saved tab.");
   }
   async function skip(id: string) {
     requireMember();
-    if (demo) setSkipped(current => [...new Set([...current, id])]);
+    const next = [...new Set([...skipped, id])];
+    if (demo) persistDecision(saved, next);
     else await setDoc(doc(getFirebase().db, "users", uid, "skipped", id), { createdAt: Date.now() });
+    setSkipped(current => [...new Set([...current, id])]);
     notify("Skipped. On to the next find.");
+  }
+  async function unskip(id: string) {
+    requireMember();
+    const next = skipped.filter(value => value !== id);
+    if (demo) persistDecision(saved, next);
+    else await deleteDoc(doc(getFirebase().db, "users", uid, "skipped", id));
+    setSkipped(current => current.filter(value => value !== id));
   }
   async function resetSkipped() {
     requireMember();
-    if (demo) setSkipped([]);
-    else await Promise.all(skipped.map(id => deleteDoc(doc(getFirebase().db, "users", uid, "skipped", id))));
+    if (demo) { persistDecision(saved, []); setSkipped([]); }
+    else { await Promise.all(skipped.map(id => deleteDoc(doc(getFirebase().db, "users", uid, "skipped", id)))); setSkipped(current => current.filter(id => !skipped.includes(id))); }
   }
   async function saveListing(input: ListingInput, files: File[], existing?: Listing) {
     requireMember();
@@ -234,5 +249,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     notify(demo ? "Preview report saved in this browser; it has not been sent to a moderator." : "Report submitted for review.");
   }
   async function logOut() { if (!demo) await signOut(getFirebase().auth); }
-  return <Context.Provider value={{ demo, user, member, uid, loading, listings, saved, skipped, blocked, conversations, notice, notify, toggleSave, skip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, block, report, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, uid, loading, listings, saved, skipped, blocked, conversations, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, block, report, logOut }}>{children}</Context.Provider>;
 }
