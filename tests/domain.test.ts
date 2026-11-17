@@ -35,7 +35,7 @@ test("purchase transitions cannot skip seller acceptance or allow buyer self-acc
   assert.equal(canTransition("pending", "accepted", "seller"), true);
   assert.equal(canTransition("pending", "accepted", "buyer"), false);
   assert.equal(canTransition("pending", "completed", "buyer"), false);
-  assert.equal(canTransition("accepted", "completed", "buyer"), true);
+  assert.equal(canTransition("accepted", "completed", "buyer"), false);
   assert.equal(canTransition("accepted", "completed", "seller"), false);
   assert.equal(canTransition("completed", "pending", "buyer"), false);
 });

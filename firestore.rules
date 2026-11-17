@@ -41,20 +41,33 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.sellerId == request.auth.uid)
         );
     }
-    function buyerCompletes(id) {
-      let conversation = resource.data.acceptedConversationId;
-      return student() && resource.data.status == 'reserved' && request.resource.data.status == 'sold'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && get(/databases/$(database)/documents/conversations/$(conversation)).data.buyerId == request.auth.uid
-        && get(/databases/$(database)/documents/conversations/$(conversation)).data.listingId == id
-        && getAfter(/databases/$(database)/documents/conversations/$(conversation)).data.requestStatus == 'completed';
+    function hasConfirmation(data, key) { return data.get(key, null) is timestamp; }
+    function purchaseListingUpdate(id) {
+      let conversationId = resource.data.get('acceptedConversationId', '');
+      let before = get(/databases/$(database)/documents/conversations/$(conversationId)).data;
+      let after = getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data;
+      let next = request.resource.data;
+      return resource.data.status == 'reserved' && before.requestStatus == 'accepted'
+        && before.listingId == id && request.auth.uid in before.participantIds
+        && (
+          (after.requestStatus == 'completed' && next.status == 'sold'
+            && next.diff(resource.data).affectedKeys().hasOnly(['status'])
+            && hasConfirmation(after, 'buyerConfirmedAt') && hasConfirmation(after, 'sellerConfirmedAt')
+            && after.completedAt == request.time && after.completedBy == request.auth.uid)
+          || (after.requestStatus == 'cancelled' && next.status == 'available'
+            && next.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedConversationId'])
+            && !next.keys().hasAny(['acceptedConversationId'])
+            && !hasConfirmation(after, 'buyerConfirmedAt') && !hasConfirmation(after, 'sellerConfirmedAt')
+            && after.failedMeetup.resolution == 'cancel' && after.failedMeetup.resolvedAt == request.time
+            && after.cancelledAt == request.time && after.cancelledBy == request.auth.uid)
+        );
     }
     match /listings/{id} {
       allow read: if student();
       allow create: if student() && validListing(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'available'
         && !request.resource.data.keys().hasAny(['acceptedConversationId']);
-      allow update: if student() && validListing(request.resource.data) && (ownerListingUpdate(id) || buyerCompletes(id));
+      allow update: if student() && validListing(request.resource.data) && (ownerListingUpdate(id) || purchaseListingUpdate(id));
       allow delete: if false;
     }
     match /users/{uid} {
@@ -68,33 +81,101 @@ service cloud.firestore {
     }
     match /conversations/{id} {
       function participant() { return student() && request.auth.uid in resource.data.participantIds; }
+      function nullableTimestamp(data, key) { return data.get(key, null) == null || data[key] is timestamp; }
+      function validIssue(issue) {
+        return issue == null || (issue is map
+          && issue.keys().hasAll(['reason', 'reportedAt', 'reportedBy', 'buyerResolution', 'sellerResolution', 'resolution', 'resolvedAt'])
+          && issue.keys().hasOnly(['reason', 'reportedAt', 'reportedBy', 'buyerResolution', 'sellerResolution', 'resolution', 'resolvedAt'])
+          && issue.reason in ['no-show', 'needs-rescheduling', 'item-concern', 'payment-unresolved', 'other']
+          && issue.reportedAt is timestamp && issue.reportedBy is string
+          && issue.buyerResolution in [null, 'resume', 'cancel'] && issue.sellerResolution in [null, 'resume', 'cancel']
+          && issue.resolution in [null, 'resume', 'cancel'] && nullableTimestamp(issue, 'resolvedAt'));
+      }
       function validConversation(data) {
-        return data.keys().hasOnly(['listingId', 'listingTitle', 'buyerId', 'sellerId', 'participantIds', 'buyerName', 'sellerName', 'createdAt', 'requestStatus'])
+        return data.keys().hasOnly(['listingId', 'listingTitle', 'buyerId', 'sellerId', 'participantIds', 'buyerName', 'sellerName', 'createdAt', 'requestStatus',
+            'buyerConfirmedAt', 'sellerConfirmedAt', 'completedAt', 'completedBy', 'cancelledAt', 'cancelledBy', 'failedMeetup'])
           && data.listingId is string && data.listingTitle is string && data.listingTitle.size() <= 100
           && data.buyerId is string && data.sellerId is string && data.buyerId != data.sellerId
           && data.participantIds == [data.buyerId, data.sellerId]
           && data.buyerName is string && data.buyerName.size() > 0 && data.buyerName.size() <= 100
           && data.sellerName is string && data.sellerName.size() > 0 && data.sellerName.size() <= 100
-          && data.createdAt is number && data.requestStatus in ['none', 'pending', 'accepted', 'declined', 'cancelled', 'completed'];
+          && data.createdAt is number && data.requestStatus in ['none', 'pending', 'accepted', 'declined', 'cancelled', 'completed']
+          && nullableTimestamp(data, 'buyerConfirmedAt') && nullableTimestamp(data, 'sellerConfirmedAt')
+          && nullableTimestamp(data, 'completedAt') && nullableTimestamp(data, 'cancelledAt')
+          && (data.get('completedBy', null) == null || data.completedBy is string)
+          && (data.get('cancelledBy', null) == null || data.cancelledBy is string)
+          && validIssue(data.get('failedMeetup', null));
+      }
+      function confirmationTransition(before, after, listing, nextListing) {
+        let own = request.auth.uid == before.buyerId ? 'buyerConfirmedAt' : 'sellerConfirmedAt';
+        let other = request.auth.uid == before.buyerId ? 'sellerConfirmedAt' : 'buyerConfirmedAt';
+        let issue = before.get('failedMeetup', null);
+        return before.get(own, null) == null && after.get(own, null) == request.time
+          && (issue == null || issue.resolvedAt != null)
+          && (
+            (!hasConfirmation(before, other) && after.diff(before).affectedKeys().hasOnly([own])
+              && after.requestStatus == 'accepted' && nextListing == listing)
+            || (hasConfirmation(before, other)
+              && after.diff(before).affectedKeys().hasOnly([own, 'requestStatus', 'completedAt', 'completedBy'])
+              && after.requestStatus == 'completed' && after.completedAt == request.time && after.completedBy == request.auth.uid
+              && nextListing.status == 'sold' && nextListing.acceptedConversationId == id)
+          );
+      }
+      function reportMeetupTransition(before, after, listing, nextListing) {
+        let previous = before.get('failedMeetup', null);
+        let issue = after.get('failedMeetup', null);
+        return after.diff(before).affectedKeys().hasOnly(['failedMeetup']) && nextListing == listing
+          && (previous == null || previous.resolvedAt != null)
+          && validIssue(issue) && issue != null && issue.reportedBy == request.auth.uid && issue.reportedAt == request.time
+          && issue.buyerResolution == null && issue.sellerResolution == null
+          && issue.resolution == null && issue.resolvedAt == null;
+      }
+      function resolveMeetupTransition(before, after, listing, nextListing) {
+        let previous = before.get('failedMeetup', null);
+        let issue = after.get('failedMeetup', null);
+        let own = request.auth.uid == before.buyerId ? 'buyerResolution' : 'sellerResolution';
+        let other = request.auth.uid == before.buyerId ? 'sellerResolution' : 'buyerResolution';
+        let agreed = issue != null && issue[own] == issue[other];
+        return previous != null && previous.resolvedAt == null && issue != null
+          && issue.diff(previous).affectedKeys().hasOnly([own, 'resolution', 'resolvedAt'])
+          && issue[own] in ['resume', 'cancel'] && issue[own] != previous[own]
+          && (issue[own] != 'cancel' || (!hasConfirmation(before, 'buyerConfirmedAt') && !hasConfirmation(before, 'sellerConfirmedAt')))
+          && (
+            (!agreed && issue.resolution == null && issue.resolvedAt == null
+              && after.diff(before).affectedKeys().hasOnly(['failedMeetup']) && nextListing == listing)
+            || (agreed && issue.resolution == 'resume' && issue[own] == 'resume' && issue.resolvedAt == request.time
+              && after.diff(before).affectedKeys().hasOnly(['failedMeetup']) && nextListing == listing)
+            || (agreed && issue.resolution == 'cancel' && issue[own] == 'cancel' && issue.resolvedAt == request.time
+              && after.diff(before).affectedKeys().hasOnly(['failedMeetup', 'requestStatus', 'cancelledAt', 'cancelledBy'])
+              && after.requestStatus == 'cancelled' && after.cancelledAt == request.time && after.cancelledBy == request.auth.uid
+              && nextListing.status == 'available' && !nextListing.keys().hasAny(['acceptedConversationId']))
+          );
+      }
+      function acceptedTransition(before, after, listing, nextListing) {
+        return before.requestStatus == 'accepted' && listing.status == 'reserved' && listing.acceptedConversationId == id
+          && listing.ownerId == before.sellerId && (
+            confirmationTransition(before, after, listing, nextListing)
+            || reportMeetupTransition(before, after, listing, nextListing)
+            || resolveMeetupTransition(before, after, listing, nextListing)
+          );
       }
       function validTransition() {
         let before = resource.data;
         let after = request.resource.data;
         let listing = get(/databases/$(database)/documents/listings/$(before.listingId)).data;
         let nextListing = getAfter(/databases/$(database)/documents/listings/$(before.listingId)).data;
-        return after.diff(before).affectedKeys().hasOnly(['requestStatus']) && unblocked(before.buyerId, before.sellerId) && (
+        return unblocked(before.buyerId, before.sellerId) && ((after.diff(before).affectedKeys().hasOnly(['requestStatus']) && (
           (request.auth.uid == before.buyerId && before.requestStatus == 'none' && after.requestStatus == 'pending' && listing.status == 'available')
           || (request.auth.uid == before.buyerId && before.requestStatus == 'pending' && after.requestStatus == 'cancelled')
           || (request.auth.uid == before.sellerId && before.requestStatus == 'pending' && after.requestStatus == 'declined')
           || (request.auth.uid == before.sellerId && before.requestStatus == 'pending' && after.requestStatus == 'accepted'
             && listing.status == 'available' && nextListing.status == 'reserved' && nextListing.acceptedConversationId == id)
-          || (request.auth.uid == before.buyerId && before.requestStatus == 'accepted' && after.requestStatus == 'completed'
-            && listing.status == 'reserved' && listing.acceptedConversationId == id && nextListing.status == 'sold')
-        );
+        )) || acceptedTransition(before, after, listing, nextListing));
       }
       allow get: if student() && (!exists(/databases/$(database)/documents/conversations/$(id)) || request.auth.uid in resource.data.participantIds);
       allow list: if participant();
       allow create: if student() && validConversation(request.resource.data)
+        && request.resource.data.keys().hasOnly(['listingId', 'listingTitle', 'buyerId', 'sellerId', 'participantIds', 'buyerName', 'sellerName', 'createdAt', 'requestStatus'])
         && request.resource.data.buyerId == request.auth.uid && request.resource.data.requestStatus == 'none'
         && id == request.resource.data.listingId + '_' + request.auth.uid
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerId == request.resource.data.sellerId
@@ -102,7 +183,9 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerName == request.resource.data.sellerName
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
         && unblocked(request.resource.data.buyerId, request.resource.data.sellerId);
-      allow update: if participant() && validConversation(request.resource.data) && validTransition();
+      // Validate writable fields per transition to stay within the rules expression budget.
+      // Base fields are immutable after creation.
+      allow update: if participant() && validTransition();
       allow delete: if false;
       match /messages/{messageId} {
         function parent() { return get(/databases/$(database)/documents/conversations/$(id)).data; }

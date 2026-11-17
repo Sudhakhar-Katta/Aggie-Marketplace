@@ -38,8 +38,10 @@ All five Firebase environment fields are required to enter connected mode. With 
 | `src/components/listing-form.tsx` | Create/edit form, validation, image previews, upload limits |
 | `src/components/listing-detail.tsx` | Listing photos/details, seller contact, reporting and blocking |
 | `src/components/inbox.tsx` | Participant-only messages and purchase request controls |
+| `src/components/purchase-confirmation.tsx` | Buyer/seller handoff and payment acknowledgments, failed-meetup resolution |
 | `src/components/profile.tsx` | Student authentication, verification, own listings, blocked students and safety guidance |
 | `src/lib/domain.ts` | Typed models, search/filter ranking, validation, purchase state transitions |
+| `src/lib/purchase-confirmation.ts` | Shared confirmation planner, atomic Firestore updates, preview updates and timestamp restoration |
 | `src/lib/firebase.ts` | Lazily initialized Firebase SDK and optional emulator connections |
 | `firestore.rules`, `storage.rules` | Deny-by-default authorization and schema/upload constraints |
 
@@ -52,7 +54,11 @@ Firestore collections:
 - `reports/{id}`: student-submitted, write-only reports. Review through trusted administrative Firebase tooling; no student-accessible moderation dashboard is included.
 - Storage `listings/{ownerId}/{listingId}/{imageId}`: verified-student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
 
-Purchase requests follow `none → pending → accepted → completed`, with buyer cancellation or seller decline while pending. Only sellers accept, only buyers confirm pickup completion. Acceptance atomically reserves the listing and pins the accepted conversation; completion atomically marks it sold. Archiving an available listing marks it sold instead of deleting the reference. No payment processing or escrow is implemented. External payments are explicitly unverified.
+Purchase requests follow `none → pending → accepted → completed`, with buyer cancellation or seller decline while pending. Only sellers accept. Acceptance atomically reserves the listing and pins the accepted conversation. After meeting in person, the buyer confirms furniture received and payment made; the seller confirms furniture handed over and payment received. Free exchanges require only the handoff acknowledgment. Each participant has a server-backed confirmation timestamp. Only the second confirmation atomically marks the request completed and listing sold, recording `completedAt` and `completedBy`. Duplicate confirmations preserve their original timestamps. The transaction adapter handles competing confirmations by retrying once when it detects that the other confirmation appeared during a rejected save.
+
+Either participant can report a failed meetup, pausing completion. Both must choose the same resolution: resume with existing confirmations preserved, or cancel and atomically release the reservation. Cancellation is unavailable once either participant has confirmed the exchange. The latest failed meetup records its reason, reporter/time, both resolution choices and resolution time; mutual cancellation also records `cancelledAt` and `cancelledBy`. Unresolved disagreements remain reserved and can be reported through the existing listing-report tools. Blocking prevents exchange updates. Existing completed requests from the prior buyer-only flow are labeled as such rather than treated as two-party confirmations.
+
+Preview mode uses the same transition planner and restores timestamp objects after browser storage reloads. It does not impersonate the other student or create automatic confirmations. Archiving an available listing still marks it sold without recording a confirmed purchase. No payment processing or escrow is implemented. External payments are explicitly unverified. Campus meetup locations remain owned by the separate location feature.
 
 ## Verification
 
@@ -62,7 +68,7 @@ npm.cmd test
 npm.cmd run build
 ```
 
-Browser tests use installed Google Chrome. The 10 scenarios cover 375/768/1280px layouts, overflow, image loading, search/filter reset, saved-item persistence, Discover keyboard/focus behavior, mouse dragging, phone touch swiping, listing create/edit/archive, messaging, requests, reporting, and blocking. Sample images are bundled locally and rendered through Next.js image optimization.
+Browser tests use installed Google Chrome. The 18 scenarios cover 375/768/1280px layouts, overflow, image loading, search/filter reset, saved-item persistence, Discover keyboard/focus behavior, mouse dragging, phone touch swiping, listing create/edit/archive, messaging, requests, reporting, blocking, both roles' purchase confirmations, free exchanges, failed-meetup cancellation, and confirmation persistence. Sample images are bundled locally and rendered through Next.js image optimization. Purchase screenshots use isolated preview fixtures for the other student's activity.
 
 For reliable Windows test shutdown, run the dev server in one terminal and the tests in another:
 
@@ -78,7 +84,7 @@ $env:FIREBASE_EMULATORS_PATH = Join-Path (Get-Location) '.local\emulators'
 firebase.cmd emulators:exec --project demo-aggie-furniture-plus --only firestore,storage "npm.cmd run test:rules"
 ```
 
-The `demo-` project is isolated from production. Tests cover unverified/nonstudent denial, ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, write-only reports, and Storage ownership/type/size restrictions. The emulator download was blocked by this execution environment's network restrictions, so these rules tests remain **unverified**, not passed.
+The `demo-` project is isolated from production. The 17 emulator-backed security tests cover unverified/nonstudent denial, ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
 
 To manually use the emulator-backed UI, set all environment fields to a local demo web configuration with project ID `demo-aggie-furniture-plus`, and `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true`, then start the auth, Firestore and Storage emulators. Verification emails are available through the Authentication emulator; no real university email is sent.
 
@@ -88,7 +94,7 @@ To manually use the emulator-backed UI, set all environment fields to a local de
 - Browsing loads the newest 200 listings and performs keyword search/filtering locally. This is an initial bounded implementation, not full-marketplace text search. Pagination and a dedicated search index should be added as inventory grows.
 - Discover prioritizes saved categories and lower prices; skips are excluded. This is explicit preference ranking, not a trained recommendation model.
 - Messaging is realtime when connected. Preview conversations have no automated seller replies. No push notifications, read receipts, or moderation dashboard are included.
-- Accepted requests do not yet support negotiated cancellation or disputes. Completion is buyer-confirmed after seller acceptance.
+- Accepted requests support mutual failed-meetup resolution and cancellation before either confirms. There is no automated dispute resolution or forced reservation release; unresolved exchanges need student agreement or trusted administrative review.
 - Product photo URLs obtained from Firebase Storage include download tokens. Do not upload confidential images or put private information in furniture photos; tokens can be shared by recipients. Private identity information remains outside listing documents.
 - Replacing listing photos does not remove old successful uploads; a retention/cleanup process is still needed. Failed partial uploads are cleaned up where possible.
 - No cloud resources were provisioned, rules deployed, site published, or existing user configuration replaced.

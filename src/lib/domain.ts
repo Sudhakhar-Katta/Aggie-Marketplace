@@ -1,3 +1,5 @@
+import type { Timestamp } from "firebase/firestore";
+
 export const categories = ["All furniture", "Seating", "Desks & tables", "Beds", "Storage", "Lighting"] as const;
 export const conditions = ["Like new", "Good", "Fair"] as const;
 export const areas = ["Central Davis", "North Davis", "South Davis", "West Davis", "On campus"] as const;
@@ -31,6 +33,28 @@ export interface Filters {
 }
 export const defaultFilters: Filters = { search: "", category: "All furniture", maxPrice: null, condition: "", area: "", sort: "recommended" };
 export type RequestStatus = "none" | "pending" | "accepted" | "declined" | "cancelled" | "completed";
+export const failedMeetupReasons = {
+  "no-show": "Someone did not arrive",
+  "needs-rescheduling": "We need another meetup time",
+  "item-concern": "There was a problem with the furniture",
+  "payment-unresolved": "The agreed payment was not completed",
+  other: "Another issue prevented the exchange",
+} as const;
+export type FailedMeetupReason = keyof typeof failedMeetupReasons;
+export type MeetupResolution = "resume" | "cancel";
+export interface FailedMeetup {
+  reason: FailedMeetupReason;
+  reportedAt: Timestamp;
+  reportedBy: string;
+  buyerResolution: MeetupResolution | null;
+  sellerResolution: MeetupResolution | null;
+  resolution: MeetupResolution | null;
+  resolvedAt: Timestamp | null;
+}
+export type PurchaseAction =
+  | { type: "confirm" }
+  | { type: "report-failed-meetup"; reason: FailedMeetupReason }
+  | { type: "resolve-failed-meetup"; resolution: MeetupResolution };
 export interface Conversation {
   id: string;
   listingId: string;
@@ -42,6 +66,15 @@ export interface Conversation {
   sellerName: string;
   createdAt: number;
   requestStatus: RequestStatus;
+  buyerConfirmedAt?: Timestamp | null;
+  sellerConfirmedAt?: Timestamp | null;
+  completedAt?: Timestamp | null;
+  /** Participant who supplied the second confirmation. */
+  completedBy?: string | null;
+  cancelledAt?: Timestamp | null;
+  cancelledBy?: string | null;
+  /** Latest failed meetup; unresolved reports pause confirmation. */
+  failedMeetup?: FailedMeetup | null;
 }
 export interface Message { id: string; senderId: string; text: string; createdAt: number }
 export function isStudent(email: string | null | undefined, verified: boolean): boolean {
@@ -77,6 +110,7 @@ export function filterListings(listings: Listing[], filters: Filters, saved: str
   });
 }
 export function canTransition(status: RequestStatus, next: RequestStatus, role: "buyer" | "seller"): boolean {
-  if (role === "buyer") return (status === "none" && next === "pending") || (status === "pending" && next === "cancelled") || (status === "accepted" && next === "completed");
+  // Accepted exchanges complete only through the two-party confirmation flow.
+  if (role === "buyer") return (status === "none" && next === "pending") || (status === "pending" && next === "cancelled");
   return status === "pending" && (next === "accepted" || next === "declined");
 }
