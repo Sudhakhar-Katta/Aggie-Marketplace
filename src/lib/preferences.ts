@@ -46,11 +46,14 @@ export function recommend(items: Listing[], uid: string, c: Constraints, state: 
   return result;
 }
 export function pairKey(a: string, b: string) { return JSON.stringify([a, b].sort()); }
+export function canCompare(a: Listing, b: Listing): boolean {
+  return a.id !== b.id && a.category === b.category && categories.slice(1).includes(a.category);
+}
 export function selectPair(items: Listing[], state: PreferenceState, seen: Set<string>, round: number, random = Math.random): [Listing, Listing] | null {
   const candidates: { pair: [Listing, Listing]; utility: number }[] = [];
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-    const a = items[i], b = items[j]; if (a.id === b.id || seen.has(pairKey(a.id, b.id))) continue;
-    const utility = round % 3 === 0 ? -(i + j) : round % 3 === 1 ? Number(a.category !== b.category) + Math.abs(a.price - b.price) / 10000 + random() * .1 : -Math.abs(predict(state, encode(a), encode(b)) - .5);
+    const a = items[i], b = items[j]; if (!canCompare(a, b) || seen.has(pairKey(a.id, b.id))) continue;
+    const utility = round % 3 === 0 ? -(i + j) : round % 3 === 1 ? Math.abs(a.price - b.price) / 10000 + random() * .1 : -Math.abs(predict(state, encode(a), encode(b)) - .5);
     candidates.push({ pair: [a, b], utility });
   }
   candidates.sort((a, b) => b.utility - a.utility);

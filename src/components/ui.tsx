@@ -7,9 +7,10 @@ import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
 import { priceLabel } from "@/lib/domain";
 
-export type IconName = "sofa" | "search" | "heart" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box";
+export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box";
 export function Icon({ name, size = 22, ...props }: { name: IconName; size?: number } & React.SVGProps<SVGSVGElement>) {
   const paths: Record<IconName, React.ReactNode> = {
+    bookmark: <path d="M6 3h12v18l-6-4-6 4V3Z" />,
     sofa: <><path d="M5 12V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5M5 17v3m14-3v3M5 12a2 2 0 1 0-4 0v5h22v-5a2 2 0 1 0-4 0v2H5z" /></>,
     search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
     heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />,

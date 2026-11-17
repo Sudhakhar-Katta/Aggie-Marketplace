@@ -33,8 +33,12 @@ Skip records history without training; saves use the existing saved collection.
 
 The API loads at most 200 available candidates. Category, budget, general pickup
 area and ownership are hard filters. Blocks are checked in both directions.
-Cold start interleaves categories; trained rankings use a dot product. Pair selection
-rotates exploitation, diversity and uncertainty, with randomized orientation.
+Cold start interleaves categories; trained rankings use a dot product. Comparisons
+strictly require two distinct listings in the same supported category, in preview
+and Firebase modes. Pair selection rotates exploitation, price exploration and
+uncertainty within that constraint, with randomized orientation. There is no
+cross-category fallback when eligible same-category pairs run out. Submissions
+recheck canonical categories so edited or legacy mismatched pairs cannot train.
 Unordered pair history prevents repeat training. Expired issues may be replaced.
 All transaction reads precede writes; Firestore retries conflicts on each UID's
 model document. Event receipts bind each idempotency key to its original payload.
@@ -70,7 +74,7 @@ they intentionally clear the demo Firestore database between cases.
 Do not run integration tests and rules tests concurrently.
 
 For real accounts configure the existing public Firebase settings and server ADC.
-Open Discover, select Compare & learn, choose opposite price/categories using two
+Open Discover, select Compare, choose opposite price/condition preferences within a category using two
 verified student accounts in separate browser profiles. Choose several distinct
 pairs, refresh/relogin, and compare recommendation ordering and training counts.
 Check skip leaves the count unchanged, Save only changes Saved, budget/category/area

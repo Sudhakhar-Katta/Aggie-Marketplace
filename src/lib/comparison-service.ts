@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Listing } from './domain.ts';
-import { constraints, eligible, encode, initialState, learn, pairKey, recommend, selectPair, validateState, type Constraints, type PreferenceState, type Choice } from './preferences.ts';
+import { canCompare, constraints, eligible, encode, initialState, learn, pairKey, recommend, selectPair, validateState, type Constraints, type PreferenceState, type Choice } from './preferences.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(v);
@@ -46,6 +46,7 @@ export class ComparisonService {
       const a = { ...aSnap.data(), id: aSnap.id } as Listing, b = { ...bSnap.data(), id: bSnap.id } as Listing;
       const c = constraints(issue.constraints as Constraints);
       if (!aSnap.exists || !bSnap.exists || a.id === b.id || !eligible(a, uid, c) || !eligible(b, uid, c)) throw new Error('Furniture is no longer eligible. Load another pair.');
+      if (!canCompare(a, b)) throw new Error('Comparisons require two listings in the same category. Load another pair.');
       const blockSnaps = await Promise.all([a.ownerId, b.ownerId].flatMap(owner => [tx.get(this.db.doc(`users/${uid}/blocks/${owner}`)), tx.get(this.db.doc(`users/${owner}/blocks/${uid}`))]));
       const key = pairKey(a.id, b.id), pairRef = root.collection('pairs').doc(hash(key)), pair = await tx.get(pairRef);
       if (blockSnaps.some(s => s.exists) || pair.data()?.consumed) throw new Error('This pair can no longer be answered.');

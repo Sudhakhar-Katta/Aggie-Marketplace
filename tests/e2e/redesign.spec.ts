@@ -13,12 +13,13 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
   await page.goto('/discover');
   await expect(page.locator('.discover-card')).toHaveCSS('opacity', '1');
   await inspect('swipe');
-  await page.getByRole('button', { name: 'Browse furniture', exact: true }).click();
+  await page.getByRole('navigation', { name: width < 768 ? 'Mobile navigation' : 'Main navigation', exact: true }).getByRole('link', { name: 'Browse', exact: true }).click();
   await expect(page.locator('.listing-card')).toHaveCount(8);
   await page.getByRole('searchbox', { name: 'Search furniture' }).fill('solid wood');
   await expect(page.locator('.listing-card')).toHaveCount(1);
   await inspect('discover-grid');
-  await page.getByRole('button', { name: 'Compare & learn' }).click();
+  await page.goto('/discover');
+  await page.getByRole('button', { name: 'Compare' }).click();
   await expect(page.locator('.preference-card')).toHaveCount(2);
   const cards = await page.locator('.preference-card').all();
   const a = await cards[0].boundingBox(), b = await cards[1].boundingBox();
@@ -46,10 +47,11 @@ test('comparison error recovery, photo fallback, focus and narrow layouts', asyn
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto('/discover');
   await page.evaluate(() => localStorage.setItem('aggie-preferences-v1-preview-student', 'invalid json'));
-  await page.getByRole('button', { name: 'Compare & learn' }).click();
+  await page.getByRole('button', { name: 'Compare' }).click();
   await expect(page.locator('.inline-error[role="alert"]')).toBeVisible();
   await page.screenshot({ path: 'test-results/redesign-comparison-error.png', fullPage: true });
   await page.evaluate(() => localStorage.removeItem('aggie-preferences-v1-preview-student'));
+  await page.getByText('Filters & another pair', { exact: true }).click();
   await page.getByRole('button', { name: 'Apply filters / load another pair' }).click();
   await expect(page.locator('.preference-card')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -58,8 +60,12 @@ test('comparison error recovery, photo fallback, focus and narrow layouts', asyn
   await expect(region).toBeFocused();
   await expect(page.locator('.preference-status')).toContainText('Preferences unchanged');
   await page.goto('/listings/sample-1');
-  await page.locator('.detail-photo').evaluate(image => image.dispatchEvent(new Event('error')));
-  await expect(page.locator('.detail-photo')).toHaveAttribute('src', /furniture-placeholder/);
+  // The detail photo is server-rendered; retry the synthetic error until its
+  // client handler has hydrated rather than racing React on navigation.
+  await expect.poll(async () => {
+    await page.locator('.detail-photo').evaluate(image => image.dispatchEvent(new Event('error')));
+    return page.locator('.detail-photo').getAttribute('src');
+  }).toMatch(/furniture-placeholder/);
   await expect.poll(() => page.locator('.detail-photo').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
   await page.goto('/missing-page'); await expect(page.getByRole('link', { name: 'Back to browsing' })).toBeVisible();
 });

@@ -11,7 +11,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Set FIRESTORE_EMULATO
 const app = initializeApp({ projectId: 'demo-aggie-furniture-plus' }, 'preference-tests');
 const db = getFirestore(app), service = new ComparisonService(db), prefix = `test-${Date.now()}`;
 const a: Listing = { id: `${prefix}-a`, ownerId: `${prefix}-seller`, ownerName: 'Seller', title: 'Test desk', description: 'A test furniture listing', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '40 in', imageUrls: ['/test.jpg'], status: 'available', createdAt: 1 };
-const b: Listing = { ...a, id: `${prefix}-b`, price: 400, category: 'Seating' };
+const b: Listing = { ...a, id: `${prefix}-b`, price: 400 };
 const users = ['alice','bob','concurrent','skip','invalid'].map(n => `${prefix}-${n}`);
 before(async () => { for (const item of [a,b]) { const { id, ...data } = item; await db.collection('listings').doc(id).set(data); } });
 after(async () => { for (const uid of users) await db.recursiveDelete(db.collection('userPreferences').doc(uid)); for (const item of [a,b]) await db.collection('listings').doc(item.id).delete(); await deleteApp(app); });
@@ -50,7 +50,7 @@ test('invalid, expired, missing, sold, own, constrained and blocked pairs fail s
   await assert.rejects(service.submit(uid,{ comparisonId:'invented',idempotencyKey:'x',choice:'selectedA' }));
   await issue(uid,'bad');
   await assert.rejects(service.submit(uid,{ comparisonId:'bad',idempotencyKey:'bad',choice:'save' }));
-  for (const patch of [{status:'sold'}, {status:'reserved'}, {ownerId:uid}, {price:10001}]) {
+  for (const patch of [{status:'sold'}, {status:'reserved'}, {ownerId:uid}, {price:10001}, {category:'Seating'}]) {
     await db.collection('listings').doc(a.id).update(patch);
     await assert.rejects(service.submit(uid,{ comparisonId:'bad',idempotencyKey:'bad',choice:'selectedA' }));
     const {id,...data}=a; await db.collection('listings').doc(id).set(data);

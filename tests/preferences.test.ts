@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
+import { canCompare, encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
 import type { Listing } from '../src/lib/domain.ts';
+import { ComparisonService } from '../src/lib/comparison-service.ts';
 const a: Listing = { id: 'a', ownerId: 'seller', ownerName: 'Seller', title: 'Desk', description: '', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '', imageUrls: [], status: 'available', createdAt: 1 };
 const b: Listing = { ...a, id: 'b', price: 400, category: 'Seating', condition: 'Like new' };
 test('deterministic bounded features, unknowns and invalid values', () => {
@@ -34,7 +35,50 @@ test('hard eligibility, sparse inventory, cold diversity, reverse dedupe and ori
   assert.equal(selectPair([a], initialState(), new Set(), 0), null);
   assert.equal(pairKey('a','b'), pairKey('b','a'));
   assert.equal(selectPair([a,b], initialState(), new Set([pairKey('b','a')]), 0), null);
-  assert.equal(selectPair([a,b], initialState(), new Set(), 0, () => 0)![0].id, 'a');
-  assert.equal(selectPair([a,b], initialState(), new Set(), 0, () => 1)![0].id, 'b');
+  const sameCategory = { ...b, category: a.category };
+  assert.equal(selectPair([a,sameCategory], initialState(), new Set(), 0, () => 0)![0].id, 'a');
+  assert.equal(selectPair([a,sameCategory], initialState(), new Set(), 0, () => 1)![0].id, 'b');
   assert.equal(new Set(recommend([a, { ...a, id:'c' }, b], 'alice', noConstraints, initialState()).slice(0,2).map(i => i.category)).size, 2);
+});
+
+test('every comparison strategy strictly pairs the same category with no cross-category fallback', () => {
+  const items = [a, b, { ...a, id: 'desk-2', price: 80 }, { ...b, id: 'seat-2', price: 25 }, { ...a, id: 'lamp', category: 'Lighting' as const }];
+  for (const state of [initialState(), learn(initialState(), encode(a), encode(b), 'selectedA')]) {
+    for (let round = 0; round < 12; round++) {
+      const seen = new Set<string>();
+      for (let i = 0; i < 2; i++) {
+        const pair = selectPair(items, state, seen, round, () => i % 2);
+        assert.ok(pair);
+        assert.equal(pair[0].category, pair[1].category);
+        assert.notEqual(pair[0].id, pair[1].id);
+        seen.add(pairKey(pair[1].id, pair[0].id));
+      }
+      assert.equal(selectPair(items, state, seen, round), null);
+      assert.equal(selectPair([a, b, items[4]], state, new Set(), round), null);
+    }
+  }
+  assert.equal(canCompare(a, a), false);
+  assert.equal(canCompare(a, b), false);
+  const unknown = { ...a, category: 'Unknown' as Listing['category'] };
+  assert.equal(canCompare(unknown, { ...unknown, id: 'unknown-2' }), false);
+});
+
+test('server rejects legacy or edited cross-category pairs before any preference writes', async () => {
+  const reference = (path: string): object => ({ path, id: path.split('/').at(-1), collection: (name: string) => reference(`${path}/${name}`), doc: (id: string) => reference(`${path}/${id}`) });
+  const records: Record<string, object> = {
+    'userPreferences/student/issues/old-pair': { listingAId: a.id, listingBId: b.id, constraints: noConstraints, expiresAt: Date.now() + 60000, consumed: false },
+    [`listings/${a.id}`]: a, [`listings/${b.id}`]: b,
+  };
+  const db = {
+    collection: reference,
+    runTransaction: async (work: (transaction: object) => Promise<unknown>) => work({
+      get: async ({ path, id }: { path: string; id: string }) => ({ id, exists: !!records[path], data: () => records[path] }),
+      set: () => assert.fail('Mismatched pairs must not write preferences'),
+      update: () => assert.fail('Mismatched pairs must not consume an issue'),
+      create: () => assert.fail('Mismatched pairs must not create receipts'),
+    }),
+  } as unknown as ConstructorParameters<typeof ComparisonService>[0];
+  for (const choice of ['selectedA', 'selectedB', 'skip']) {
+    await assert.rejects(new ComparisonService(db).submit('student', { comparisonId: 'old-pair', idempotencyKey: 'choice', choice }), /same category/);
+  }
 });
