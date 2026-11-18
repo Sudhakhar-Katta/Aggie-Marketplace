@@ -10,7 +10,7 @@ import type { Listing } from '../src/lib/domain.ts';
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Set FIRESTORE_EMULATOR_HOST=127.0.0.1:8080; integration tests must never use production.');
 const app = initializeApp({ projectId: 'demo-aggie-furniture-plus' }, 'preference-tests');
 const db = getFirestore(app), service = new ComparisonService(db), prefix = `test-${Date.now()}`;
-const a: Listing = { id: `${prefix}-a`, ownerId: `${prefix}-seller`, ownerName: 'Seller', title: 'Test desk', description: 'A test furniture listing', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '40 in', imageUrls: ['/test.jpg'], status: 'available', createdAt: 1 };
+const a: Listing = { id: `${prefix}-a`, ownerId: `${prefix}-seller`, ownerName: 'Seller', title: 'Test desk', description: 'A test furniture listing', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '40 in', imageUrls: ['/test.jpg'], status: 'available', hidden: false, reportCount: 0, createdAt: 1 };
 const b: Listing = { ...a, id: `${prefix}-b`, price: 400 };
 const users = ['alice','bob','concurrent','skip','invalid'].map(n => `${prefix}-${n}`);
 before(async () => { for (const item of [a,b]) { const { id, ...data } = item; await db.collection('listings').doc(id).set(data); } });
