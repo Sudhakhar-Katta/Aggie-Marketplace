@@ -71,6 +71,34 @@ test("messages are participant-only and cannot forge the sender", async () => {
   await assertFails(getDocs(collection(stranger, "conversations/desk_buyer/messages")));
   await assertSucceeds(getDocs(query(collection(buyer, "conversations"), where("participantIds", "array-contains", "buyer"))));
 });
+test("inbox previews must match a new message written in the same batch", async () => {
+  const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer"), { ...conversation, lastMessageText: "forged", lastMessageAt: 1, lastSenderId: "buyer", lastMessageId: "x" })); // not on create
+  const send = (db, id, senderId, text, extra = {}) => { const batch = writeBatch(db);
+    batch.set(doc(db, `conversations/desk_buyer/messages/${id}`), { senderId, text, createdAt: 5 });
+    batch.update(doc(db, "conversations/desk_buyer"), { lastMessageId: id, lastMessageText: text, lastMessageAt: 5, lastSenderId: senderId, ...extra }); return batch.commit(); };
+  await assertSucceeds(send(buyer, "m1", "buyer", "Is this still available?", { buyerReadAt: 5 }));
+  await assertSucceeds(send(seller, "m2", "seller", "Yes it is!", { sellerReadAt: 5 }));
+  await assertFails(send(seller, "m3", "seller", "Hi", { buyerReadAt: 99 }));                // can't touch the other side's read time
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { lastMessageText: "Edited preview" }));           // preview alone
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { lastMessageId: "m1", lastMessageText: "Is this still available?", lastMessageAt: 5, lastSenderId: "buyer" })); // re-point to an old message
+  const mismatch = writeBatch(buyer);
+  mismatch.set(doc(buyer, "conversations/desk_buyer/messages/m4"), { senderId: "buyer", text: "Real text", createdAt: 6 });
+  mismatch.update(doc(buyer, "conversations/desk_buyer"), { lastMessageId: "m4", lastMessageText: "Different text", lastMessageAt: 6, lastSenderId: "buyer" });
+  await assertFails(mismatch.commit());
+  await assertFails(getDoc(doc(student("stranger").firestore(), "conversations/desk_buyer")));
+});
+test("each participant can only mark their own side as read", async () => {
+  const buyer = student("buyer").firestore(); const seller = student("seller").firestore(); const stranger = student("stranger").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  await assertSucceeds(updateDoc(doc(buyer, "conversations/desk_buyer"), { buyerReadAt: 10 }));
+  await assertSucceeds(updateDoc(doc(seller, "conversations/desk_buyer"), { sellerReadAt: 10 }));
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { sellerReadAt: 99 }));
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { buyerReadAt: "yesterday" }));
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { buyerReadAt: 11, requestStatus: "accepted" }));
+  await assertFails(updateDoc(doc(stranger, "conversations/desk_buyer"), { buyerReadAt: 10 }));
+});
 test("messages asking for shipping or delivery are rejected by the rules", async () => {
   const buyer = student("buyer").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);

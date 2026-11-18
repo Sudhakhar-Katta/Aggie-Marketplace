@@ -48,6 +48,7 @@ Firestore collections:
 - `listings/{id}`: furniture data and general pickup areas. Verified students can read; owners manage listings. No personal emails or exact addresses are stored in listings.
 - `users/{uid}/saved`, `/skipped`, `/blocks`: private preferences; readable/writable only by that student.
 - `conversations/{listingId_buyerId}`: fixed buyer/seller membership and purchase status. Participant-constrained queries use `array-contains`.
+- Inbox fields on each conversation: `lastMessageId/Text/At`, `lastSenderId` (written in the same batch as a new message; the rules check they copy that message exactly) and `buyerReadAt`/`sellerReadAt` (each participant can only move their own). These power the last-message preview, newest-first sorting and the unread badge on Inbox.
 - `conversations/{id}/messages`: immutable, sender-attributed messages; only participants can read. Blocking in either direction prevents sending and new request transitions.
 - `reports/{listingId_uid}`: one report per student per listing, never on your own listing. Written in the same batch that adds 1 to the listing's `reportCount`; the third open report must set `hidden: true`. Students cannot read reports; admins can read them and close them as `dismissed` or `actioned`.
 - `admins/{uid}`: marks a moderator. Create it by hand in the Firebase console (any field, e.g. `createdAt`); nobody can write it from the app.
@@ -102,7 +103,7 @@ To manually use the emulator-backed UI, set all environment fields to a local de
 - Live Firebase project access, deployed rules, account verification emails, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
 - Browsing loads the newest 200 listings and performs keyword search/filtering locally. This is an initial bounded implementation, not full-marketplace text search. Pagination and a dedicated search index should be added as inventory grows.
 - Discover prioritizes saved categories and lower prices; skips are excluded. This is explicit preference ranking, not a trained recommendation model.
-- Messaging is realtime when connected. Preview conversations have no automated seller replies. No push notifications, read receipts, or moderation dashboard are included.
+- Messaging is realtime when connected, with unread badges, last-message previews, date dividers, sender names, quick replies and Enter to send (Shift+Enter for a new line). Preview conversations have no automated seller replies. There are no push or email notifications, and the other student can't see whether you've read a message.
 - Accepted requests do not yet support negotiated cancellation or disputes. Completion is buyer-confirmed after seller acceptance.
 - Product photo URLs obtained from Firebase Storage include download tokens. Do not upload confidential images or put private information in furniture photos; tokens can be shared by recipients. Private identity information remains outside listing documents.
 - Replacing listing photos does not remove old successful uploads; a retention/cleanup process is still needed. Failed partial uploads are cleaned up where possible.

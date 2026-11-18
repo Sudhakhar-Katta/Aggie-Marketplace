@@ -37,12 +37,12 @@ const navigation: { href: string; label: string; icon: IconName }[] = [
 ];
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { demo, saved, notice, notify, user, admin } = useMarketplace();
+  const { demo, saved, notice, notify, user, admin, unread } = useMarketplace();
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="header-inner">
       <Link href="/" className="brand" aria-label="Aggie Furniture Plus home"><span className="brand-mark"><Icon name="sofa" size={25} /></span><span>Aggie Furniture<span className="brand-plus"> Plus</span><small>A SECOND HOME FOR GOOD FURNITURE</small></span></Link>
-      <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}</Link>)}{admin && <Link className="nav-admin" href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>Moderation</Link>}</nav>
+      <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}{item.label === "Inbox" && unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</Link>)}{admin && <Link className="nav-admin" href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>Moderation</Link>}</nav>
       <div className="header-actions"><Link className="button primary sell-link" href="/sell"><Icon name="plus" size={18} /><span>Sell furniture</span></Link><Link href="/profile" className="avatar" aria-label={user ? "Your profile" : "Student sign-in"}><Icon name="user" size={20} /></Link></div>
     </div></header>
     {demo && <div className="preview-banner">Local preview <span aria-hidden="true">·</span> Sample listings. Changes stay in this browser. <Link href="/profile">Connect your student account <span aria-hidden="true">↗</span></Link></div>}
@@ -51,7 +51,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <nav className="bottom-nav" aria-label="Mobile navigation">
       {navigation.slice(0, 2).map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
       <Link href="/sell" className="mobile-sell" aria-current={pathname === "/sell" ? "page" : undefined}><span className="sell-circle"><Icon name="plus" /></span><span>Sell</span></Link>
-      {navigation.slice(2).map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
+      {navigation.slice(2).map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><span className="nav-icon"><Icon name={item.icon} />{item.label === "Inbox" && unread > 0 && <span className="nav-dot" aria-label={`${unread} unread`} />}</span><span>{item.label}</span></Link>)}
     </nav>
     <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast"><Icon name="check" size={18} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => notify("")}><Icon name="close" size={16} /></button></div>}</div>
   </>;

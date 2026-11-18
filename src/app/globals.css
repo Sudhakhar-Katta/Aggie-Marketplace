@@ -648,3 +648,19 @@ button.seller-photo { min-width:0; padding:0; text-align:left; border:1px solid 
 }
 /* Not enough room in the tablet header; admins use the link on their profile page instead. */
 @media (max-width: 1023px) { .desktop-nav .nav-admin { display:none; } }
+
+/* In-app messaging: previews, unread state, date dividers, quick replies */
+.conversation-list .conversation-top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-top:0; color:inherit; }
+.conversation-list .conversation-top time { font-size:12px; color:var(--muted); flex-shrink:0; }
+.conversation-list .conversation-preview { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+.conversation-list>a.unread strong { font-weight:700; }
+.conversation-list>a.unread .conversation-preview { color:var(--text, #1d2733); font-weight:600; }
+.unread-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--action); margin-right:6px; vertical-align:middle; }
+.unread-count { background:var(--action); color:white; margin-left:6px; }
+.nav-icon { position:relative; display:inline-flex; }
+.nav-dot { position:absolute; top:-2px; right:-4px; width:9px; height:9px; border-radius:50%; background:var(--action); border:2px solid white; }
+.day-divider { text-align:center; font-size:12px; color:var(--muted); margin:4px 0; display:flex; align-items:center; gap:12px; }
+.day-divider::before,.day-divider::after { content:""; flex:1; border-top:1px solid var(--border); }
+.quick-replies { display:flex; flex-wrap:wrap; gap:8px; padding:12px 16px 0; border-top:1px solid var(--border); }
+.quick-replies .chip { flex:0 1 auto; min-height:36px; padding:6px 12px; font-size:13px; }
+.quick-replies + .message-form { border-top:0; }
