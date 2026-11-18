@@ -81,6 +81,15 @@ service cloud.firestore {
       allow update: if student() && validListing(request.resource.data) && (ownerListingUpdate(id) || buyerCompletes(id) || reporterUpdate(id) || adminListingUpdate());
       allow delete: if false;
     }
+    // Preference mutations are exclusively validated by the trusted API.
+    match /userPreferences/{uid} {
+      allow read: if self(uid);
+      allow write: if false;
+      match /{document=**} {
+        allow read: if self(uid);
+        allow write: if false;
+      }
+    }
     match /users/{uid} {
       allow read, write: if false;
       match /{kind}/{id} {

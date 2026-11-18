@@ -7,9 +7,10 @@ import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
 import { priceLabel } from "@/lib/domain";
 
-export type IconName = "sofa" | "search" | "heart" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box";
+export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box";
 export function Icon({ name, size = 22, ...props }: { name: IconName; size?: number } & React.SVGProps<SVGSVGElement>) {
   const paths: Record<IconName, React.ReactNode> = {
+    bookmark: <path d="M6 3h12v18l-6-4-6 4V3Z" />,
     sofa: <><path d="M5 12V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5M5 17v3m14-3v3M5 12a2 2 0 1 0-4 0v5h22v-5a2 2 0 1 0-4 0v2H5z" /></>,
     search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
     heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />,
@@ -71,12 +72,18 @@ export function ListingCard({ listing }: { listing: Listing }) {
     <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p></div>
   </article>;
 }
+export function FurnitureGrid({ listings }: { listings: Listing[] }) {
+  return <div className="furniture-grid">{listings.map(listing => <ListingCard key={listing.id} listing={listing} />)}</div>;
+}
+export function LoadingState({ label = 'Loading furniture', count = 6 }: { label?: string; count?: number }) {
+  return <div role="status" aria-label={label} className={`skeleton-grid ${count === 2 ? 'comparison-skeleton' : ''}`}><span className="sr-only">{label}</span>{Array.from({ length: count }, (_, i) => <div aria-hidden="true" className="skeleton" key={i} />)}</div>;
+}
 export function EmptyState({ icon = "sofa", title, children, action }: { icon?: IconName; title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return <div className="empty-state"><span className="empty-icon"><Icon name={icon} size={32} /></span><h2>{title}</h2><p>{children}</p>{action}</div>;
 }
 export function AccessGate({ children }: { children: React.ReactNode }) {
   const { demo, member, loading } = useMarketplace();
-  if (loading) return <div className="skeleton-grid" aria-label="Loading marketplace">{Array.from({ length: 6 }, (_, i) => <div className="skeleton" key={i} />)}</div>;
+  if (loading) return <LoadingState label="Loading marketplace" />;
   if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<Link href="/profile" className="button primary">Sign in with your UC Davis email<Icon name="arrow" size={18} /></Link>}>Verify your university email to browse furniture and connect with other Aggies.</EmptyState>;
   return children;
 }
