@@ -33,7 +33,7 @@ All five Firebase environment fields are required to enter connected mode. With 
 | `src/app/` | App Router pages, layout, metadata, shared design tokens and responsive styles |
 | `src/components/ui.tsx` | Navigation shell, buttons through shared CSS, icons, image fallback, cards, access gate and empty states |
 | `src/components/marketplace-provider.tsx` | Student session, isolated preview storage, Firestore subscriptions, listing uploads, saves, blocks and atomic purchase actions |
-| `src/components/browse.tsx` | Search, budget/category/condition/meetup-spot filters, user-controlled sorting, saved listings |
+| `src/components/browse.tsx` | Search, budget/category/condition/area filters, user-controlled sorting, saved listings |
 | `src/components/discover.tsx` | Motion drag/swipe, Save/Skip buttons, keyboard controls, reduced-motion behavior |
 | `src/components/listing-form.tsx` | Create/edit form, validation, image previews, upload limits |
 | `src/components/listing-detail.tsx` | Listing photos/details, seller contact, reporting and blocking |
@@ -45,7 +45,7 @@ All five Firebase environment fields are required to enter connected mode. With 
 
 Firestore collections:
 
-- `listings/{id}`: furniture data and a public campus meetup spot (`area`, one of `meetupSpots` in `src/lib/domain.ts`). Verified students can read; owners manage listings. No personal emails or exact addresses are stored in listings.
+- `listings/{id}`: furniture data and general pickup areas. Verified students can read; owners manage listings. No personal emails or exact addresses are stored in listings.
 - `users/{uid}/saved`, `/skipped`, `/blocks`: private preferences; readable/writable only by that student.
 - `conversations/{listingId_buyerId}`: fixed buyer/seller membership and purchase status. Participant-constrained queries use `array-contains`.
 - `conversations/{id}/messages`: immutable, sender-attributed messages; only participants can read. Blocking in either direction prevents sending and new request transitions.
@@ -67,7 +67,7 @@ Listings are hidden automatically after 3 reports from different students. Admin
 
 To make someone an admin: they sign in once, then in Firebase console → Firestore create a document `admins/<their uid>` (the uid is in Authentication → Users). In the local preview, everyone can open `/admin` and reports stay in the browser.
 
-Other safety rules: sellers pick one of six public campus meetup spots (`meetupSpots` in `src/lib/domain.ts`, mirrored in `firestore.rules`), and chat messages asking to ship, mail or deliver an item are rejected both in the app and by `firestore.rules`.
+Other safety rule: chat messages asking to ship, mail or deliver an item are rejected both in the app and by `firestore.rules`.
 
 ## Verification
 

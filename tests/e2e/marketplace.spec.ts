@@ -124,7 +124,6 @@ test("preview messaging, purchase requests, reporting and blocking are explicit"
 });
 test("reports reach the moderation page, where an admin can hide and restore a listing", async ({ page }) => {
   await page.goto("/listings/sample-2");
-  await expect(page.getByText("Shields Library entrance", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Report listing" }).click();
   await page.getByLabel("What should a moderator know?").fill("Asked me to pay before pickup.");
   await page.getByRole("button", { name: "Submit report" }).click();

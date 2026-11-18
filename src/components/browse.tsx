@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { categories, conditions, defaultFilters, filterListings, meetupSpots, type Filters } from "@/lib/domain";
+import { areas, categories, conditions, defaultFilters, filterListings, type Filters } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, Icon, FurnitureGrid, Shell } from "./ui";
 
@@ -12,7 +12,7 @@ function FilterControls({ filters, update, reset }: { filters: Filters; update: 
     <fieldset><legend>Category</legend>{categories.map(category => <label className="radio-row" key={category}><input type="radio" name="category" checked={filters.category === category} onChange={() => update({ category })} /><span>{category}</span></label>)}</fieldset>
     <fieldset><legend>Price range</legend><label htmlFor="max-price" className="field-label">Maximum price</label><div className="price-input"><span>$</span><input id="max-price" type="number" min="0" max="10000" placeholder="Any price" value={filters.maxPrice ?? ""} onChange={event => update({ maxPrice: event.target.value === "" ? null : Number(event.target.value) })} /></div><p className="field-help">A good find for every budget.</p></fieldset>
     <fieldset><legend>Condition</legend><select aria-label="Filter by condition" value={filters.condition} onChange={event => update({ condition: event.target.value })}><option value="">Any condition</option>{conditions.map(condition => <option key={condition}>{condition}</option>)}</select></fieldset>
-    <fieldset><legend>Meetup spot</legend><select aria-label="Filter by meetup spot" value={filters.area} onChange={event => update({ area: event.target.value })}><option value="">Any meetup spot</option>{meetupSpots.map(spot => <option key={spot}>{spot}</option>)}</select></fieldset>
+    <fieldset><legend>Pickup area</legend><select aria-label="Filter by pickup area" value={filters.area} onChange={event => update({ area: event.target.value })}><option value="">Anywhere in Davis</option>{areas.map(area => <option key={area}>{area}</option>)}</select></fieldset>
     <div className="sidebar-note"><Icon name="leaf" size={23} /><h3>A little less new.<br />A little more you.</h3><p>Give good furniture another chapter.</p></div>
   </div>;
 }
