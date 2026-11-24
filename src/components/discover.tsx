@@ -2,11 +2,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { categories, conditions, defaultFilters, filterListings, priceLabel, type Filters, type Listing } from "@/lib/domain";
+import { defaultFilters, filterListings, priceLabel, type Filters, type Listing } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
 import { SellerPhotoGallery } from "./seller-photo-gallery";
+import { FilterControls } from "./filter-controls";
 
 function DecisionButtons({ busy, onDecide }: { busy: boolean; onDecide: (save: boolean) => void }) {
   return <><button className="button discover-pass" disabled={busy} onClick={() => onDecide(false)}><Icon name="close" />Pass</button><button className="button discover-save" disabled={busy} onClick={() => onDecide(true)}><Icon name="bookmark" />Save</button></>;
@@ -47,7 +48,6 @@ export function DiscoverPage() {
   const deck = filterListings(eligible, filters, saved).filter(item => !saved.includes(item.id) && !skipped.includes(item.id));
   const current = deck.find(item => item.id === restored) ?? deck[0];
   const shortlist = saved.slice().reverse().flatMap(id => visible.filter(item => item.id === id));
-  const pickupAreas = [...new Set(eligible.map(item => item.area))].sort();
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls || mode !== 'swipe' || !current) { setSticky(false); return; }
@@ -90,13 +90,7 @@ export function DiscoverPage() {
   }
   return <Shell><div className={`page-container discover-page ${mode === 'compare' ? 'compare-mode' : ''}`}><header className="discover-heading"><div><span className="eyebrow">A LITTLE SERENDIPITY</span><h1>{mode === 'swipe' ? 'Discover Furniture' : 'Which would you rather have?'}</h1><p>One good find at a time. Save what feels like you.</p></div><div className="discover-modes" aria-label="Discovery mode"><button className="button" aria-pressed={mode === 'swipe'} onClick={() => setMode('swipe')}>Swipe</button><button className="button" aria-pressed={mode === 'compare'} onClick={() => setMode('compare')}>Compare</button></div></header>
     <AccessGate>{mode === 'compare' ? <PreferenceDiscovery key={uid} /> : <>
-      <form className="discover-filters" onSubmit={e => e.preventDefault()}>
-        <label>Category<select aria-label="Category" value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
-        <label>Max price ($)<input aria-label="Max price ($)" type="number" min="0" max="10000" placeholder="Any budget" value={filters.maxPrice ?? ''} onChange={e => setFilters({ ...filters, maxPrice: e.target.value === '' ? null : Number(e.target.value) })} /></label>
-        <label>Condition<select aria-label="Condition" value={filters.condition} onChange={e => setFilters({ ...filters, condition: e.target.value })}><option value="">Any condition</option>{conditions.map(c => <option key={c}>{c}</option>)}</select></label>
-        <label>Pickup area<select aria-label="Pickup area" value={filters.area} onChange={e => setFilters({ ...filters, area: e.target.value })}><option value="">Any area</option>{pickupAreas.map(a => <option key={a}>{a}</option>)}</select></label>
-        <label className="discover-sort">Sort by<select aria-label="Sort by" value={filters.sort} onChange={e => { setRestored(null); setFilters({ ...filters, sort: e.target.value as Filters['sort'] }); }}><option value="recommended">Recommended</option><option value="newest">Newest</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select></label>
-      </form>
+      <details className="shared-filter-disclosure"><summary><Icon name="filter" size={18} /> Filters</summary><aside className="shared-filter-panel" aria-label="Discover filters"><FilterControls filters={filters} update={value => { setRestored(null); setFilters(current => ({ ...current, ...value })); }} reset={() => { setRestored(null); setFilters(defaultFilters); }} /><label className="sort-label">Sort by<select aria-label="Sort by" value={filters.sort} onChange={e => { setRestored(null); setFilters(current => ({ ...current, sort: e.target.value as Filters["sort"] })); }}><option value="recommended">Recommended</option><option value="newest">Newest</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select></label></aside></details>
       <div className="discover-workspace"><div className="discover-layout" ref={deckRef} tabIndex={0} role="region" aria-busy={busy} aria-label="Discover furniture. Left arrow to pass, right arrow to save." onKeyDown={e => { if (e.target !== e.currentTarget) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); void decide(e.key === 'ArrowRight'); } }}>
         <div className="discover-deck-heading"><span>{deck.length} finds in your stack</span><span>Find a place for something good.</span></div>
         {current ? <><SwipeFurnitureCard key={current.id} listing={current} busy={busy} onDecide={save => void decide(save)} /><div className="discover-controls" ref={controlsRef}><DecisionButtons busy={busy} onDecide={save => void decide(save)} /></div></> : <EmptyState icon="sparkles" title="You're all caught up." action={<><button className="button" disabled={busy} onClick={() => { if (lock.current) return; lock.current = true; setBusy(true); resetSkipped().then(() => { setLast(null); setRestored(null); }).catch(e => setError(e.message)).finally(() => { lock.current = false; setBusy(false); }); }}>Revisit passed finds</button><button className="button" onClick={() => setFilters(defaultFilters)}>Clear filters</button></>}>Try another filter or revisit furniture you passed.</EmptyState>}
