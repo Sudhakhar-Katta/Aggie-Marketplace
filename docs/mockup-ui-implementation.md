@@ -210,3 +210,11 @@ centered Neither placement, short-desktop visibility and independent sidebar scr
 Existing tests verified preference persistence, skip invariance, duplicate prevention,
 photo interactions, error recovery, filters and responsive layouts. Updated captures
 are under `.local/mockup-ui/compare-phase5-{1440,1024,390}.png`.
+
+## Persistent desktop Compare filters
+
+The desktop Compare sidebar now stays 16px from the viewport top as the page
+scrolls. Its existing bounded height and internal scrolling keep every filter
+reachable. Tablet/mobile drawers and filter persistence across modes are unchanged.
+Six targeted browser checks passed for sticky positioning, lower-filter access,
+responsive layouts, shared filters and the mobile drawer.

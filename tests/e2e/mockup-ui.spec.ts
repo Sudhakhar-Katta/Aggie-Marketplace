@@ -56,6 +56,10 @@ test('desktop comparison keeps lower filters accessible inside a bounded sidebar
   expect(sidebar.y + sidebar.height).toBeLessThan(768);
   const neither = (await page.getByRole('button', { name: 'Neither', exact: true }).boundingBox())!;
   expect(neither.y + neither.height).toBeLessThan(768);
+  await page.evaluate(() => window.scrollTo({ top: 500, behavior: 'instant' }));
+  await expect.poll(async () => (await rail.boundingBox())!.y).toBe(16);
+  await expect(rail.getByRole('button', { name: 'All Furniture', exact: true })).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await rail.getByRole('button', { name: 'South Davis', exact: true }).focus();
   expect(await rail.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   expect(await page.evaluate(() => scrollY)).toBe(0);
