@@ -1,6 +1,31 @@
 import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
 
+test('carousel transitions keep the frame stable and honor reduced motion', async ({ page }) => {
+  const items = sampleListings.map(item => ({ ...item, id: `fade-${item.id}`, imageUrls: [item.imageUrls[0], '/images/desk.png'] }));
+  await page.addInitScript(listings => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: [], skipped: [], blocked: [], conversations: [] })), items);
+  await page.goto('/discover');
+  const card = page.locator('.preference-card').first();
+  const image = card.locator('.furniture-carousel-image img');
+  const frame = card.locator('.furniture-card-photo');
+  await expect(card.locator('.furniture-carousel-image')).toHaveAttribute('aria-busy', 'false');
+  const before = await frame.boundingBox();
+  await card.getByRole('button', { name: 'Next photo for A', exact: true }).click();
+  await expect(card.getByLabel('Current photo for A')).toHaveText('2 / 2');
+  await expect(card.locator('.furniture-carousel-image')).toHaveAttribute('aria-busy', 'false');
+  await expect(image).toHaveCSS('animation-name', 'carousel-photo-reveal');
+  await expect(image).toHaveCSS('animation-duration', '0.16s');
+  await expect(image).toHaveCSS('opacity', '1');
+  expect(await frame.boundingBox()).toEqual(before);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await card.getByRole('button', { name: 'Previous photo for A', exact: true }).click();
+  await expect(card.getByLabel('Current photo for A')).toHaveText('1 / 2');
+  await expect(card.locator('.furniture-carousel-image')).toHaveAttribute('aria-busy', 'false');
+  await expect(image).toHaveCSS('animation-name', 'none');
+  await expect(image).toHaveCSS('opacity', '1');
+  await expect(page.locator('.preference-status')).toContainText('0 comparisons learned.');
+});
+
 for (const mode of ['Compare', 'Swipe']) test(`mobile photo swipes navigate in ${mode} without saving, rejecting or training`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   const items = sampleListings.map(item => ({ ...item, id: `touch-${item.id}`, imageUrls: [item.imageUrls[0], '/images/desk.png'] }));

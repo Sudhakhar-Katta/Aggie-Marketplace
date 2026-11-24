@@ -177,3 +177,15 @@ vertical page scrolling, card-body rejection, and unchanged saved/skipped/prefer
 state during photo navigation. A separate four-test gesture run also passed for
 Compare/Swipe photo swipes, desktop mouse dragging and single-photo phone swipes.
 Production build and TypeScript passed.
+
+## Carousel photo transitions
+
+Multi-photo images fade in over 160ms after the next image loads. Cached images are
+recognized after hydration so they cannot remain hidden. Each requested photo has
+its own keyed load state; rapid navigation cannot reveal an outdated image. The
+image frame remains fixed, and reduced-motion users see the loaded image without
+animation. Single-photo cards retain their existing rendering.
+
+Validation: 13 targeted browser tests, production build and TypeScript passed.
+Coverage includes unchanged frame dimensions, fade duration, reduced-motion behavior,
+mobile photo gestures, gallery controls, missing photos and separate preference actions.

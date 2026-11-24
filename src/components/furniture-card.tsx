@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { priceLabel, type Listing } from '@/lib/domain';
 import { useMarketplace } from './marketplace-provider';
@@ -19,6 +19,19 @@ export interface FurnitureCardProps {
 /** Listing changes reset photo selection, pending saves and errors for every caller. */
 export function FurnitureCard(props: FurnitureCardProps) {
   return <FurnitureCardContent key={props.item.id} {...props} />;
+}
+
+function CarouselImage({ src, title, eager }: { src: string; title: string; eager: boolean }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    // Cached images can finish before hydration attaches the load handler.
+    const image = frame.current?.querySelector('img');
+    if (image?.complete && image.naturalWidth > 0) setLoaded(true);
+  }, []);
+  return <div ref={frame} className={`furniture-carousel-image${loaded ? ' is-loaded' : ''}`} aria-busy={!loaded} onLoadCapture={() => setLoaded(true)}>
+    <FurniturePhoto src={src} title={title} eager={eager} />
+  </div>;
 }
 
 function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhotos = false, eager = false, className = '' }: FurnitureCardProps) {
@@ -65,7 +78,7 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
       }}
       onPointerCancel={() => { photoTouch.current = null; }}
       onLostPointerCapture={() => { photoTouch.current = null; }}>
-      <FurniturePhoto src={photos[currentPhoto] ?? '/images/furniture-placeholder.svg'} title={photos.length ? `${item.title}, photo ${currentPhoto + 1}` : `${item.title}, photo unavailable`} eager={eager} />
+      {photos.length > 1 ? <CarouselImage key={`${currentPhoto}-${photos[currentPhoto]}`} src={photos[currentPhoto]} title={`${item.title}, photo ${currentPhoto + 1}`} eager={eager} /> : <FurniturePhoto src={photos[0] ?? '/images/furniture-placeholder.svg'} title={photos.length ? `${item.title}, photo 1` : `${item.title}, photo unavailable`} eager={eager} />}
       <span className="condition-badge">{item.condition}</span>
       <button type="button" className="save-button" onPointerDown={e => e.stopPropagation()} aria-label={`${isSaved ? 'Unsave' : 'Save'} ${side ?? item.title}`} aria-pressed={isSaved} disabled={busy || saving} onClick={() => void save()}>
         <Icon name="heart" fill={isSaved ? 'currentColor' : 'none'} />
