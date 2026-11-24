@@ -5,6 +5,20 @@ import type { Listing } from '../src/lib/domain.ts';
 import { ComparisonService } from '../src/lib/comparison-service.ts';
 const a: Listing = { id: 'a', ownerId: 'seller', ownerName: 'Seller', title: 'Desk', description: '', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '', imageUrls: [], status: 'available', createdAt: 1 };
 const b: Listing = { ...a, id: 'b', price: 400, category: 'Seating', condition: 'Like new' };
+
+test('discovery minimum and multi-condition filters constrain ranking without changing feature vectors', () => {
+  const before = encode(a);
+  assert.deepEqual(recommend([a, b], 'buyer', constraints({ minPrice: 20, conditions: ['Good', 'Like new'] }), initialState()).map(i => i.id), ['b']);
+  assert.deepEqual(recommend([a, b], 'buyer', constraints({ conditions: ['Good'] }), initialState()).map(i => i.id), ['a']);
+  assert.deepEqual(recommend([a, b], 'buyer', constraints({ minPrice: 500 }), initialState()), []);
+  assert.deepEqual(encode(a), before);
+  assert.throws(() => constraints({ minPrice: 20, maxPrice: 10 }));
+  assert.throws(() => constraints({ minPrice: -1 }));
+  assert.throws(() => constraints({ minPrice: NaN }));
+  assert.throws(() => constraints({ conditions: ['Excellent'] }));
+  assert.throws(() => constraints({ conditions: 'Good' }));
+  assert.deepEqual(constraints(noConstraints), noConstraints);
+});
 test('deterministic bounded features, unknowns and invalid values', () => {
   assert.deepEqual(encode(a), encode(a)); assert.equal(encode(a).length, 13);
   assert.equal(encode({ ...a, category: 'unknown' as Listing['category'] })[8], 1);

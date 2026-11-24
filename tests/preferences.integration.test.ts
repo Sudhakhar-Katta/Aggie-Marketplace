@@ -18,6 +18,16 @@ after(async () => { for (const uid of users) await db.recursiveDelete(db.collect
 async function issue(uid: string, id: string, aId = a.id, bId = b.id) {
   await db.doc(`userPreferences/${uid}/issues/${id}`).set({ listingAId:aId, listingBId:bId, constraints:noConstraints, expiresAt:Date.now()+60000, consumed:false });
 }
+
+test('minimum price and selected conditions are enforced by server-issued comparisons', async () => {
+  const min = await service.next(users[4], { ...noConstraints, minPrice: 20, conditions: ['Good'] });
+  assert.equal(min.comparison, null);
+  assert.deepEqual(min.recommendations.map(i => i.id), [b.id]);
+  const condition = await service.next(users[4], { ...noConstraints, conditions: ['Fair'] });
+  assert.equal(condition.comparison, null);
+  assert.deepEqual(condition.recommendations, []);
+  await assert.rejects(service.next(users[4], { ...noConstraints, minPrice: 50, maxPrice: 20 }));
+});
 test('Firebase persists independent opposite tastes; retries and forged fields cannot train twice or another UID', async () => {
   const [alice,bob] = users;
   await issue(alice,'one'); await issue(bob,'one');

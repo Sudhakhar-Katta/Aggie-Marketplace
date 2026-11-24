@@ -3,14 +3,16 @@ import { categories, conditions, areas, type Listing } from './domain.ts';
 export const FEATURE_SCHEMA = 1;
 export const FEATURE_COUNT = 13;
 export interface PreferenceState { featureSchemaVersion: number; modelVersion: number; interactionCount: number; weights: number[] }
-export interface Constraints { maxPrice: number | null; category: string; area: string }
+export interface Constraints { maxPrice: number | null; category: string; area: string; minPrice?: number | null; conditions?: string[] }
 export const noConstraints: Constraints = { maxPrice: null, category: 'All furniture', area: '' };
 export type Choice = 'selectedA' | 'selectedB' | 'skip';
 export function constraints(value: unknown): Constraints {
   const v = (value ?? {}) as Partial<Constraints>;
   const result = { ...noConstraints, ...v };
   if ((result.maxPrice !== null && (!Number.isFinite(result.maxPrice) || result.maxPrice < 0 || result.maxPrice > 10000)) || !categories.some(c => c === result.category) || (result.area !== '' && !areas.some(a => a === result.area))) throw new Error('Invalid shopping filters.');
-  return { maxPrice: result.maxPrice, category: result.category, area: result.area };
+  if (result.minPrice != null && (!Number.isFinite(result.minPrice) || result.minPrice < 0 || result.minPrice > 10000 || (result.maxPrice !== null && result.minPrice > result.maxPrice))) throw new Error('Invalid price range.');
+  if (result.conditions !== undefined && (!Array.isArray(result.conditions) || result.conditions.some(c => !conditions.some(condition => condition === c)))) throw new Error('Invalid condition filters.');
+  return { maxPrice: result.maxPrice, category: result.category, area: result.area, ...(result.minPrice != null ? { minPrice: result.minPrice } : {}), ...(result.conditions ? { conditions: result.conditions } : {}) };
 }
 export function encode(item: Listing): number[] {
   const price = item.price as number | undefined;
@@ -34,7 +36,7 @@ export function learn(s: PreferenceState, a: number[], b: number[], choice: Choi
   return { featureSchemaVersion: FEATURE_SCHEMA, modelVersion: s.modelVersion + 1, interactionCount: s.interactionCount + 1,
     weights: s.weights.map((w, i) => Math.max(-8, Math.min(8, w + .15 * ((y - p) * (a[i] - b[i]) - .01 * w)))) };
 }
-export function eligible(item: Listing, uid: string, c: Constraints) { return item.status === 'available' && item.ownerId !== uid && Number.isFinite(item.price) && item.price >= 0 && item.price <= 10000 && (c.maxPrice === null || item.price <= c.maxPrice) && (c.category === 'All furniture' || item.category === c.category) && (!c.area || item.area === c.area); }
+export function eligible(item: Listing, uid: string, c: Constraints) { return item.status === 'available' && item.ownerId !== uid && Number.isFinite(item.price) && item.price >= 0 && item.price <= 10000 && (c.minPrice == null || item.price >= c.minPrice) && (!c.conditions?.length || c.conditions.includes(item.condition)) && (c.maxPrice === null || item.price <= c.maxPrice) && (c.category === 'All furniture' || item.category === c.category) && (!c.area || item.area === c.area); }
 export function recommend(items: Listing[], uid: string, c: Constraints, state: PreferenceState): Listing[] {
   validateState(state);
   const filtered = items.filter(i => eligible(i, uid, c));
