@@ -1,10 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canCompare, encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
+import { canCompare, comparisonConstraints, encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
+import { defaultFilters, filterListings } from '../src/lib/domain.ts';
 import type { Listing } from '../src/lib/domain.ts';
 import { ComparisonService } from '../src/lib/comparison-service.ts';
 const a: Listing = { id: 'a', ownerId: 'seller', ownerName: 'Seller', title: 'Desk', description: '', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '', imageUrls: [], status: 'available', createdAt: 1 };
 const b: Listing = { ...a, id: 'b', price: 400, category: 'Seating', condition: 'Like new' };
+
+test('catalog and comparison ranking apply the same shopping filters', () => {
+  const items = [a, b, { ...a, id: 'same-category', price: 15 }];
+  for (const selected of [defaultFilters, { ...defaultFilters, minPrice: 12, maxPrice: 100 }, { ...defaultFilters, condition: 'Good', area: 'Central Davis' }, { ...defaultFilters, category: 'Seating' }, { ...defaultFilters, maxPrice: 0 }]) {
+    const catalog = filterListings(items, selected).map(item => item.id).sort();
+    const personalized = recommend(items, 'buyer', comparisonConstraints(selected), initialState()).map(item => item.id).sort();
+    assert.deepEqual(personalized, catalog);
+  }
+});
 
 test('discovery minimum and multi-condition filters constrain ranking without changing feature vectors', () => {
   const before = encode(a);

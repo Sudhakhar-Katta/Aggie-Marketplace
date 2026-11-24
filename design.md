@@ -25,6 +25,8 @@ The standalone `src/components/furniture-card.tsx` exports `FurnitureCard` and `
 
 On multi-photo cards, horizontal touch gestures over the image navigate photos; vertical gestures scroll the page. In Swipe mode, gestures outside the image and single-photo image gestures retain the existing listing actions. Desktop dragging still acts on the listing, while buttons and thumbnails navigate photos. Photo gestures never save, reject or train preferences.
 
+Browse, Saved, Swipe and Compare use `src/components/filter-controls.tsx` for category radios, price inputs, condition and pickup dropdowns, and Reset all. `ShoppingFilters` and `matchesShoppingFilters` in `src/lib/domain.ts` define shared eligibility; `comparisonConstraints` adapts those selections to the existing preference API. Discovery retains its minimum-price control. Only supported listing categories and pickup areas are offered. Filter panels collapse on smaller screens; Discovery uses its existing accessible drawer.
+
 FurnitureCard owns photo navigation, condition badge, a separate saved control and detail link. A comparison selection uses its own explicit button so photo/save actions never train preferences. FilterSidebar and ShortlistPanel share the existing listing and saved state. Layout and responsive rules are scoped under .mockup-discovery to avoid replacing unrelated team pages.
 
 ---

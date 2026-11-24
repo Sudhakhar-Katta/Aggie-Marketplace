@@ -1,23 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { conditions, priceLabel, type Listing } from '@/lib/domain';
-import { noConstraints, type Constraints } from '@/lib/preferences';
+import { priceLabel, type Listing } from '@/lib/domain';
+import { FilterControls, type FilterControlsProps } from './filter-controls';
 import { FurniturePhoto, Icon } from './ui';
 import { useMarketplace } from './marketplace-provider';
 
-const categoryPaths: Record<string, string> = {
-  Beds: 'M3 21V7m18 14V7M3 11h18v7H3m3-7V8h5v3m2 0V8h5v3',
-  Lighting: 'M6 11h12l-3-8H9l-3 8m6 0v10m-4 0h8',
-  'Desks & tables': 'M3 8h18v4H3V8m2 4v9m14-9v9m-5-9v5h5',
-  Storage: 'M5 3h14v18H5V3m0 6h14M5 15h14m-8-9h2m-2 6h2m-2 6h2',
-};
-
 export { FurnitureCard } from './furniture-card';
 
-export function FilterSidebar({ value, onChange }: { value: Constraints; onChange: (value: Constraints) => void }) {
+export function FilterSidebar({ filters, update, reset }: Pick<FilterControlsProps, 'filters' | 'update' | 'reset'>) {
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   const sidebar = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -29,24 +23,18 @@ export function FilterSidebar({ value, onChange }: { value: Constraints; onChang
     window.addEventListener('resize', resize);
     return () => { window.removeEventListener('resize', resize); document.body.style.overflow = overflow; previous?.focus(); };
   }, [open]);
-  const invalid = value.minPrice != null && value.maxPrice !== null && value.minPrice > value.maxPrice;
-  const categoryOptions = [['All Furniture', 'All furniture'], ['Beds', 'Beds'], ['Lamps', 'Lighting'], ['Tables & Desks', 'Desks & tables'], ['Storage', 'Storage'], ['Seating (Sofas & Chairs)', 'Seating']];
-  return <><button className="button discovery-filter-trigger" aria-expanded={open} onClick={() => setOpen(true)}><Icon name="filter" />Filters</button>
+  return <><button type="button" className="button discovery-filter-trigger" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(true)}><Icon name="filter" />Filters</button>
     {open && <button className="filter-backdrop" aria-label="Close filters" onClick={() => setOpen(false)} />}
-    <aside ref={sidebar} role={open ? 'dialog' : undefined} aria-modal={open ? true : undefined} className={`discovery-filter ${open ? 'is-open' : ''}`} aria-label="Furniture filters" onKeyDown={e => {
+    <aside id={panelId} ref={sidebar} role={open ? 'dialog' : undefined} aria-modal={open ? true : undefined} className={`filters-sidebar discovery-filter ${open ? 'is-open' : ''}`} aria-label="Furniture filters" onKeyDown={e => {
       if (e.key === 'Escape') setOpen(false);
       if (e.key !== 'Tab') return;
-      const buttons = sidebar.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input');
+      const buttons = sidebar.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input,select');
       if (!buttons?.length) return;
       const first = buttons[0], last = buttons[buttons.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }}>
-      <header><h2>Filters</h2><button className="text-button" onClick={() => onChange({ ...noConstraints })}>Reset</button><button className="button close-filters" aria-label="Close filters" onClick={() => setOpen(false)}><Icon name="close" /></button></header>
-      <fieldset><legend>Category</legend>{categoryOptions.map(([label, category]) => <button className="button category-choice" key={category} aria-pressed={value.category === category} onClick={() => onChange({ ...value, category })}>{categoryPaths[category] ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={categoryPaths[category]} /></svg> : <Icon name="sofa" size={18} />}{label}</button>)}<p className="filter-note">Sofas and chairs share the existing Seating category.</p></fieldset>
-      <fieldset><legend>Price range</legend><div className="price-range"><label>Min ($)<input type="number" min="0" max="10000" value={value.minPrice ?? ''} onChange={e => onChange({ ...value, minPrice: e.target.value === '' ? null : Number(e.target.value) })} /></label><label>Max ($)<input type="number" min="0" max="10000" value={value.maxPrice ?? ''} onChange={e => onChange({ ...value, maxPrice: e.target.value === '' ? null : Number(e.target.value) })} /></label></div>{invalid && <p role="alert" className="inline-error">Minimum must be at most maximum.</p>}</fieldset>
-      <fieldset><legend>Condition</legend>{conditions.map(condition => <label className="condition-choice" key={condition}><input type="checkbox" checked={value.conditions?.includes(condition) ?? false} onChange={e => onChange({ ...value, conditions: e.target.checked ? [...(value.conditions ?? []), condition] : value.conditions?.filter(c => c !== condition) })} />{condition === 'Like new' ? 'Like New' : condition}</label>)}</fieldset>
-      <fieldset><legend>Pickup Location</legend><p className="filter-location">Davis, California</p><div className="location-compass">{[['On Campus', 'On campus', 'campus'], ['North Davis', 'North Davis', 'north'], ['West Davis', 'West Davis', 'west'], ['Central Davis', 'Central Davis', 'central'], ['East Davis', '', 'east'], ['South Davis', 'South Davis', 'south']].map(([label, area, position]) => <button key={position} className={`button location-${position}`} disabled={position === 'east'} title={position === 'east' ? 'East Davis is unavailable in the listing location schema.' : label} aria-label={label} aria-pressed={!!area && value.area === area} onClick={() => onChange({ ...value, area: value.area === area ? '' : area })}>{position === 'campus' ? label : label[0]}</button>)}</div><p className="filter-note">East Davis is not supported by current listing locations.</p></fieldset>
+      <FilterControls filters={filters} update={update} reset={reset} showMinimumPrice onClose={() => setOpen(false)} />
       <button className="button close-filters" onClick={() => setOpen(false)}>Show furniture</button>
     </aside></>;
 }

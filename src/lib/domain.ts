@@ -21,15 +21,19 @@ export interface Listing {
   acceptedConversationId?: string;
 }
 export type ListingInput = Pick<Listing, "title" | "description" | "price" | "category" | "condition" | "area" | "dimensions">;
-export interface Filters {
-  search: string;
+export interface ShoppingFilters {
   category: string;
   maxPrice: number | null;
+  minPrice?: number | null;
   condition: string;
   area: string;
+}
+export interface Filters extends ShoppingFilters {
+  search: string;
   sort: "recommended" | "price-asc" | "price-desc" | "newest";
 }
-export const defaultFilters: Filters = { search: "", category: "All furniture", maxPrice: null, condition: "", area: "", sort: "recommended" };
+export const defaultShoppingFilters: ShoppingFilters = { category: "All furniture", maxPrice: null, condition: "", area: "" };
+export const defaultFilters: Filters = { ...defaultShoppingFilters, search: "", sort: "recommended" };
 export type RequestStatus = "none" | "pending" | "accepted" | "declined" | "cancelled" | "completed";
 export interface Conversation {
   id: string;
@@ -60,14 +64,24 @@ export function validateListing(input: ListingInput): string | null {
   if (!input.dimensions.trim() || input.dimensions.length > 100) return "Add item dimensions (up to 100 characters).";
   return null;
 }
-export function filterListings(listings: Listing[], filters: Filters, saved: string[] = []): Listing[] {
-  const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const results = listings.filter(item => item.status === "available"
-    && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
-    && (filters.category === "All furniture" || item.category === filters.category)
+export function filterPriceError(filters: Pick<ShoppingFilters, 'minPrice' | 'maxPrice'>): string | null {
+  if ([filters.minPrice, filters.maxPrice].some(value => value != null && (!Number.isFinite(value) || value < 0 || value > 10000))) return 'Enter a price between $0 and $10,000.';
+  if (filters.minPrice != null && filters.maxPrice != null && filters.minPrice > filters.maxPrice) return 'Minimum price must not exceed maximum price.';
+  return null;
+}
+export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters): boolean {
+  return !filterPriceError(filters) && item.status === 'available'
+    && (filters.category === 'All furniture' || item.category === filters.category)
+    && (filters.minPrice == null || item.price >= filters.minPrice)
     && (filters.maxPrice === null || item.price <= filters.maxPrice)
     && (!filters.condition || item.condition === filters.condition)
-    && (!filters.area || item.area === filters.area));
+    && (!filters.area || item.area === filters.area);
+}
+export function filterListings(listings: Listing[], filters: Filters, saved: string[] = []): Listing[] {
+  const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const results = listings.filter(item => matchesShoppingFilters(item, filters)
+    && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
+  );
   const preferred = new Set(listings.filter(item => saved.includes(item.id)).map(item => item.category));
   return results.sort((a, b) => {
     if (filters.sort === "price-asc") return a.price - b.price || b.createdAt - a.createdAt;

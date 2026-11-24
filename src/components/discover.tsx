@@ -1,14 +1,14 @@
 ﻿"use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, useDragControls, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { defaultFilters, filterListings, priceLabel, type Filters, type Listing } from "@/lib/domain";
+import { defaultFilters, defaultShoppingFilters, filterPriceError, filterListings, priceLabel, type Filters, type ShoppingFilters, type Listing } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, Icon, LoadingState, Shell } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
 import { FilterSidebar, ShortlistPanel } from "./discovery-components";
 import { FurnitureCard } from "./furniture-card";
 import { SellerPhotoGallery } from "./seller-photo-gallery";
-import { constraints, noConstraints, type Constraints } from "@/lib/preferences";
+import { comparisonConstraints } from "@/lib/preferences";
 
 function SwipeFurnitureCard({ listing, busy, onDecide }: { listing: Listing; busy: boolean; onDecide: (save: boolean) => void }) {
   const reduced = useReducedMotion(), x = useMotionValue(0);
@@ -23,10 +23,10 @@ export function DiscoverPage() {
   // Let the provider restore browser preview listings before mounting comparison.
   useEffect(() => { setMounted(true); }, []);
   const { listings, saved, skipped, blocked, uid, toggleSave, skip, unskip, resetSkipped, notify } = useMarketplace();
-  const [filters, setFilters] = useState<Constraints>(noConstraints);
+  const [filters, setFilters] = useState<ShoppingFilters>(defaultShoppingFilters);
   const [sort, setSort] = useState<Filters['sort']>('recommended');
-  let valid = true;
-  try { constraints(filters); } catch { valid = false; }
+  const valid = !filterPriceError(filters);
+  const comparisonFilters = valid ? comparisonConstraints(filters) : null;
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [last, setLast] = useState<{ id: string; save: boolean; title: string } | null>(null);
@@ -38,7 +38,7 @@ export function DiscoverPage() {
   const visible = listings.filter(item => item.status === 'available' && !blocked.includes(item.ownerId));
   const eligible = visible.filter(item => item.ownerId !== uid);
   // Rank with eligible saved items still present, then remove prior decisions.
-  const deck = filterListings(eligible, { ...defaultFilters, ...filters, sort }, saved).filter(item => (filters.minPrice == null || item.price >= filters.minPrice) && (!filters.conditions?.length || filters.conditions.includes(item.condition))).filter(item => !saved.includes(item.id) && !skipped.includes(item.id));
+  const deck = filterListings(eligible, { ...defaultFilters, ...filters, sort }, saved).filter(item => !saved.includes(item.id) && !skipped.includes(item.id));
   const current = !valid ? undefined : deck.find(item => item.id === restored) ?? deck[0];
   useEffect(() => {
     const update = () => setSticky(mode === 'swipe' && !!current && !!stageRef.current && stageRef.current.getBoundingClientRect().bottom < 0);
@@ -74,13 +74,13 @@ export function DiscoverPage() {
   return <Shell><div className={`page-container mockup-discovery ${mode}-mode`}>
     <header className="discovery-header"><h1>{mode === 'compare' ? 'Which would you rather have?' : 'Discover furniture'}</h1><div className="discovery-modes" aria-label="Discovery mode"><button className="button" aria-pressed={mode === 'swipe'} onClick={() => setMode('swipe')}>Swipe</button><button className="button" aria-pressed={mode === 'compare'} onClick={() => setMode('compare')}>Compare</button></div></header>
     <AccessGate>{!mounted ? <LoadingState label="Loading Discover" count={2} /> : <div className="discovery-columns">
-      <FilterSidebar value={filters} onChange={value => { setRestored(null); setFilters(value); }} />
+      <FilterSidebar filters={filters} update={value => { setRestored(null); setFilters(current => ({ ...current, ...value })); }} reset={() => { setRestored(null); setFilters(defaultShoppingFilters); }} />
       <div className="discovery-content">
-        {!valid ? <EmptyState title="Check your price range">Use a minimum and maximum between $0 and $10,000, with minimum no greater than maximum.</EmptyState> : <div hidden={mode !== 'compare'}><PreferenceDiscovery key={uid + JSON.stringify(filters)} filters={filters} /></div>}
+        {!comparisonFilters ? <EmptyState title="Check your price range">Fix the price range in Filters to continue.</EmptyState> : <div hidden={mode !== 'compare'}><PreferenceDiscovery key={uid + JSON.stringify(comparisonFilters)} filters={comparisonFilters} /></div>}
         <div className="swipe-view" hidden={mode !== 'swipe'}><label className="swipe-sort">Sort by<select aria-label="Sort by" value={sort} onChange={e => setSort(e.target.value as Filters['sort'])}><option value="recommended">Recommended</option><option value="newest">Newest</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select></label><div ref={deckRef} tabIndex={0} role="region" aria-busy={busy} aria-label="Discover furniture. Left arrow to pass, right arrow to save." onKeyDown={e => { if (e.repeat) return; if ((e.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable=true]')) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); void decide(e.key === 'ArrowRight'); } }}>
-          {current ? <div className="swipe-stage" ref={stageRef}><button className="button swipe-action" disabled={busy} aria-label="Pass" onClick={e => { if (e.detail <= 1) void decide(false); }}><Icon name="close" size={32} /></button><SwipeFurnitureCard key={current.id} listing={current} busy={busy} onDecide={save => void decide(save)} /><button className="button swipe-action" disabled={busy} aria-label="Like and save" onClick={e => { if (e.detail <= 1) void decide(true); }}><Icon name="heart" size={32} fill="currentColor" /></button></div> : <EmptyState icon="sofa" title="No furniture in your stack" action={<><button className="button" onClick={() => setFilters(noConstraints)}>Reset filters</button><button className="button" disabled={busy} onClick={() => { if (lock.current) return; lock.current = true; setBusy(true); resetSkipped().catch(e => setError(e.message)).finally(() => { lock.current = false; setBusy(false); }); }}>Revisit passed finds</button></>}>Try different filters or revisit furniture you passed.</EmptyState>}
+          {current ? <div className="swipe-stage" ref={stageRef}><button className="button swipe-action" disabled={busy} aria-label="Pass" onClick={e => { if (e.detail <= 1) void decide(false); }}><Icon name="close" size={32} /></button><SwipeFurnitureCard key={current.id} listing={current} busy={busy} onDecide={save => void decide(save)} /><button className="button swipe-action" disabled={busy} aria-label="Like and save" onClick={e => { if (e.detail <= 1) void decide(true); }}><Icon name="heart" size={32} fill="currentColor" /></button></div> : <EmptyState icon="sofa" title="No furniture in your stack" action={<><button className="button" onClick={() => setFilters(defaultShoppingFilters)}>Reset filters</button><button className="button" disabled={busy} onClick={() => { if (lock.current) return; lock.current = true; setBusy(true); resetSkipped().catch(e => setError(e.message)).finally(() => { lock.current = false; setBusy(false); }); }}>Revisit passed finds</button></>}>Try different filters or revisit furniture you passed.</EmptyState>}
           <div className="discover-feedback"><span role="status">{last && <>{last.save ? 'Saved' : 'Passed'} ? {last.title}</>}</span>{last && <button className="text-button" disabled={busy} onClick={() => void undo()}>Undo</button>}</div>
-          {error && <p className="inline-error" role="alert">{error} Try again.</p>}<p className="swipe-instructions">Swipe or focus the card area and use left arrow to pass / right arrow to like.</p>
+          {error && !sticky && <p className="inline-error" role="alert">{error} Try again.</p>}<p className="swipe-instructions">Swipe or focus the card area and use left arrow to pass / right arrow to like.</p>
           {current && <SellerPhotoGallery key={current.id} listing={current} />}
           {current && sticky && <div className="discover-sticky-actions" role="region" aria-label="Listing actions"><div className="sticky-listing"><strong>{current.title}</strong><span>{priceLabel(current.price)}</span></div><div className="discover-controls"><button className="button" disabled={busy} onClick={e => { if (e.detail <= 1) void decide(false); }}><Icon name="close" />Pass</button><button className="button primary" disabled={busy} onClick={e => { if (e.detail <= 1) void decide(true); }}><Icon name="heart" />Like and save</button></div>{error && <p className="inline-error" role="alert">{error}</p>}</div>}
         </div></div>

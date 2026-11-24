@@ -2,20 +2,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { areas, categories, conditions, defaultFilters, filterListings, type Filters } from "@/lib/domain";
+import { defaultFilters, filterListings, type Filters } from "@/lib/domain";
+import { FilterControls } from "./filter-controls";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, Icon, FurnitureGrid, Shell } from "./ui";
-
-function FilterControls({ filters, update, reset }: { filters: Filters; update: (value: Partial<Filters>) => void; reset: () => void }) {
-  return <div className="filter-controls">
-    <div className="filter-heading"><h2>Filters</h2><button className="text-button" onClick={reset}>Reset all</button></div>
-    <fieldset><legend>Category</legend>{categories.map(category => <label className="radio-row" key={category}><input type="radio" name="category" checked={filters.category === category} onChange={() => update({ category })} /><span>{category}</span></label>)}</fieldset>
-    <fieldset><legend>Price range</legend><label htmlFor="max-price" className="field-label">Maximum price</label><div className="price-input"><span>$</span><input id="max-price" type="number" min="0" max="10000" placeholder="Any price" value={filters.maxPrice ?? ""} onChange={event => update({ maxPrice: event.target.value === "" ? null : Number(event.target.value) })} /></div><p className="field-help">A good find for every budget.</p></fieldset>
-    <fieldset><legend>Condition</legend><select aria-label="Filter by condition" value={filters.condition} onChange={event => update({ condition: event.target.value })}><option value="">Any condition</option>{conditions.map(condition => <option key={condition}>{condition}</option>)}</select></fieldset>
-    <fieldset><legend>Pickup area</legend><select aria-label="Filter by pickup area" value={filters.area} onChange={event => update({ area: event.target.value })}><option value="">Anywhere in Davis</option>{areas.map(area => <option key={area}>{area}</option>)}</select></fieldset>
-    <div className="sidebar-note"><Icon name="leaf" size={23} /><h3>A little less new.<br />A little more you.</h3><p>Give good furniture another chapter.</p></div>
-  </div>;
-}
 
 export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?: boolean; embedded?: boolean }) {
   const { listings, saved, blocked } = useMarketplace();
@@ -25,7 +15,7 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
   const reset = () => setFilters(defaultFilters);
   const visible = filterListings(listings.filter(item => !blocked.includes(item.ownerId) && (!savedOnly || saved.includes(item.id))), filters, saved);
   const activeFilters = Number(filters.category !== "All furniture") + Number(filters.maxPrice !== null) + Number(Boolean(filters.condition)) + Number(Boolean(filters.area));
-  const content = <div className={embedded ? "browse-embedded" : "page-container"}>
+  const content = <div className={`${embedded ? "browse-embedded" : "page-container"} ${savedOnly ? "saved-page" : ""} ${showFilters ? "filters-expanded" : ""}`}>
     {!savedOnly && !embedded ? <>
       <section className="hero"><div className="hero-copy"><span className="eyebrow"><span className="tiny-dot" />FOR AGGIES, BY AGGIES</span><h1>Make yourself<br />at home.</h1><p>Good furniture deserves a second home.<br className="desktop-break" /> Find yours, right here in Davis.</p><a href="#furniture" className="hero-link">Find your next favorite <Icon name="arrow" size={18} /></a></div><div className="hero-image"><Image src="/images/hero.png" alt="Illustrative student apartment with comfortable secondhand furniture" fill sizes="(max-width: 767px) 45vw, 50vw" priority /><div className="hero-caption"><Icon name="leaf" size={17} />More character. Less cost.</div></div></section>
       <div className="community-strip"><span><Icon name="shield" size={18} />UC Davis students only</span><span><Icon name="pin" size={18} />Find it close to campus</span><span><Icon name="leaf" size={18} />Good for your space. Better for the planet.</span></div>

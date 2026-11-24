@@ -16,7 +16,7 @@ for (const width of [375,768,1280]) test(`comparison learning persists and fits 
   const region=page.getByRole('region',{name:/Compare furniture/}); await region.focus(); await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('status').filter({hasText:'2 comparisons learned.'})).toBeVisible();
   if (width <= 1100) await page.getByRole('button', { name: 'Filters', exact: true }).click();
-  await page.getByLabel('Max ($)', {exact: true}).fill('0');
+  await page.getByLabel('Maximum price', {exact: true}).fill('0');
   if (width <= 1100) await page.getByRole('button', { name: 'Show furniture', exact: true }).click();
   await page.getByRole('button',{name:'Load another pair'}).click();
   await expect(page.getByText('No new same-category pairs match your filters.',{exact:false})).toBeVisible();
@@ -34,7 +34,7 @@ test('Compare strictly keeps every pair in the same category and stops instead o
   }
   await expect(page.locator('.preference-card')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'No new same-category pairs match your filters.' })).toBeVisible();
-  await page.getByRole('button', {name: 'Lamps', exact: true}).click();
+  await page.getByRole('radio', {name: 'Lighting', exact: true}).check();
   await page.getByRole('button', { name: 'Load another pair' }).click();
   await expect(page.locator('.preference-card')).toHaveCount(0);
   await expect(page.getByText('Compare requires two available listings in the same category.', { exact: false })).toBeVisible();
