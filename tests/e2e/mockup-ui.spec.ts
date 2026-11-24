@@ -11,10 +11,19 @@ for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and
     const a = (await cards[0].boundingBox())!, b = (await cards[1].boundingBox())!;
     expect(Math.abs(a.y - b.y)).toBeLessThan(1);
     expect(Math.abs(a.width - b.width)).toBeLessThan(1);
+    expect(Math.abs(a.height - b.height)).toBeLessThan(1);
   }
   const pair = (await page.locator('.preference-pair').boundingBox())!;
   const neither = (await page.getByRole('button', { name: 'Neither', exact: true }).boundingBox())!;
   expect(Math.abs(neither.x + neither.width / 2 - pair.x - pair.width / 2)).toBeLessThan(1);
+  expect(neither.y).toBeGreaterThanOrEqual(pair.y + pair.height);
+  if (width > 1100) {
+    const sidebar = (await page.locator('.discovery-filter').boundingBox())!;
+    expect(Math.abs(sidebar.y - pair.y)).toBeLessThan(1);
+    expect(sidebar.x + sidebar.width).toBeLessThan(pair.x);
+    const toggle = (await page.locator('.discovery-modes').boundingBox())!;
+    expect(toggle.x + toggle.width).toBeGreaterThan(pair.x + pair.width - 1);
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   for (const photo of await page.locator('.comparison-workspace img').all()) {
     await photo.scrollIntoViewIfNeeded();
@@ -34,6 +43,28 @@ for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and
   expect(await page.locator('.preference-card h2').allTextContents()).toEqual(titles);
   await page.locator('.discovery-shortlist').getByRole('button', { name: /Remove .* from shortlist/ }).click();
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(0);
+});
+
+test('desktop comparison keeps lower filters accessible inside a bounded sidebar', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/discover');
+  await expect(page.locator('.preference-card')).toHaveCount(2);
+  const rail = page.locator('.discovery-filter');
+  const pair = (await page.locator('.preference-pair').boundingBox())!;
+  const sidebar = (await rail.boundingBox())!;
+  expect(Math.abs(sidebar.y - pair.y)).toBeLessThan(1);
+  expect(sidebar.y + sidebar.height).toBeLessThan(768);
+  const neither = (await page.getByRole('button', { name: 'Neither', exact: true }).boundingBox())!;
+  expect(neither.y + neither.height).toBeLessThan(768);
+  await rail.getByRole('button', { name: 'South Davis', exact: true }).focus();
+  expect(await rail.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await rail.getByRole('button', { name: 'South Davis', exact: true }).click();
+  await expect(rail.getByRole('button', { name: 'South Davis', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Swipe', exact: true }).click();
+  await expect(page.locator('.swipe-stage .furniture-location')).toContainText('South Davis');
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'No new same-category pairs match your filters.' })).toBeVisible();
 });
 
 test('comparison trains once, neither preserves model and retry storage failure remains recoverable', async ({ page }) => {

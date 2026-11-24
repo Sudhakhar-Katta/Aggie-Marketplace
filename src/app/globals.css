@@ -738,3 +738,13 @@ h2 { font-size:24px; font-weight:700; }
 .furniture-carousel-image.is-loaded img { opacity:1; animation:carousel-photo-reveal 160ms ease-out; }
 @keyframes carousel-photo-reveal { from { opacity:0; } to { opacity:1; } }
 @media(prefers-reduced-motion:reduce) { .furniture-carousel-image.is-loaded img { animation:none; } }
+
+/* Keep the comparison's primary workspace aligned with Sophia's reference. */
+.mockup-discovery.compare-mode .preference-status { text-align:center; margin:16px 0 0; }
+@media(min-width:1101px) {
+  .mockup-discovery.compare-mode .discovery-header { margin-bottom:64px; }
+  .mockup-discovery.compare-mode .discovery-filter { max-height:min(640px,calc(100svh - 280px)); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+}
+@media(min-width:1101px) and (max-height:800px) {
+  .mockup-discovery.compare-mode .discovery-header { margin-bottom:32px; }
+}

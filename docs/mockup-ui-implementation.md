@@ -189,3 +189,24 @@ animation. Single-photo cards retain their existing rendering.
 Validation: 13 targeted browser tests, production build and TypeScript passed.
 Coverage includes unchanged frame dimensions, fade duration, reduced-motion behavior,
 mobile photo gestures, gallery controls, missing photos and separate preference actions.
+
+## Phase 5 Compare layout refinement
+
+Re-reviewed the approved Compare image against the running application. The
+comparison cards now start on the same horizontal line as the filter sidebar.
+Status feedback sits below the centered Neither action, keeping the primary photo
+comparison uninterrupted. The desktop filter sidebar has a bounded, independently
+scrollable height; all existing lower controls remain keyboard-accessible. Desktop
+header spacing follows the reference while shorter desktops retain visible actions.
+Tablet and mobile retain the existing filter drawer and responsive cards.
+
+No Firebase, preference-model, pair-selection or event-submission logic changed.
+The existing shared cards, explicit choice buttons, recommendation results and saved
+state remain available. The error-recovery hint now points to the actual control below.
+
+Validation: 30 browser tests, production build and TypeScript passed. Added checks
+cover equal card widths/heights, sidebar/card alignment, top-right toggle placement,
+centered Neither placement, short-desktop visibility and independent sidebar scrolling.
+Existing tests verified preference persistence, skip invariance, duplicate prevention,
+photo interactions, error recovery, filters and responsive layouts. Updated captures
+are under `.local/mockup-ui/compare-phase5-{1440,1024,390}.png`.
