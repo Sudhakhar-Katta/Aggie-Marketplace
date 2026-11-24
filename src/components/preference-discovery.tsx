@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { areas, categories, priceLabel, type Listing } from '@/lib/domain';
+import { priceLabel, type Listing } from '@/lib/domain';
 import { canCompare, constraints, encode, initialState, learn, noConstraints, pairKey, recommend, selectPair, validateState, type Choice, type Constraints, type PreferenceState } from '@/lib/preferences';
 import { useMarketplace } from './marketplace-provider';
 import { EmptyState, FurniturePhoto, FurnitureGrid, Icon, LoadingState } from './ui';
+import { FilterControls } from './filter-controls';
 
 interface Result { comparison: { id: string; a: Listing; b: Listing } | null; recommendations: Listing[]; state: PreferenceState }
 
@@ -90,12 +91,7 @@ export function PreferenceDiscovery() {
       {!result && busy && <LoadingState label="Finding your next comparison" count={2} />}
       {result?.comparison ? <><div className="preference-pair">{([result.comparison.a, result.comparison.b]).map((item, i) => <ComparisonCard key={`${result.comparison!.id}-${item.id}`} item={item} side={i === 0 ? 'A' : 'B'} busy={busy} saved={saved.includes(item.id)} onPick={() => void choose(i === 0 ? 'selectedA' : 'selectedB')} onSave={async () => { try { await toggleSave(item.id); } catch (e) { setError((e as Error).message); } }} />)}</div><div className="comparison-footer"><button className="button" disabled={busy} onClick={() => void choose('skip')}>Skip both<Icon name="close" size={16} /></button><p>No favorite? Skipping won’t change your preferences.</p></div></> : result && !busy && <EmptyState icon="sparkles" title="No new same-category pairs match your filters." action={<Link className="button primary" href="/">Browse all furniture</Link>}>Compare requires two available listings in the same category. Try another category or budget, or explore the available finds below.</EmptyState>}
     </div>
-    <details className="comparison-options"><summary>Filters &amp; another pair</summary><form className="preference-filters" onSubmit={e => { e.preventDefault(); void load(); }}>
-      <label>Maximum price<input type="number" min="0" max="10000" value={filters.maxPrice ?? ''} onChange={e => setFilters({ ...filters, maxPrice: e.target.value === '' ? null : Number(e.target.value) })} /></label>
-      <label>Category<select aria-label="Category" value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
-      <label>Pickup area<select aria-label="Pickup area" value={filters.area} onChange={e => setFilters({ ...filters, area: e.target.value })}><option value="">Any area</option>{areas.map(a => <option key={a}>{a}</option>)}</select></label>
-      <button className="button" disabled={busy}>Apply filters / load another pair</button>
-    </form></details>
+    <details className="comparison-options shared-filter-disclosure"><summary><Icon name="filter" size={18} /> Filters &amp; another pair</summary><div className="shared-filter-panel"><FilterControls filters={filters} update={value => setFilters(current => ({ ...current, ...value }))} reset={() => setFilters(noConstraints)} showCondition={false} /><button type="button" className="button primary" disabled={busy} onClick={() => void load()}>Apply filters / load another pair</button></div></details>
     {demo && <p className="comparison-preview-note">Preview learning stays in this browser. Sign in for account persistence.</p>}
     {result && <><header className="recommendation-heading"><span className="eyebrow">KEEP EXPLORING</span><h2>Your next finds</h2><p>{result.state.interactionCount ? 'Ranked using your comparisons, with exploration in upcoming pairs.' : 'A varied selection while you get started.'}</p></header><FurnitureGrid listings={result.recommendations} /></>}
   </section>;
