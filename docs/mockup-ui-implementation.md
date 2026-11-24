@@ -41,7 +41,9 @@ the written 20px radius takes precedence. See root `design.md` for current token
 
 ## Implementation and model boundaries
 
-`discovery-components.tsx` shares FurnitureCard, FilterSidebar and ShortlistPanel.
+`furniture-card.tsx` exports FurnitureCard and its typed props.
+`discovery-components.tsx` provides FilterSidebar and ShortlistPanel and re-exports
+the card for compatibility with existing imports.
 Compare and Swipe share the same filter state. Compare remains mounted across
 mode changes so switching modes does not issue another pair. Filter changes
 remount comparison to clear stale issued pairs. Minimum price and multiple
@@ -144,3 +146,19 @@ Unrelated pre-existing CSS and homepage-copy test edits were excluded from the
 staged commit using selective patches. Other pre-existing page edits, old-image
 deletions and untracked design/review files remain in the working tree. They were
 not discarded or swept into the redesign commit. No merge, PR or deployment was performed.
+
+## Phase 4 reusable card follow-up
+
+Extracted `FurnitureCard` to its own module with documented props, wrapper-independent
+styles, configurable eager loading and an explicit seller-gallery option. Both Swipe
+and Compare import it directly. Local photo/save/error state resets when the listing
+ID changes, and all card buttons are safe to use inside forms. Save, photo navigation
+and comparison remain separate actions using the existing marketplace provider.
+The shared `FurniturePhoto` helper now accepts missing or blank sources and uses the
+existing placeholder, covering legacy listings in recommendations as well as cards.
+
+Validation: production build and TypeScript passed; 18 focused browser tests passed.
+Two new regressions cover empty photo lists with retained listing facts and saved
+state, and card styling without the Discover wrapper. Existing photo-gallery,
+comparison, save/reject, filter and responsive checks remain green. The screenshot
+helper now tolerates a save notification that has already expired.

@@ -5,14 +5,15 @@ import { defaultFilters, filterListings, priceLabel, type Filters, type Listing 
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, Icon, LoadingState, Shell } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
-import { FilterSidebar, FurnitureCard, ShortlistPanel } from "./discovery-components";
+import { FilterSidebar, ShortlistPanel } from "./discovery-components";
+import { FurnitureCard } from "./furniture-card";
 import { SellerPhotoGallery } from "./seller-photo-gallery";
 import { constraints, noConstraints, type Constraints } from "@/lib/preferences";
 
 function SwipeFurnitureCard({ listing, busy, onDecide }: { listing: Listing; busy: boolean; onDecide: (save: boolean) => void }) {
   const reduced = useReducedMotion(), x = useMotionValue(0);
   const rotate = useTransform(x, [-250, 250], [-3, 3]);
-  return <motion.div className="swipe-card-motion" drag={busy ? false : 'x'} dragMomentum={false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.3} style={{ x, rotate: reduced ? 0 : rotate, touchAction: 'pan-y' }} onDragEnd={(_, info) => { if (Math.abs(info.offset.x) > Math.abs(info.offset.y) && Math.abs(info.offset.x) > 90) onDecide(info.offset.x > 0); }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .15 }}><FurnitureCard item={listing} busy={busy} /></motion.div>;
+  return <motion.div className="swipe-card-motion" drag={busy ? false : 'x'} dragMomentum={false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.3} style={{ x, rotate: reduced ? 0 : rotate, touchAction: 'pan-y' }} onDragEnd={(_, info) => { if (Math.abs(info.offset.x) > Math.abs(info.offset.y) && Math.abs(info.offset.x) > 90) onDecide(info.offset.x > 0); }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .15 }}><FurnitureCard item={listing} busy={busy} eager showSellerPhotos /></motion.div>;
 }
 
 export function DiscoverPage() {

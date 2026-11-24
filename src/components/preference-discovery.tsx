@@ -5,7 +5,7 @@ import { type Listing } from '@/lib/domain';
 import { canCompare, constraints, encode, initialState, learn, noConstraints, pairKey, recommend, selectPair, validateState, type Choice, type Constraints, type PreferenceState } from '@/lib/preferences';
 import { useMarketplace } from './marketplace-provider';
 import { EmptyState, FurnitureGrid, Icon, LoadingState } from './ui';
-import { FurnitureCard } from './discovery-components';
+import { FurnitureCard } from './furniture-card';
 
 interface Result { comparison: { id: string; a: Listing; b: Listing } | null; recommendations: Listing[]; state: PreferenceState }
 
@@ -69,7 +69,7 @@ export function PreferenceDiscovery({ filters = noConstraints }: { filters?: Con
     <p className="preference-status" role="status" aria-live="polite">{result?.comparison && <>{result.comparison.a.category} &middot; </>}{busy ? 'Loading preferences…' : feedback} {result && `${result.state.interactionCount} comparisons learned.`}</p>
     <div ref={region} tabIndex={0} role="region" aria-label="Compare furniture. Left arrow chooses A, right arrow chooses B, down arrow skips." aria-busy={busy} onKeyDown={e => { if (e.repeat || e.target !== e.currentTarget) return; const choice = e.key === 'ArrowLeft' ? 'selectedA' : e.key === 'ArrowRight' ? 'selectedB' : e.key === 'ArrowDown' ? 'skip' : null; if (choice) { e.preventDefault(); void choose(choice); } }}>
       {!result && busy && <LoadingState label="Finding your next comparison" count={2} />}
-      {result?.comparison ? <><div className="preference-pair">{([result.comparison.a, result.comparison.b]).map((item, i) => <FurnitureCard key={`${result.comparison!.id}-${item.id}`} item={item} side={i === 0 ? 'A' : 'B'} busy={busy} onPick={() => void choose(i === 0 ? 'selectedA' : 'selectedB')} />)}</div><div className="comparison-footer"><button className="button" disabled={busy} onClick={e => { if (e.detail <= 1) void choose('skip'); }}><Icon name="close" />Neither</button><p>Skipping won’t change your preferences.</p></div></> : result && !busy && <EmptyState icon="sparkles" title="No new same-category pairs match your filters." action={<Link className="button primary" href="/">Browse all furniture</Link>}>Compare requires two available listings in the same category. Try another category or budget, or explore the available finds below.</EmptyState>}
+      {result?.comparison ? <><div className="preference-pair">{([result.comparison.a, result.comparison.b]).map((item, i) => <FurnitureCard eager key={`${result.comparison!.id}-${item.id}`} item={item} side={i === 0 ? 'A' : 'B'} busy={busy} onPick={() => void choose(i === 0 ? 'selectedA' : 'selectedB')} />)}</div><div className="comparison-footer"><button className="button" disabled={busy} onClick={e => { if (e.detail <= 1) void choose('skip'); }}><Icon name="close" />Neither</button><p>Skipping won’t change your preferences.</p></div></> : result && !busy && <EmptyState icon="sparkles" title="No new same-category pairs match your filters." action={<Link className="button primary" href="/">Browse all furniture</Link>}>Compare requires two available listings in the same category. Try another category or budget, or explore the available finds below.</EmptyState>}
     </div>
     <button className="text-button" disabled={busy} onClick={() => void load()}>Load another pair</button>
     {demo && <p className="comparison-preview-note">Preview learning stays in this browser. Sign in for account persistence.</p>}

@@ -14,33 +14,7 @@ const categoryPaths: Record<string, string> = {
   Storage: 'M5 3h14v18H5V3m0 6h14M5 15h14m-8-9h2m-2 6h2m-2 6h2',
 };
 
-export function FurnitureCard({ item, side, busy = false, onPick }: { item: Listing; side?: string; busy?: boolean; onPick?: () => void }) {
-  const { saved, toggleSave } = useMarketplace();
-  const [photo, setPhoto] = useState(0), [error, setError] = useState(''), [saving, setSaving] = useState(false);
-  const lock = useRef(false);
-  const isSaved = saved.includes(item.id);
-  async function save() {
-    if (lock.current) return;
-    lock.current = true; setSaving(true); setError('');
-    try { await toggleSave(item.id); } catch (e) { setError((e as Error).message); }
-    finally { lock.current = false; setSaving(false); }
-  }
-  return <article className={`furniture-card ${side ? 'preference-card' : ''}`} aria-label={side ? `Option ${side}: ${item.title}` : item.title}>
-    <div className="furniture-card-photo" onDragStart={e => e.preventDefault()}>
-      <FurniturePhoto src={item.imageUrls[photo] ?? item.imageUrls[0]} title={`${item.title}, photo ${photo + 1}`} eager />
-      <span className="condition-badge">{item.condition}</span>
-      <button className="save-button" onPointerDown={e => e.stopPropagation()} aria-label={side ? `${isSaved ? 'Unsave' : 'Save'} ${side}` : `${isSaved ? 'Unsave' : 'Save'} ${item.title}`} aria-pressed={isSaved} disabled={busy || saving} onClick={() => void save()}><Icon name="heart" fill={isSaved ? 'currentColor' : 'none'} /></button>
-      {item.imageUrls.length > 1 && <div className="furniture-photo-controls" onPointerDown={e => e.stopPropagation()}><button className="button" aria-label={`Previous photo${side ? ` for ${side}` : ''}`} onClick={() => setPhoto(p => (p - 1 + item.imageUrls.length) % item.imageUrls.length)}>‹</button><span role="status" aria-label={`Current photo${side ? ` for ${side}` : ''}`}>{photo + 1} / {item.imageUrls.length}</span><button className="button" aria-label={`Next photo${side ? ` for ${side}` : ''}`} onClick={() => setPhoto(p => (p + 1) % item.imageUrls.length)}>›</button></div>}
-    </div>
-    {item.imageUrls.length > 1 && <div className="furniture-thumbnails" role="group" aria-label={`Photos${side ? ` for ${side}` : ''}`} onPointerDown={e => e.stopPropagation()}>{item.imageUrls.map((url, index) => <button key={`${index}-${url}`} className="button" aria-label={`View photo ${index + 1}${side ? ` for ${side}` : ''}`} aria-pressed={photo === index} onClick={() => setPhoto(index)}><FurniturePhoto src={url} title={`${item.title}, thumbnail ${index + 1}`} /></button>)}</div>}
-    <div className="furniture-card-copy"><div className="furniture-card-title"><h2>{item.title}</h2><strong>{priceLabel(item.price)}</strong></div>
-      <p className="comparison-category">{item.category}</p><p className="furniture-location"><Icon name="pin" size={14} />{item.area}</p><p>{item.dimensions || 'Dimensions not provided'}</p><p className="furniture-description">{item.description}</p>
-      <div className="furniture-card-actions">{onPick && <button className="button primary" disabled={busy} aria-label={`Choose This: ${side}`} onClick={e => { if (e.detail <= 1) onPick(); }}>Choose this</button>}<Link className="text-link" href={`/listings/${item.id}`} aria-label={side ? `View details for ${side}` : `View details for ${item.title}`}>View details<Icon name="arrow" size={14} /></Link></div>
-      {!onPick && item.imageUrls.length > 1 && <a href="#seller-photos" className="text-link" onPointerDown={e => e.stopPropagation()} onClick={e => { e.preventDefault(); const gallery = document.getElementById('seller-photos'); if (gallery) window.scrollTo({ top: gallery.getBoundingClientRect().top + window.scrollY - 20, behavior: 'instant' }); }}>More seller photos ({item.imageUrls.length - 1})<Icon name="arrow" size={14} /></a>}
-      {error && <p className="inline-error" role="alert">{error}</p>}
-    </div>
-  </article>;
-}
+export { FurnitureCard } from './furniture-card';
 
 export function FilterSidebar({ value, onChange }: { value: Constraints; onChange: (value: Constraints) => void }) {
   const [open, setOpen] = useState(false);

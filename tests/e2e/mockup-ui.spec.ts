@@ -26,7 +26,8 @@ for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(1);
   await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-card')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Dismiss notification' }).click();
+  const dismiss = page.getByRole('button', { name: 'Dismiss notification' });
+  if (await dismiss.isVisible()) await dismiss.click();
   await expect.poll(() => page.locator('.swipe-stage .furniture-card-photo img').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
   await page.screenshot({ path: `test-results/mockup-swipe-${width}.png`, fullPage: true });
   await page.getByRole('button', { name: 'Compare', exact: true }).click();

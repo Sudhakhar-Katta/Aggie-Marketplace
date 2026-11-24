@@ -21,6 +21,8 @@ Spacing tokens: 4, 8, 12, 16, 24, 32px. Flat white surfaces, thin borders, minim
 
 The primary swatch in color.png visually appears navy while its printed value is #0066FF; the written token wins. Page mockup corners appear smaller than the design-system's 20px card radius; use the written radius. Existing homepage composition and team-owned flows are retained while inheriting shared tokens.
 
+The standalone `src/components/furniture-card.tsx` exports `FurnitureCard` and `FurnitureCardProps`. It uses the existing marketplace provider for saved state. Optional props are `side`, `busy`, `onPick`, `showSellerPhotos`, `eager` and `className`. Card styling works outside Discover; only page layout is scoped to `.mockup-discovery`. A listing ID change resets local card state. Empty photo lists use the existing placeholder.
+
 FurnitureCard owns photo navigation, condition badge, a separate saved control and detail link. A comparison selection uses its own explicit button so photo/save actions never train preferences. FilterSidebar and ShortlistPanel share the existing listing and saved state. Layout and responsive rules are scoped under .mockup-discovery to avoid replacing unrelated team pages.
 
 ---
