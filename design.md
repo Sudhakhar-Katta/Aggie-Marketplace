@@ -23,6 +23,8 @@ The primary swatch in color.png visually appears navy while its printed value is
 
 The standalone `src/components/furniture-card.tsx` exports `FurnitureCard` and `FurnitureCardProps`. It uses the existing marketplace provider for saved state. Optional props are `side`, `busy`, `onPick`, `showSellerPhotos`, `eager` and `className`. Card styling works outside Discover; only page layout is scoped to `.mockup-discovery`. A listing ID change resets local card state. Empty photo lists use the existing placeholder.
 
+On multi-photo cards, horizontal touch gestures over the image navigate photos; vertical gestures scroll the page. In Swipe mode, gestures outside the image and single-photo image gestures retain the existing listing actions. Desktop dragging still acts on the listing, while buttons and thumbnails navigate photos. Photo gestures never save, reject or train preferences.
+
 FurnitureCard owns photo navigation, condition badge, a separate saved control and detail link. A comparison selection uses its own explicit button so photo/save actions never train preferences. FilterSidebar and ShortlistPanel share the existing listing and saved state. Layout and responsive rules are scoped under .mockup-discovery to avoid replacing unrelated team pages.
 
 ---

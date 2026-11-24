@@ -1,6 +1,48 @@
 import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
 
+for (const mode of ['Compare', 'Swipe']) test(`mobile photo swipes navigate in ${mode} without saving, rejecting or training`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const items = sampleListings.map(item => ({ ...item, id: `touch-${item.id}`, imageUrls: [item.imageUrls[0], '/images/desk.png'] }));
+  await page.addInitScript(listings => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: [], skipped: [], blocked: [], conversations: [] })), items);
+  await page.goto('/discover');
+  await page.getByRole('button', { name: mode, exact: true }).click();
+  const card = mode === 'Compare' ? page.locator('.preference-card').first() : page.locator('.swipe-stage .furniture-card');
+  const title = await card.locator('h2').innerText();
+  const count = card.getByRole('status', { name: /^Current photo/ });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  async function swipe(dx: number, dy = 0, selector = '.furniture-card-photo') {
+    await card.locator(selector).scrollIntoViewIfNeeded();
+    const box = (await card.locator(selector).boundingBox())!;
+    const scrollBefore = await page.evaluate(() => scrollY);
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (const step of [.2, .4, .6, .8, 1]) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step, y: y + dy * step }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    return scrollBefore;
+  }
+  await expect(count).toHaveText('1 / 2');
+  await swipe(-110);
+  await expect(count).toHaveText('2 / 2');
+  await swipe(110);
+  await expect(count).toHaveText('1 / 2');
+  const scrollBefore = await swipe(5, -100);
+  await expect(count).toHaveText('1 / 2');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scrollBefore);
+  await expect(card.locator('h2')).toHaveText(title);
+  const state = await page.evaluate(() => ({ marketplace: JSON.parse(localStorage.getItem('aggie-preview-v1')!), learning: localStorage.getItem('aggie-preferences-v1-preview-student') }));
+  expect(state.marketplace.saved).toEqual([]);
+  expect(state.marketplace.skipped).toEqual([]);
+  expect(state.learning).toBeNull();
+  if (mode === 'Swipe') {
+    await swipe(-110, 0, '.furniture-card-title');
+    await expect(card.locator('h2')).not.toHaveText(title);
+    const skipped = await page.evaluate(() => JSON.parse(localStorage.getItem('aggie-preview-v1')!).skipped);
+    expect(skipped).toHaveLength(1);
+  }
+});
+
 test('missing photos retain listing facts, currency, details and independent save behavior', async ({ page }) => {
   const items = sampleListings.filter(item => item.category === 'Seating').map((item, index) => ({
     ...item,

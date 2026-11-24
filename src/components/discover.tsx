@@ -1,6 +1,6 @@
 ﻿"use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
+import { motion, useDragControls, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { defaultFilters, filterListings, priceLabel, type Filters, type Listing } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, Icon, LoadingState, Shell } from "./ui";
@@ -12,8 +12,9 @@ import { constraints, noConstraints, type Constraints } from "@/lib/preferences"
 
 function SwipeFurnitureCard({ listing, busy, onDecide }: { listing: Listing; busy: boolean; onDecide: (save: boolean) => void }) {
   const reduced = useReducedMotion(), x = useMotionValue(0);
+  const dragControls = useDragControls();
   const rotate = useTransform(x, [-250, 250], [-3, 3]);
-  return <motion.div className="swipe-card-motion" drag={busy ? false : 'x'} dragMomentum={false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.3} style={{ x, rotate: reduced ? 0 : rotate, touchAction: 'pan-y' }} onDragEnd={(_, info) => { if (Math.abs(info.offset.x) > Math.abs(info.offset.y) && Math.abs(info.offset.x) > 90) onDecide(info.offset.x > 0); }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .15 }}><FurnitureCard item={listing} busy={busy} eager showSellerPhotos /></motion.div>;
+  return <motion.div className="swipe-card-motion" drag={busy ? false : 'x'} dragControls={dragControls} dragListener={false} onPointerDown={event => { if (!busy) dragControls.start(event); }} dragMomentum={false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.3} style={{ x, rotate: reduced ? 0 : rotate, touchAction: 'pan-y' }} onDragEnd={(_, info) => { if (Math.abs(info.offset.x) > Math.abs(info.offset.y) && Math.abs(info.offset.x) > 90) onDecide(info.offset.x > 0); }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .15 }}><FurnitureCard item={listing} busy={busy} eager showSellerPhotos /></motion.div>;
 }
 
 export function DiscoverPage() {

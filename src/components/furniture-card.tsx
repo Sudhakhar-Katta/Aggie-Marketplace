@@ -27,6 +27,7 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
+  const photoTouch = useRef<{ id: number; x: number; y: number } | null>(null);
   const isSaved = saved.includes(item.id);
   const photos = item.imageUrls.filter(url => url.trim().length > 0);
   const currentPhoto = Math.min(photo, Math.max(photos.length - 1, 0));
@@ -44,7 +45,26 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
   }
 
   return <article className={['furniture-card', side ? 'preference-card' : '', className].filter(Boolean).join(' ')} aria-label={side ? `Option ${side}: ${item.title}` : item.title}>
-    <div className="furniture-card-photo" onDragStart={e => e.preventDefault()}>
+    <div className="furniture-card-photo" style={photos.length > 1 ? { touchAction: 'pan-y' } : undefined} onDragStart={e => e.preventDefault()}
+      onPointerDown={e => {
+        if (photos.length < 2 || e.pointerType !== 'touch') return;
+        // Multi-photo touch gestures navigate photos, independently of the swipe deck.
+        e.stopPropagation();
+        if (!e.isPrimary) return;
+        photoTouch.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerUp={e => {
+        const start = photoTouch.current;
+        if (!start || start.id !== e.pointerId) return;
+        photoTouch.current = null;
+        e.stopPropagation();
+        const dx = e.clientX - start.x, dy = e.clientY - start.y;
+        if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+        setPhoto((currentPhoto + (dx < 0 ? 1 : -1) + photos.length) % photos.length);
+      }}
+      onPointerCancel={() => { photoTouch.current = null; }}
+      onLostPointerCapture={() => { photoTouch.current = null; }}>
       <FurniturePhoto src={photos[currentPhoto] ?? '/images/furniture-placeholder.svg'} title={photos.length ? `${item.title}, photo ${currentPhoto + 1}` : `${item.title}, photo unavailable`} eager={eager} />
       <span className="condition-badge">{item.condition}</span>
       <button type="button" className="save-button" onPointerDown={e => e.stopPropagation()} aria-label={`${isSaved ? 'Unsave' : 'Save'} ${side ?? item.title}`} aria-pressed={isSaved} disabled={busy || saving} onClick={() => void save()}>

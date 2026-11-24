@@ -162,3 +162,18 @@ Two new regressions cover empty photo lists with retained listing facts and save
 state, and card styling without the Discover wrapper. Existing photo-gallery,
 comparison, save/reject, filter and responsive checks remain green. The screenshot
 helper now tolerates a save notification that has already expired.
+
+## Mobile image carousel follow-up
+
+Multi-photo cards now support touch-left for next and touch-right for previous in
+both Compare and Swipe. Pointer capture and horizontal-intent detection keep photo
+navigation separate from vertical scrolling. The swipe deck now starts drags
+explicitly, allowing the photo carousel to own its touch events without accidentally
+saving or rejecting a listing. Card-body touch swipes, single-photo phone swipes,
+desktop dragging, buttons and thumbnails retain their existing behavior.
+
+Validation: 20 focused browser tests passed, including actual emulated touch input,
+vertical page scrolling, card-body rejection, and unchanged saved/skipped/preference
+state during photo navigation. A separate four-test gesture run also passed for
+Compare/Swipe photo swipes, desktop mouse dragging and single-photo phone swipes.
+Production build and TypeScript passed.
