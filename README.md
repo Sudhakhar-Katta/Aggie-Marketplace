@@ -30,7 +30,7 @@ All five Firebase environment fields are required to enter connected mode. With 
 
 Sign-up and "Resend email" call `POST /api/auth/send-verification`, which emails a Firebase verification link through Resend. It only emails `@ucdavis.edu` accounts that are not yet verified, with a 60 s cooldown per account. Set these server-only values in `.env.local` and in the host's environment settings:
 
-- `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (service account used by the route)
+- `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (service-account key used by the server routes; if unset, Application Default Credentials are used instead)
 - `RESEND_API_KEY`, `RESEND_FROM_EMAIL` (the sending domain must be verified in Resend)
 
 To use the route with emulators, set `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` and `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` in the server environment (as well as `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` for the browser); the link is then logged to the server console instead of emailed. The route needs a Node.js server host: on the Spark plan Firebase can't run it, so use Vercel or similar.

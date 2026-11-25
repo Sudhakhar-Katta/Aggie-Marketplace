@@ -1,13 +1,19 @@
-// Server only: never import this from client components.
-import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 
-function adminApp() {
-  if (getApps().length) return getApp();
-  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-  if (process.env.FIREBASE_AUTH_EMULATOR_HOST) return initializeApp({ projectId });
-  return initializeApp({ credential: cert({ projectId, clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL, privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n") }) });
+// Service-account key from env vars when set (e.g. on Vercel), otherwise Application Default Credentials.
+function credential() {
+  const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
+  const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, '\n');
+  return clientEmail && privateKey ? cert({ projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, clientEmail, privateKey }) : applicationDefault();
 }
-export const adminAuth = () => getAuth(adminApp());
-export const adminDb = () => getFirestore(adminApp());
+
+// Imported only by Node route handlers. Never expose ADC to browser bundles.
+export function adminServices() {
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+  if (!projectId) throw new Error('Server Firebase project is not configured.');
+  if (process.env.NODE_ENV === 'production' && (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST)) throw new Error('Emulators are forbidden in production.');
+  const app = getApps().find(a => a.name === 'preference-server') ?? initializeApp({ projectId, ...(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST ? {} : { credential: credential() }) }, 'preference-server');
+  return { db: getFirestore(app), auth: getAuth(app) };
+}

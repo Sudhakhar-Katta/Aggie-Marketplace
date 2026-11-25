@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { isUcDavisEmail } from "@/lib/domain";
-import { adminAuth, adminDb } from "@/lib/firebase-admin";
+import { adminServices } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
 const COOLDOWN_MS = 60_000;
@@ -10,10 +10,13 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 export async function POST(request: Request) {
   const idToken = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
   if (!idToken) return fail(401, "Please sign in again.");
+  let admin: ReturnType<typeof adminServices>;
+  try { admin = adminServices(); } catch (error) { console.error("send-verification:", (error as Error).message); return fail(500, SEND_FAILED); }
+  const { auth, db } = admin;
   let uid: string;
-  try { uid = (await adminAuth().verifyIdToken(idToken)).uid; } catch { return fail(401, "Please sign in again."); }
+  try { uid = (await auth.verifyIdToken(idToken)).uid; } catch { return fail(401, "Please sign in again."); }
   try {
-    const user = await adminAuth().getUser(uid);
+    const user = await auth.getUser(uid);
     if (!user.email || !isUcDavisEmail(user.email)) return fail(403, "Use your @ucdavis.edu email address.");
     if (user.emailVerified) return fail(409, "Your email is already verified.");
     const emulator = Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST);
@@ -22,8 +25,8 @@ export async function POST(request: Request) {
       console.error("send-verification: RESEND_API_KEY and RESEND_FROM_EMAIL must be set on the server.");
       return fail(500, SEND_FAILED);
     }
-    const ref = adminDb().doc(`emailVerifications/${uid}`);
-    const allowed = await adminDb().runTransaction(async tx => {
+    const ref = db.doc(`emailVerifications/${uid}`);
+    const allowed = await db.runTransaction(async tx => {
       const now = Date.now();
       const lastSentAt = (await tx.get(ref)).get("lastSentAt");
       if (typeof lastSentAt === "number" && now - lastSentAt < COOLDOWN_MS) return false;
@@ -31,7 +34,7 @@ export async function POST(request: Request) {
       return true;
     });
     if (!allowed) return fail(429, "Please wait a minute before requesting another email.");
-    const link = await adminAuth().generateEmailVerificationLink(user.email);
+    const link = await auth.generateEmailVerificationLink(user.email);
     if (emulator) { console.info(`send-verification: emulator link for ${user.email}: ${link}`); return Response.json({ ok: true }); }
     const href = link.replace(/&/g, "&amp;");
     try {
