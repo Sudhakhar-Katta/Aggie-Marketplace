@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Timestamp } from "firebase/firestore";
 import type { Conversation, Listing, PurchaseAction } from "../src/lib/domain.ts";
-import { applyPreviewPurchaseAction as apply, planPurchaseAction, restorePreviewConversation } from "../src/lib/purchase-confirmation.ts";
+import { applyPreviewPurchaseAction as apply, NO_RESPONSE_MS, planPurchaseAction, restorePreviewConversation } from "../src/lib/purchase-confirmation.ts";
 
 const now = Timestamp.fromMillis(1000);
 const later = Timestamp.fromMillis(2000);
@@ -91,4 +91,31 @@ test("JSON preview restoration preserves completion and failed-meetup timestamp 
   assert.equal(restored.failedMeetup?.reportedAt.toMillis(), 1000);
   assert.equal(restored.failedMeetup?.resolvedAt?.toMillis(), 2000);
   assert.deepEqual(restorePreviewConversation(conversation), conversation);
+});
+
+test("a cancel vote releases the reservation alone only after the other student is silent for 3 days", () => {
+  const reported = Timestamp.fromMillis(10_000);
+  let state = apply(conversation, listing, "seller", report, reported);
+  state = apply(state.conversation, state.listing, "seller", resolve("cancel"), Timestamp.fromMillis(20_000));
+  assert.equal(state.conversation.requestStatus, "accepted");
+  assert.equal(state.listing.status, "reserved");
+  const tooSoon = Timestamp.fromMillis(10_000 + NO_RESPONSE_MS - 1);
+  assert.deepEqual(apply(state.conversation, state.listing, "seller", resolve("cancel"), tooSoon).conversation, state.conversation);
+  const afterWindow = Timestamp.fromMillis(10_000 + NO_RESPONSE_MS);
+  const released = apply(state.conversation, state.listing, "seller", resolve("cancel"), afterWindow);
+  assert.equal(released.conversation.requestStatus, "cancelled");
+  assert.equal(released.conversation.cancelledBy, "seller");
+  assert.equal(released.listing.status, "available");
+  assert.equal(released.listing.acceptedConversationId, undefined);
+});
+
+test("the 3-day release never applies once the other student has answered or anyone has confirmed", () => {
+  const reported = Timestamp.fromMillis(10_000), afterWindow = Timestamp.fromMillis(10_000 + NO_RESPONSE_MS);
+  let state = apply(conversation, listing, "seller", report, reported);
+  state = apply(state.conversation, state.listing, "buyer", resolve("resume"), reported);
+  state = apply(state.conversation, state.listing, "seller", resolve("cancel"), afterWindow);
+  assert.equal(state.conversation.requestStatus, "accepted");
+  let confirmed = apply(conversation, listing, "buyer", confirm, reported);
+  confirmed = apply(confirmed.conversation, confirmed.listing, "seller", report, reported);
+  assert.throws(() => apply(confirmed.conversation, confirmed.listing, "seller", resolve("cancel"), afterWindow));
 });

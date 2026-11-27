@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import type { Timestamp } from "firebase/firestore";
+import { noResponseWindowPassed } from "@/lib/purchase-confirmation";
 import { failedMeetupReasons, type Conversation, type FailedMeetupReason, type MeetupResolution, type PurchaseAction } from "@/lib/domain";
 
 export interface PurchaseConfirmationProps {
@@ -37,6 +38,9 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
   const paused = Boolean(issue && !issue.resolvedAt);
   const anyConfirmed = Boolean(conversation.buyerConfirmedAt || conversation.sellerConfirmedAt);
   const locked = disabled || busy;
+  const ownVote = issue ? (buyer ? issue.buyerResolution : issue.sellerResolution) : null;
+  const otherVote = issue ? (buyer ? issue.sellerResolution : issue.buyerResolution) : null;
+  const canReleaseAlone = paused && !anyConfirmed && otherVote == null && issue != null && noResponseWindowPassed(issue);
 
   async function act(action: PurchaseAction) {
     if (disabled || submitting.current) return;
@@ -89,9 +93,10 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
       <div className="flex flex-wrap gap-2">
         <button type="button" className="button primary whitespace-normal" disabled={locked || (buyer ? issue.buyerResolution : issue.sellerResolution) === "resume"}
           onClick={() => void act({ type: "resolve-failed-meetup", resolution: "resume" })}>Agree to resume exchange</button>
-        <button type="button" className="button whitespace-normal" disabled={locked || anyConfirmed || (buyer ? issue.buyerResolution : issue.sellerResolution) === "cancel"}
-          onClick={() => void act({ type: "resolve-failed-meetup", resolution: "cancel" })}>Agree to cancel and release reservation</button>
+        <button type="button" className="button whitespace-normal" disabled={locked || anyConfirmed || (ownVote === "cancel" && !canReleaseAlone)}
+          onClick={() => void act({ type: "resolve-failed-meetup", resolution: "cancel" })}>{canReleaseAlone ? `Cancel now: the ${buyer ? "seller" : "buyer"} hasn’t responded in 3 days` : "Agree to cancel and release reservation"}</button>
       </div>
+      {!anyConfirmed && otherVote == null && !canReleaseAlone && <p>If the {buyer ? "seller" : "buyer"} doesn’t respond within 3 days of the report, you can cancel on your own and the furniture is relisted.</p>}
       {anyConfirmed && <p>Someone has already confirmed the exchange. Cancellation and relisting are unavailable here.
         If you cannot resolve the issue together, use the app’s reporting tools to request moderator review.</p>}
     </div> : <div className="space-y-4">

@@ -1,6 +1,6 @@
 import { deleteField, doc, getDoc, runTransaction, serverTimestamp, Timestamp, type FieldValue, type Firestore, type UpdateData } from "firebase/firestore";
 import { getFirebase } from "./firebase.ts";
-import { failedMeetupReasons, isStudent, type Conversation, type Listing, type PurchaseAction } from "./domain.ts";
+import { failedMeetupReasons, isStudent, type Conversation, type FailedMeetup, type Listing, type PurchaseAction } from "./domain.ts";
 
 export interface PurchaseUpdate {
   conversation: UpdateData<Conversation>;
@@ -14,6 +14,12 @@ export interface PurchaseUpdate {
  * No unilateral cancellation after either person has attested to an exchange:
  * those students must discuss the issue and jointly resume confirmation.
  */
+/** How long the other student has to answer a failed-meetup report before a cancel vote can release the reservation alone. */
+export const NO_RESPONSE_MS = 72 * 60 * 60 * 1000;
+export function noResponseWindowPassed(issue: Pick<FailedMeetup, "reportedAt">, nowMs = Date.now()): boolean {
+  return typeof issue.reportedAt?.toMillis === "function" && nowMs - issue.reportedAt.toMillis() >= NO_RESPONSE_MS;
+}
+
 export function planPurchaseAction(
   conversation: Conversation,
   listing: Listing,
@@ -78,8 +84,11 @@ export function planPurchaseAction(
       }
       const ownVote = buyer ? "buyerResolution" : "sellerResolution";
       const otherVote = buyer ? issue.sellerResolution : issue.buyerResolution;
-      if (issue[ownVote] === action.resolution) return { conversation: {} };
-      const agreed = otherVote === action.resolution;
+      // If the other student never answers, the cancel vote stands on its own after NO_RESPONSE_MS.
+      const nowMs = now instanceof Timestamp ? now.toMillis() : Date.now();
+      const unanswered = action.resolution === "cancel" && otherVote == null && noResponseWindowPassed(issue, nowMs);
+      if (issue[ownVote] === action.resolution && !unanswered) return { conversation: {} };
+      const agreed = otherVote === action.resolution || unanswered;
       return {
         conversation: {
           failedMeetup: {

@@ -191,10 +191,13 @@ service cloud.firestore {
         let issue = after.get('failedMeetup', null);
         let own = request.auth.uid == before.buyerId ? 'buyerResolution' : 'sellerResolution';
         let other = request.auth.uid == before.buyerId ? 'sellerResolution' : 'buyerResolution';
-        let agreed = issue != null && issue[own] == issue[other];
+        // A cancel vote releases the reservation alone if the other student hasn't answered within 72 hours.
+        let unanswered = issue != null && issue[own] == 'cancel' && previous[other] == null
+          && request.time > previous.reportedAt + duration.value(72, 'h');
+        let agreed = issue != null && (issue[own] == issue[other] || unanswered);
         return previous != null && previous.resolvedAt == null && issue != null
           && issue.diff(previous).affectedKeys().hasOnly([own, 'resolution', 'resolvedAt'])
-          && issue[own] in ['resume', 'cancel'] && issue[own] != previous[own]
+          && issue[own] in ['resume', 'cancel'] && (issue[own] != previous[own] || unanswered)
           && (issue[own] != 'cancel' || (!hasConfirmation(before, 'buyerConfirmedAt') && !hasConfirmation(before, 'sellerConfirmedAt')))
           && (
             (!agreed && issue.resolution == null && issue.resolvedAt == null
