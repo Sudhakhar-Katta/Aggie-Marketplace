@@ -58,7 +58,7 @@ test("prices distinguish Free and retain cents", () => {
 });
 test("chat blocks shipping and delivery requests without flagging ordinary pickup talk", () => {
   for (const text of ["Can you ship it to my dorm?", "Please DELIVER it", "mail it to me", "I can pay for FedEx", "send it to Sacramento", "Could you deliver\nit?"]) assert.ok(checkMessage(text), text);
-  for (const text of ["Is this still available? I can pick it up at the MU.", "Our relationship with this desk is over", "Great for pick-ups", "Ups and downs of moving"]) assert.equal(checkMessage(text), null, text);
+  for (const text of ["Is this still available? I can pick it up at the MU.", "Our relationship with this desk is over", "Great for pick-ups", "Ups and downs of moving", "It was delivered new last year", "The box it shipped in is gone"]) assert.equal(checkMessage(text), null, text);
   assert.ok(checkMessage("   ")); assert.ok(checkMessage("x".repeat(2001)));
 });
 test("the Firestore rules enforce the same shipping pattern as the client", () => {

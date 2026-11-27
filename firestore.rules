@@ -170,7 +170,7 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
           // Pickup only: no shipping/delivery requests. Must match shippingRulesPattern in src/lib/domain.ts.
-          && !request.resource.data.text.lower().matches('(?s).*\\b(ship|ships|shipped|shipping|deliver|delivers|delivered|delivering|delivery|deliveries|courier|fedex|usps|dhl|by\\s+ups|via\\s+ups|mail\\s+it|mail\\s+me|send\\s+it\\s+to|send\\s+it\\s+via)\\b.*')
+          && !request.resource.data.text.lower().matches('(?s).*\\b(ship|shipping|deliver|delivering|delivery|courier|fedex|usps|dhl|by\\s+ups|via\\s+ups|mail\\s+it|mail\\s+me|send\\s+it\\s+to|send\\s+it\\s+via)\\b.*')
           && request.resource.data.createdAt is number;
         allow update, delete: if false;
       }
