@@ -1,10 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canCompare, eligible, encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
+import { canCompare, comparisonConstraints, eligible, encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
+import { defaultFilters, filterListings } from '../src/lib/domain.ts';
 import type { Listing } from '../src/lib/domain.ts';
 import { ComparisonService } from '../src/lib/comparison-service.ts';
 const a: Listing = { id: 'a', ownerId: 'seller', ownerName: 'Seller', title: 'Desk', description: '', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '', imageUrls: [], status: 'available', hidden: false, reportCount: 0, createdAt: 1 };
 const b: Listing = { ...a, id: 'b', price: 400, category: 'Seating', condition: 'Like new' };
+
+test('catalog and comparison ranking apply the same shopping filters', () => {
+  const items = [a, b, { ...a, id: 'same-category', price: 15 }];
+  for (const selected of [defaultFilters, { ...defaultFilters, minPrice: 12, maxPrice: 100 }, { ...defaultFilters, condition: 'Good', area: 'Central Davis' }, { ...defaultFilters, category: 'Seating' }, { ...defaultFilters, maxPrice: 0 }]) {
+    const catalog = filterListings(items, selected).map(item => item.id).sort();
+    const personalized = recommend(items, 'buyer', comparisonConstraints(selected), initialState()).map(item => item.id).sort();
+    assert.deepEqual(personalized, catalog);
+  }
+});
+
+test('discovery minimum and multi-condition filters constrain ranking without changing feature vectors', () => {
+  const before = encode(a);
+  assert.deepEqual(recommend([a, b], 'buyer', constraints({ minPrice: 20, conditions: ['Good', 'Like new'] }), initialState()).map(i => i.id), ['b']);
+  assert.deepEqual(recommend([a, b], 'buyer', constraints({ conditions: ['Good'] }), initialState()).map(i => i.id), ['a']);
+  assert.deepEqual(recommend([a, b], 'buyer', constraints({ minPrice: 500 }), initialState()), []);
+  assert.deepEqual(encode(a), before);
+  assert.throws(() => constraints({ minPrice: 20, maxPrice: 10 }));
+  assert.throws(() => constraints({ minPrice: -1 }));
+  assert.throws(() => constraints({ minPrice: NaN }));
+  assert.throws(() => constraints({ conditions: ['Excellent'] }));
+  assert.throws(() => constraints({ conditions: 'Good' }));
+  assert.deepEqual(constraints(noConstraints), noConstraints);
+});
 test('deterministic bounded features, unknowns and invalid values', () => {
   assert.deepEqual(encode(a), encode(a)); assert.equal(encode(a).length, 13);
   assert.equal(encode({ ...a, category: 'unknown' as Listing['category'] })[8], 1);

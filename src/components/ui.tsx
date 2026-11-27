@@ -56,9 +56,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast"><Icon name="check" size={18} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => notify("")}><Icon name="close" size={16} /></button></div>}</div>
   </>;
 }
-export function FurniturePhoto({ src, title, className = "", eager = false }: { src: string; title: string; className?: string; eager?: boolean }) {
-  const [source, setSource] = useState(src);
-  useEffect(() => setSource(src), [src]);
+export function FurniturePhoto({ src, title, className = "", eager = false }: { src?: string; title: string; className?: string; eager?: boolean }) {
+  const imageSource = src?.trim() || "/images/furniture-placeholder.svg";
+  const [source, setSource] = useState(imageSource);
+  useEffect(() => setSource(imageSource), [imageSource]);
   return <Image src={source} alt={title} width={700} height={600} sizes="(max-width: 767px) 45vw, (max-width: 1050px) 35vw, 28vw" unoptimized={!source.startsWith("/images/")} className={className} loading={eager ? "eager" : "lazy"} onError={() => setSource("/images/furniture-placeholder.svg")} />;
 }
 export function ListingCard({ listing }: { listing: Listing }) {

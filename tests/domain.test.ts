@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, groupByDay, isStudent, isUcDavisEmail, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, sortConversations, unreadCount, validateListing, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, filterPriceError, groupByDay, isStudent, isUcDavisEmail, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, sortConversations, unreadCount, validateListing, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
+
+test('invalid shared price ranges cannot return eligible listings', () => {
+  for (const prices of [{ maxPrice: -1 }, { maxPrice: Infinity }, { maxPrice: 10001 }, { minPrice: 50, maxPrice: 20 }]) {
+    const filters = { ...defaultFilters, ...prices };
+    assert.ok(filterPriceError(filters));
+    assert.deepEqual(filterListings([fixture('desk', { price: 10 })], filters), []);
+  }
+  assert.equal(filterPriceError({ minPrice: 0, maxPrice: 0 }), null);
+});
 test("only verified exact university-domain emails count as student accounts", () => {
   assert.equal(isStudent("aggie@ucdavis.edu", true), true);
   assert.equal(isStudent("aggie@UCDAVIS.EDU", true), true);

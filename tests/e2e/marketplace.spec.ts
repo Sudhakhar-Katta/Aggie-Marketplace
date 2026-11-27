@@ -38,48 +38,48 @@ test("saving persists through refresh and can be undone", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your next favorite is out there." })).toBeVisible();
 });
 test("Discover supports keyboard save/skip with retained focus", async ({ page }) => {
-  await page.goto("/discover");
+  await page.goto("/discover"); await page.getByRole("button", { name: "Swipe", exact: true }).click();
   const deck = page.getByRole("region", { name: /^Discover furniture/ });
-  const first = await page.locator(".discover-card h2").innerText();
+  const first = await page.locator(".swipe-stage .furniture-card h2").innerText();
   await deck.focus(); await page.keyboard.press("ArrowRight");
   await expect(deck).toBeFocused();
-  await expect(page.locator(".discover-card h2")).not.toHaveText(first);
+  await expect(page.locator(".swipe-stage .furniture-card h2")).not.toHaveText(first);
   await page.keyboard.press("ArrowLeft");
   await page.goto("/saved");
   await expect(page.getByRole("heading", { name: first, exact: true })).toBeVisible();
   await expect(page.locator(".listing-card")).toHaveCount(1);
 });
 test("Discover supports mouse dragging right to save and left to skip", async ({ page }) => {
-  await page.goto("/discover");
-  const first = await page.locator(".discover-card h2").innerText();
+  await page.goto("/discover"); await page.getByRole("button", { name: "Swipe", exact: true }).click();
+  const first = await page.locator(".swipe-stage .furniture-card h2").innerText();
   async function drag(offset: number) {
-    const box = (await page.locator(".discover-card img").boundingBox())!;
+    const box = (await page.locator(".swipe-stage .furniture-card img").boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + offset, box.y + box.height / 2, { steps: 12 });
     await page.mouse.up();
   }
   await drag(150);
-  await expect(page.locator(".discover-card h2")).not.toHaveText(first);
-  const second = await page.locator(".discover-card h2").innerText();
+  await expect(page.locator(".swipe-stage .furniture-card h2")).not.toHaveText(first);
+  const second = await page.locator(".swipe-stage .furniture-card h2").innerText();
   await drag(-150);
-  await expect(page.locator(".discover-card h2")).not.toHaveText(second);
+  await expect(page.locator(".swipe-stage .furniture-card h2")).not.toHaveText(second);
   await page.goto("/saved");
   await expect(page.locator(".listing-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: first, exact: true })).toBeVisible();
 });
 test("Discover supports a phone touch swipe", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 });
-  await page.goto("/discover");
-  const first = await page.locator(".discover-card h2").innerText();
-  const box = (await page.locator(".discover-card img").boundingBox())!;
+  await page.goto("/discover"); await page.getByRole("button", { name: "Swipe", exact: true }).click();
+  const first = await page.locator(".swipe-stage .furniture-card h2").innerText();
+  const box = (await page.locator(".swipe-stage .furniture-card img").boundingBox())!;
   const session = await page.context().newCDPSession(page);
   await session.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   for (const offset of [20, 50, 80, 110, 140]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + offset, y }] });
   await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect(page.locator(".discover-card h2")).not.toHaveText(first);
+  await expect(page.locator(".swipe-stage .furniture-card h2")).not.toHaveText(first);
   await page.goto("/saved");
   await expect(page.getByRole("heading", { name: first, exact: true })).toBeVisible();
 });
