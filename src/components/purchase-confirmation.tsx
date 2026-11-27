@@ -51,6 +51,7 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
       setFurnitureConfirmed(false); setPaymentConfirmed(false);
       setFeedback(action.type === "confirm" ? "Your confirmation was saved. Completion requires both students."
         : action.type === "report-failed-meetup" ? "Meetup issue saved. Completion is paused."
+        : canReleaseAlone && action.type === "resolve-failed-meetup" && action.resolution === "cancel" ? "Reservation released."
         : "Your choice was saved. Both students must agree to the same resolution.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Unable to save. Check your connection and try again.");
@@ -80,7 +81,9 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
         : "This exchange was completed using the previous confirmation flow."}
       {conversation.completedAt && <> Completed <CompletionTime value={conversation.completedAt} />.</>}
     </p> : conversation.requestStatus === "cancelled" ? <p role="status">
-      {issue?.resolution === "cancel" ? "Both students agreed to cancel. The furniture is available again." : "This request was cancelled."}
+      {issue?.resolution === "cancel" ? (issue.buyerResolution === "cancel" && issue.sellerResolution === "cancel"
+        ? "Both students agreed to cancel. The furniture is available again."
+        : "Cancelled after the other student didn’t respond for 3 days. The furniture is available again.") : "This request was cancelled."}
       {conversation.cancelledAt && <> Cancelled <CompletionTime value={conversation.cancelledAt} />.</>}
     </p> : paused && issue ? <div className="space-y-4">
       <p role="status"><strong>Completion paused:</strong> {failedMeetupReasons[issue.reason]}</p>
