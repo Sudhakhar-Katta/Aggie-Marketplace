@@ -19,12 +19,21 @@ With no Firebase configuration, the application runs a clearly labeled **local p
 
 1. Complete human browser authentication per `SKILL.md`; verify that `firebase.cmd projects:list` includes `aggie-furniture-plus`. Do not replace other accounts or global defaults.
 2. Inspect the existing Firebase web app and enabled services before making cloud changes.
-3. Copy `.env.example` to `.env.local`. Add the **existing web app's public configuration** from Firebase project settings. Do not invent API keys, storage bucket names, or app IDs. No service-account key is needed by this application.
+3. Copy `.env.example` to `.env.local`. Add the **existing web app's public configuration** from Firebase project settings. Do not invent API keys, storage bucket names, or app IDs. The verification email route also needs a service-account key; see "Verification emails (Resend)" below.
 4. Inspect Email/Password Authentication and authorized development domains. Existing settings have not been changed. Accounts must confirm their `@ucdavis.edu` email before marketplace access. The profile screen supports sign-up, sign-in, verification resend/refresh, reset password, and sign-out.
-5. Review and run the local security tests before requesting approval to deploy rules. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. **This implementation has not deployed them. Do not use the live data model under permissive rules.**
+5. Review and run the local security tests before requesting approval to deploy rules. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. Firestore rules and indexes are deployed to `aggie-furniture-plus` (us-west2); redeploy with `firebase deploy --only firestore` whenever they change. Storage rules are not deployed because the project has no Storage bucket yet. **Do not use the live data model under permissive rules.**
 6. Restart the Next.js server after changing environment values; public configuration is embedded at build time.
 
-All five Firebase environment fields are required to enter connected mode. With configuration present, unsigned/unverified users see the student sign-in gate. Live mode never seeds or mixes in sample data. No `.firebaserc` or global account selection was created.
+All five Firebase environment fields are required to enter connected mode. With configuration present, unsigned/unverified users see the student sign-in gate. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
+
+## Verification emails (Resend)
+
+Sign-up and "Resend email" call `POST /api/auth/send-verification`, which emails a Firebase verification link through Resend. It only emails `@ucdavis.edu` accounts that are not yet verified, with a 60 s cooldown per account. Set these server-only values in `.env.local` and in the host's environment settings:
+
+- `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (service-account key used by the server routes; if unset, Application Default Credentials are used instead)
+- `RESEND_API_KEY`, `RESEND_FROM_EMAIL` (the sending domain must be verified in Resend)
+
+To use the route with emulators, set `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` and `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` in the server environment (as well as `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` for the browser); the link is then logged to the server console instead of emailed. The route needs a Node.js server host: on the Spark plan Firebase can't run it, so use Vercel or similar.
 
 ## Architecture
 

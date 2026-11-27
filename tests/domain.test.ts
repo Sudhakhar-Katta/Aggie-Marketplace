@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, groupByDay, isStudent, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, sortConversations, unreadCount, validateListing, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, groupByDay, isStudent, isUcDavisEmail, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, sortConversations, unreadCount, validateListing, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
@@ -10,6 +10,10 @@ test("only verified exact university-domain emails count as student accounts", (
   assert.equal(isStudent("aggie@UCDAVIS.EDU", true), true);
   for (const email of ["aggie@ucdavis.edu.evil.com", "aggie@gmail.com", "aggie@sub.ucdavis.edu", "@ucdavis.edu", "x y@ucdavis.edu", null]) assert.equal(isStudent(email, true), false);
   assert.equal(isStudent("aggie@ucdavis.edu", false), false);
+});
+test("verification emails only go to exact UC Davis addresses", () => {
+  assert.equal(isUcDavisEmail("A@UCDavis.edu"), true);
+  for (const email of ["x@ucdavis.edu.evil.com", "x@evilucdavis.edu", "x@health.ucdavis.edu", "", undefined]) assert.equal(isUcDavisEmail(email), false);
 });
 test("listing validation handles free furniture, cents, malformed prices and private pickup areas", () => {
   assert.equal(validateListing(input), null);

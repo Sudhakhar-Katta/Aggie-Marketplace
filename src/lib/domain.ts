@@ -65,8 +65,11 @@ export interface Conversation {
   sellerReadAt?: number;
 }
 export interface Message { id: string; senderId: string; text: string; createdAt: number }
+export function isUcDavisEmail(email: string | null | undefined): boolean {
+  return /^[^\s@]+@ucdavis\.edu$/i.test(email ?? "");
+}
 export function isStudent(email: string | null | undefined, verified: boolean): boolean {
-  return verified && /^[^\s@]+@ucdavis\.edu$/i.test(email ?? "");
+  return verified && isUcDavisEmail(email);
 }
 export function priceLabel(price: number): string {
   return price === 0 ? "Free" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: price % 1 ? 2 : 0 }).format(price);
