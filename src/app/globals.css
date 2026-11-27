@@ -213,6 +213,9 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
 .request-panel { padding:16px 24px; background:var(--surface); border-bottom:1px solid var(--border); }
 .request-panel p { font-size:12px; margin-bottom:8px; }
 .request-panel .button { margin:0 8px 4px 0; }
+.purchase-confirmation p { font-size:14px; margin-bottom:0; }
+.purchase-confirmation .button { white-space:normal; margin:0; }
+.purchase-confirmation input[type=checkbox] { flex-shrink:0; }
 .messages { padding:24px; min-height:260px; max-height:440px; overflow-y:auto; display:flex; flex-direction:column; gap:12px; flex:1; }
 .message { line-height:1.7; align-self:flex-start; max-width:85%; background:var(--surface); padding:10px 14px; border-radius:var(--radius-card); font-size:14px; overflow-wrap:anywhere; white-space:pre-wrap; }
 .message.mine { align-self:flex-end; background:var(--action); color:white; }
