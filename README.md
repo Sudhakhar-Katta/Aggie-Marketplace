@@ -108,25 +108,27 @@ Other safety rule: chat messages asking to ship, mail or deliver an item are rej
 
 ## User trust scoring
 
-A rule-based score (`src/lib/trust.ts`) flags students who may be scamming or behaving badly, so a moderator can look at them under **People to review** on `/admin`. It never blocks, hides or restricts anyone by itself.
+The trust agent is written in Python (`ml/trust/`, standard library only). It flags students who may be scamming or behaving badly, so a moderator can look at them under **People to review** on `/admin`. It never blocks, hides or restricts anyone by itself.
 
-- **Events** (`trustEvents`): `exchange-completed`, `no-show`, `price-change-at-pickup` (agreed vs demanded price), `payment-failed`, `condition-feedback` (listed vs received condition), `safety-feedback` (felt safe?), `user-report` (reason: condition misrepresented, no-show, fake payment, price changed at pickup, aggressive). They map to soft scams (condition overstated), hard scams (no-shows, fake payment) and bad behavior (price raised at pickup, aggressive).
-- **Score** (`trustScores/{uid}`, 0 to 100, higher is more suspicious): points per incident, halving every 90 days; the first incident of each kind counts at 60% so patterns matter more than one-offs; a report about an incident that was already recorded isn't counted twice, and one person can't stack reports; ×1.5 for accounts under 14 days (×1.25 under 30); clean exchanges earn a little credit. 50 or more = review, 25 to 49 = watch. Weights live in `DEFAULT_TRUST_CONFIG`.
-- Both collections are written only by trusted server code and readable only by admins (`firestore.rules`). No app flow writes events yet; that comes next.
+- **Events** (`trustEvents`, `ml/trust/events.py`): `exchange-completed`, `no-show`, `price-change-at-pickup` (agreed vs demanded price), `payment-failed`, `condition-feedback` (listed vs received condition), `safety-feedback` (felt safe?), `user-report` (reason: condition misrepresented, no-show, fake payment, price changed at pickup, aggressive). They map to soft scams (condition overstated), hard scams (no-shows, fake payment) and bad behavior (price raised at pickup, aggressive).
+- **Score** (`trustScores/{uid}`, `ml/trust/scoring.py`, 0 to 100, higher is more suspicious): points per incident, halving every 90 days; the first incident of each kind counts at 60% so patterns matter more than one-offs; a report about an incident that was already recorded isn't counted twice, and one person can't stack reports; ×1.5 for accounts under 14 days (×1.25 under 30); clean exchanges earn a little credit. 50 or more = review, 25 to 49 = watch. Weights live in `TrustConfig`.
+- Both collections are written only by trusted server code (the Python job) and readable only by admins (`firestore.rules`). The web app only reads `trustScores`. No app flow writes events yet; that comes next.
 
-There is no real data yet, so a **simulator** (`src/lib/trust-sim.ts`) makes 200 fake students (70% honest, plus overgraders, no-shows, fake payers, pickup hagglers and aggressive users) and their exchanges. It's deterministic per seed and everything is tagged `demo: true`.
+There is no real data yet, so a **simulator** (`ml/trust/simulator.py`) makes 200 fake students (70% honest, plus overgraders, no-shows, fake payers, pickup hagglers and aggressive users) and their exchanges. It's deterministic per seed and everything is tagged `demo: true`.
 
 ```powershell
-npm run trust:eval                       # offline: precision/recall per behavior type against the simulator's ground truth
-npm run trust:eval -- --seed 12          # a different population
-npm run trust:simulate -- --seed 3       # write a fixture to .local/trust/sim-seed-3.json
-npm run trust:eval -- --in .local/trust/sim-seed-3.json
+python -m ml.trust.evaluation                      # offline: precision/recall per behavior type against the simulator's ground truth
+python -m ml.trust.evaluation --seed 12            # a different population
+python -m ml.trust.simulator --seed 3              # write a fixture to ml/artifacts/trust/sim-seed-3.json
+python -m ml.trust.evaluation --input ml/artifacts/trust/sim-seed-3.json
+python -m ml.trust.export_preview                  # refresh src/lib/trust-preview.json (what preview /admin shows)
+python -m pytest -c ml/pytest.ini ml/tests -q
 # Emulator only (while npm run dev:local runs): fill /admin with simulated people to review, then remove them
-$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; npm run seed:trust
-$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; npm run seed:trust:clear
+$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; python -m ml.trust.seed
+$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; python -m ml.trust.seed --clear
 ```
 
-The preview `/admin` page scores the simulated population in the browser. The weights were tuned on seeds 1 to 3; `tests/trust-sim.test.ts` checks them on seeds 11 to 15.
+The weights were tuned on seeds 1 to 3; `ml/tests/test_trust_simulation.py` checks them on seeds 11 to 15.
 
 ## Verification
 

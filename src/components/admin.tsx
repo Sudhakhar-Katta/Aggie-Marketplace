@@ -4,8 +4,7 @@ import Link from "next/link";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { priceLabel, REPORTS_TO_HIDE, type Listing } from "@/lib/domain";
 import { getFirebase } from "@/lib/firebase";
-import { behaviorLabels, scoreAll, type TrustBehavior } from "@/lib/trust";
-import { simulate } from "@/lib/trust-sim";
+import { behaviorLabels, previewTrustScores, type TrustScoreDoc } from "@/lib/trust";
 import { useMarketplace, type ModerationAction } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
@@ -36,8 +35,7 @@ function ReviewCard({ listing }: { listing: Listing }) {
   </article>;
 }
 
-/** The parts of a trustScores/{uid} document the moderation page shows. */
-interface TrustRow { uid: string; displayName: string; score: number; behaviors: TrustBehavior[]; reasons: string[]; eventCount: number; accountAgeDays: number; demo: boolean }
+type TrustRow = Pick<TrustScoreDoc, "uid" | "displayName" | "score" | "behaviors" | "reasons" | "eventCount" | "accountAgeDays" | "demo">;
 const TRUST_PREVIEW_COUNT = 5;
 
 function TrustCard({ row }: { row: TrustRow }) {
@@ -52,7 +50,7 @@ function TrustCard({ row }: { row: TrustRow }) {
   </article>;
 }
 
-/** People the trust score suggests a moderator should look at. Read-only: the score never acts on its own. */
+/** People the trust score (computed in Python, ml/trust/) suggests a moderator should look at. Read-only. */
 function TrustReviewSection() {
   const { demo, admin } = useMarketplace();
   const [rows, setRows] = useState<TrustRow[] | null>(null);
@@ -60,12 +58,8 @@ function TrustReviewSection() {
   useEffect(() => {
     if (!admin) return;
     if (demo) {
-      // Preview: score the deterministic simulated population (there is no real activity yet).
-      const now = Date.now();
-      const sim = simulate({ seed: 1, now });
-      const names = new Map(sim.users.map(user => [user.uid, user.displayName]));
-      setRows(scoreAll(sim.users, sim.events, { now }).filter(score => score.needsReview)
-        .map(score => ({ ...score, displayName: names.get(score.uid) ?? score.uid, demo: true })));
+      // Preview: no Firebase, so show the simulated students the Python job exported (ml/trust/export_preview.py).
+      setRows(previewTrustScores);
       return;
     }
     const { db } = getFirebase();

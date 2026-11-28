@@ -132,9 +132,9 @@ Product decisions recorded here so later work doesn't undo them.
 - `npm run dev:local` starts Auth/Firestore/Storage emulators for `demo-aggie-furniture-plus` and runs `next dev` with demo config, blanking every `.env.local` name so real values are ignored (Next never overrides a var already defined in `process.env`). Needs Java 21 + Firebase CLI.
 - Deploy (owner runs, after review): `firebase deploy --only firestore --project aggie-furniture-plus` (add `,storage` only once a bucket exists).
 
-## User trust scoring (step 1–3: events, simulator, rules)
-- `src/lib/trust.ts` (event types + `validateTrustEvent`, `scoreUser`/`scoreAll`, `DEFAULT_TRUST_CONFIG`), `src/lib/trust-sim.ts` (seeded simulator, profiles), `src/lib/trust-eval.ts` (precision/recall vs ground truth). Pure modules; tests in `tests/trust*.test.ts`.
-- **Never auto-act.** The strongest output is `needsReview`; `/admin` "People to review" is read-only. Don't add ban/hide side effects to scoring.
-- `trustEvents` / `trustScores`: admin read only, no client writes. Keep `TRUST_EVENT_KEYS` in sync if a server-side validator is added to the rules.
-- Simulated data is always `demo: true`; `seed:trust` / `seed:trust:clear` are emulator-only (same guard as `seed:local`). Score docs never contain the ground-truth profile.
-- Weights were tuned on seeds 1–3 only; the held-out gate uses seeds 11–15. Don't tune on the held-out seeds. Next step (not built): Claude explanation layer and app flows that write real events.
+## User trust scoring (steps 1–3: events, simulator, rules) — Python
+- Lives in **`ml/trust/`** (stdlib Python 3.11+): `events.py` (types, `validate_trust_event`), `scoring.py` (`score_user`/`score_all`, `TrustConfig`, `score_document`), `simulator.py` (mulberry32-seeded), `evaluation.py`, `seed.py` (emulator REST writer), `export_preview.py`. Tests: `ml/tests/test_trust_*.py`.
+- TypeScript holds only types + labels (`src/lib/trust.ts`) and `src/lib/trust-preview.json` (preview /admin data). A pytest fails if that JSON drifts: rerun `python -m ml.trust.export_preview` after any scoring/simulator change.
+- **Never auto-act.** The strongest output is `needsReview`; `/admin` "People to review" is read-only. Don't add ban/hide side effects.
+- `trustEvents` / `trustScores`: admin read only, no client writes. Simulated data is always `demo: true`; `python -m ml.trust.seed` is emulator-only (same guard as `seed:local`). Score docs never contain the ground-truth profile.
+- Weights were tuned on seeds 1–3 only; the held-out gate uses seeds 11–15. Don't tune on held-out seeds. Writing to the real project later needs the `google-cloud-firestore`/`firebase-admin` Python package (the emulator client is REST-only). Not built yet: Claude explanation layer, app flows that write real events.

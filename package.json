@@ -6,18 +6,14 @@
     "dev": "next dev --hostname 127.0.0.1",
     "dev:local": "node scripts/dev-local.mjs",
     "seed:local": "node scripts/seed-local.mjs",
-    "seed:trust": "node --experimental-strip-types scripts/seed-trust.mjs",
-    "seed:trust:clear": "node --experimental-strip-types scripts/clear-trust.mjs",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "check:env": "node scripts/check-env.mjs",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/trust.test.ts tests/trust-sim.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/trust.test.ts",
     "test:preferences:integration": "node --experimental-strip-types --test tests/preferences.integration.test.ts",
     "test:e2e": "playwright test",
-    "test:rules": "node --test tests/rules.test.mjs",
-    "trust:simulate": "node --experimental-strip-types scripts/trust-simulate.mjs",
-    "trust:eval": "node --experimental-strip-types scripts/trust-eval.mjs"
+    "test:rules": "node --test tests/rules.test.mjs"
   },
   "dependencies": {
     "firebase": "^13.4.0",

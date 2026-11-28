@@ -19,6 +19,7 @@ There is no Python web service or second Firestore writer.
 | `evaluation.py` | Temporal holdout, prequential metrics and baselines |
 | `demo.py` | Two clearly labeled synthetic students with opposite style preferences |
 | `parity_bridge.py` | Local JSON adapter for tests against Firestore updates |
+| `trust/` | User trust scoring: events, rule-based score, simulator, evaluation, emulator seeding (see the root README, "User trust scoring") |
 | `tests/` | Model, encoder, ranking, replay, evaluation and actual TypeScript parity tests |
 | `requirements.txt`, `pytest.ini` | Test dependency and repository-scoped test configuration |
 
