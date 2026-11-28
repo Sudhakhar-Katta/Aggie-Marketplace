@@ -1,7 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { priceLabel, REPORTS_TO_HIDE, type Listing } from "@/lib/domain";
+import { getFirebase } from "@/lib/firebase";
+import { behaviorLabels, scoreAll, type TrustBehavior } from "@/lib/trust";
+import { simulate } from "@/lib/trust-sim";
 import { useMarketplace, type ModerationAction } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
@@ -32,6 +36,53 @@ function ReviewCard({ listing }: { listing: Listing }) {
   </article>;
 }
 
+/** The parts of a trustScores/{uid} document the moderation page shows. */
+interface TrustRow { uid: string; displayName: string; score: number; behaviors: TrustBehavior[]; reasons: string[]; eventCount: number; accountAgeDays: number; demo: boolean }
+const TRUST_PREVIEW_COUNT = 5;
+
+function TrustCard({ row }: { row: TrustRow }) {
+  return <article className="review-card trust-card" aria-label={`Review ${row.displayName}`}>
+    <div className="trust-score" aria-label={`Suspicion score ${row.score} out of 100`}><strong>{row.score}</strong><span>/100</span></div>
+    <div className="review-copy">
+      <div className="review-title"><h3>{row.displayName}</h3>{row.demo && <span className="review-badge">Simulated</span>}{row.behaviors.map(behavior => <span key={behavior} className="review-badge is-hidden">{behaviorLabels[behavior]}</span>)}</div>
+      <p className="field-help">{row.eventCount} trust event{row.eventCount === 1 ? "" : "s"} · account {row.accountAgeDays} day{row.accountAgeDays === 1 ? "" : "s"} old</p>
+      <ul className="review-reasons">{row.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      <details className="review-help"><summary>What to do next</summary><p>Read their conversations and reports before acting. Nothing has been restricted automatically. To stop them signing in, open Authentication → Users in the Firebase console and disable this user ID: <code>{row.uid}</code></p></details>
+    </div>
+  </article>;
+}
+
+/** People the trust score suggests a moderator should look at. Read-only: the score never acts on its own. */
+function TrustReviewSection() {
+  const { demo, admin } = useMarketplace();
+  const [rows, setRows] = useState<TrustRow[] | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    if (!admin) return;
+    if (demo) {
+      // Preview: score the deterministic simulated population (there is no real activity yet).
+      const now = Date.now();
+      const sim = simulate({ seed: 1, now });
+      const names = new Map(sim.users.map(user => [user.uid, user.displayName]));
+      setRows(scoreAll(sim.users, sim.events, { now }).filter(score => score.needsReview)
+        .map(score => ({ ...score, displayName: names.get(score.uid) ?? score.uid, demo: true })));
+      return;
+    }
+    const { db } = getFirebase();
+    return onSnapshot(query(collection(db, "trustScores"), where("needsReview", "==", true)),
+      snapshot => setRows(snapshot.docs.map(item => ({ uid: item.id, displayName: item.id, score: 0, behaviors: [], reasons: [], eventCount: 0, accountAgeDays: 0, demo: false, ...item.data() }) as TrustRow).sort((a, b) => b.score - a.score)),
+      () => setRows([]));
+  }, [demo, admin]);
+  const shown = rows && !showAll ? rows.slice(0, TRUST_PREVIEW_COUNT) : rows;
+  return <section className="review-section" aria-labelledby="trust-heading"><h2 id="trust-heading">People to review{rows ? ` (${rows.length})` : ""}</h2>
+    <p className="info-note">The trust score looks for no-shows, fake payments, condition overstated by a grade or more, price raised at pickup and unsafe meetups. It only suggests who to look at: you decide, and no one is blocked automatically.{demo ? " In the preview these are simulated students." : ""}</p>
+    {rows === null ? <p className="field-help">Loading trust scores…</p> : rows.length === 0 ? <p className="info-note">No one needs review right now.</p> : <>
+      {shown!.map(row => <TrustCard key={row.uid} row={row} />)}
+      {rows.length > TRUST_PREVIEW_COUNT && <button className="button" onClick={() => setShowAll(value => !value)}>{showAll ? "Show fewer" : `Show all ${rows.length}`}</button>}
+    </>}
+  </section>;
+}
+
 export function AdminPage() {
   const { demo, admin, listings } = useMarketplace();
   const flagged = listings.filter(item => item.hidden || item.reportCount > 0);
@@ -47,6 +98,7 @@ export function AdminPage() {
         {visible.length ? visible.map(listing => <ReviewCard key={listing.id} listing={listing} />) : <p className="info-note">No other reported listings.</p>}</section>
       {takenDown.length > 0 && <section className="review-section" aria-labelledby="removed-heading"><h2 id="removed-heading">Taken down ({takenDown.length})</h2>
         {takenDown.map(listing => <ReviewCard key={listing.id} listing={listing} />)}</section>}
+      <TrustReviewSection />
     </>}</AccessGate>
   </div></Shell>;
 }
