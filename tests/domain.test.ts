@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, canTransition, checkMessage, defaultFilters, filterListings, isStudent, shippingRulesPattern, priceLabel, validateListing, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, groupByDay, isStudent, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, sortConversations, unreadCount, validateListing, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
@@ -56,4 +56,36 @@ test("the third report hides a listing, and reports never un-hide it", () => {
   assert.deepEqual(afterReport({ hidden: false, reportCount: 0 }), { hidden: false, reportCount: 1 });
   assert.deepEqual(afterReport({ hidden: false, reportCount: 2 }), { hidden: true, reportCount: 3 });
   assert.deepEqual(afterReport({ hidden: true, reportCount: 0 }), { hidden: true, reportCount: 1 });
+});
+
+const chat = (id: string, values: Partial<Conversation> = {}): Conversation => ({ id, listingId: id, listingTitle: "Desk", buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], buyerName: "Buyer", sellerName: "Seller", createdAt: 1, requestStatus: "none", ...values });
+test("a chat is unread only when the other student wrote after you last opened it", () => {
+  const fromSeller = chat("a", { lastMessageAt: 100, lastSenderId: "seller", lastMessageText: "Still available!" });
+  assert.equal(isUnread(fromSeller, "buyer"), true);
+  assert.equal(isUnread(fromSeller, "seller"), false);                       // your own message is never unread
+  assert.equal(isUnread({ ...fromSeller, buyerReadAt: 100 }, "buyer"), false);
+  assert.equal(isUnread({ ...fromSeller, buyerReadAt: 50 }, "buyer"), true);
+  assert.equal(isUnread({ ...fromSeller, sellerReadAt: 500 }, "buyer"), true); // the other side's read time doesn't count
+  assert.equal(isUnread(chat("empty"), "buyer"), false);                    // older chats without previews
+  assert.equal(unreadCount([fromSeller, chat("b"), { ...fromSeller, id: "c", participantIds: ["x", "seller"] }], "buyer"), 1);
+});
+test("the inbox shows the newest activity first with a short preview", () => {
+  const sorted = sortConversations([chat("old", { createdAt: 5 }), chat("active", { createdAt: 1, lastMessageAt: 9 }), chat("new", { createdAt: 7 })]);
+  assert.deepEqual(sorted.map(item => item.id), ["active", "new", "old"]);
+  assert.equal(previewText(chat("x"), "buyer"), "No messages yet");
+  assert.equal(previewText(chat("x", { lastMessageText: "Hi  there\nfriend", lastSenderId: "buyer" }), "buyer"), "You: Hi there friend");
+  const long = previewText(chat("x", { lastMessageText: "a".repeat(200), lastSenderId: "seller" }), "buyer");
+  assert.equal(long.length, 80); assert.ok(long.endsWith("…"));
+});
+test("messages are grouped under Today, Yesterday and dated dividers", () => {
+  const now = new Date(2026, 10, 17, 15).getTime();
+  assert.equal(dayLabel(new Date(2026, 10, 17, 0, 5).getTime(), now), "Today");
+  assert.equal(dayLabel(new Date(2026, 10, 16, 23).getTime(), now), "Yesterday");
+  assert.equal(dayLabel(new Date(2026, 10, 10).getTime(), now), "Tue, Nov 10");
+  assert.match(dayLabel(new Date(2025, 10, 10).getTime(), now), /2025/);
+  const groups = groupByDay([{ createdAt: new Date(2026, 10, 16, 9).getTime() }, { createdAt: new Date(2026, 10, 16, 10).getTime() }, { createdAt: now }], now);
+  assert.deepEqual(groups.map(group => [group.label, group.items.length]), [["Yesterday", 2], ["Today", 1]]);
+});
+test("quick replies are allowed messages", () => {
+  for (const reply of [...quickReplies.buyer, ...quickReplies.seller]) assert.equal(checkMessage(reply), null, reply);
 });

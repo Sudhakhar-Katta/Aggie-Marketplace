@@ -138,3 +138,32 @@ test("reports reach the moderation page, where an admin can hide and restore a l
   await expect(page.getByRole("heading", { name: "Hidden, waiting for review (0)" })).toBeVisible();
   await page.goto("/"); await expect(page.locator(".listing-card")).toHaveCount(8);
 });
+test("in-app messaging: quick replies, Enter to send, previews and unread badges", async ({ page }) => {
+  await page.goto("/listings/sample-1");
+  await page.getByRole("button", { name: "Message seller" }).click();
+  await page.getByRole("button", { name: "Hi! Is this still available?" }).click();
+  const box = page.getByLabel("Message", { exact: true });
+  await expect(box).toHaveValue("Hi! Is this still available?");
+  await box.press("Shift+Enter"); await box.pressSequentially("Thanks!");
+  await expect(box).toHaveValue("Hi! Is this still available?\nThanks!");
+  await box.press("Enter");
+  await expect(page.getByRole("log")).toContainText("Hi! Is this still available?");
+  await expect(page.getByRole("log")).toContainText("Today");
+  await expect(page.locator(".conversation-preview")).toContainText("You: Hi! Is this still available? Thanks!");
+  // Simulate a reply from the seller arriving while you are elsewhere.
+  await page.goto("/");
+  await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem("aggie-preview-v1") ?? "{}");
+    const chat = state.conversations[0]; const at = Date.now() + 1000;
+    Object.assign(chat, { lastMessageId: "reply", lastMessageText: "Yes! Saturday works.", lastMessageAt: at, lastSenderId: chat.sellerId });
+    localStorage.setItem("aggie-preview-v1", JSON.stringify(state));
+    const key = `aggie-chat-${chat.id}`;
+    localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key) ?? "[]"), { id: "reply", senderId: chat.sellerId, text: "Yes! Saturday works.", createdAt: at }]));
+  });
+  await page.reload();
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByLabel("1 unread")).toBeVisible();
+  await page.goto("/inbox");
+  await expect(page.getByRole("log")).toContainText("Yes! Saturday works.");
+  await expect(page.locator(".conversation-preview")).toContainText("Yes! Saturday works.");
+  await expect(page.getByLabel("1 unread")).toHaveCount(0);
+});

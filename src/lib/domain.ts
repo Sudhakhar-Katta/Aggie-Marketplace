@@ -56,6 +56,13 @@ export interface Conversation {
   sellerName: string;
   createdAt: number;
   requestStatus: RequestStatus;
+  // Inbox preview and read state, written together with each new message (all optional for older chats).
+  lastMessageId?: string;
+  lastMessageText?: string;
+  lastMessageAt?: number;
+  lastSenderId?: string;
+  buyerReadAt?: number;
+  sellerReadAt?: number;
 }
 export interface Message { id: string; senderId: string; text: string; createdAt: number }
 export function isStudent(email: string | null | undefined, verified: boolean): boolean {
@@ -105,3 +112,55 @@ export function checkMessage(text: string): string | null {
   if (shippingPattern.test(body.toLowerCase())) return "This marketplace is pickup only. Shipping, mailing and delivery aren’t allowed, so please agree on a public campus meetup instead.";
   return null;
 }
+
+// ---- In-app messaging helpers ----
+export const PREVIEW_LENGTH = 80;
+export function readField(conversation: Conversation, uid: string): "buyerReadAt" | "sellerReadAt" {
+  return uid === conversation.buyerId ? "buyerReadAt" : "sellerReadAt";
+}
+/** A conversation is unread when the latest message came from the other student after you last opened it. */
+export function isUnread(conversation: Conversation, uid: string): boolean {
+  if (!conversation.lastMessageAt || !conversation.lastSenderId || conversation.lastSenderId === uid) return false;
+  return conversation.lastMessageAt > (conversation[readField(conversation, uid)] ?? 0);
+}
+export function unreadCount(conversations: Conversation[], uid: string): number {
+  return conversations.filter(conversation => conversation.participantIds.includes(uid) && isUnread(conversation, uid)).length;
+}
+export function lastActivity(conversation: Conversation): number {
+  return Math.max(conversation.lastMessageAt ?? 0, conversation.createdAt);
+}
+/** Newest activity first, so active chats stay at the top of the inbox. */
+export function sortConversations(conversations: Conversation[]): Conversation[] {
+  return [...conversations].sort((a, b) => lastActivity(b) - lastActivity(a));
+}
+export function previewText(conversation: Conversation, uid: string): string {
+  if (!conversation.lastMessageText) return "No messages yet";
+  const text = conversation.lastMessageText.replace(/\s+/g, " ").trim();
+  const short = text.length > PREVIEW_LENGTH ? `${text.slice(0, PREVIEW_LENGTH - 1).trimEnd()}…` : text;
+  return conversation.lastSenderId === uid ? `You: ${short}` : short;
+}
+function startOfDay(time: number): number { const day = new Date(time); day.setHours(0, 0, 0, 0); return day.getTime(); }
+/** "Today", "Yesterday", or a short date, used for date separators in the chat. */
+export function dayLabel(time: number, now = Date.now()): string {
+  const days = Math.round((startOfDay(now) - startOfDay(time)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return new Date(time).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(new Date(time).getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}) });
+}
+/** Time for the conversation list: a clock time today, otherwise the day label. */
+export function shortTime(time: number, now = Date.now()): string {
+  return dayLabel(time, now) === "Today" ? new Date(time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : dayLabel(time, now).replace(/^\w+, /, "");
+}
+export function groupByDay<T extends { createdAt: number }>(items: T[], now = Date.now()): { label: string; items: T[] }[] {
+  const groups: { label: string; items: T[] }[] = [];
+  for (const item of items) {
+    const label = dayLabel(item.createdAt, now);
+    if (groups.at(-1)?.label === label) groups.at(-1)!.items.push(item); else groups.push({ label, items: [item] });
+  }
+  return groups;
+}
+/** One-tap starters. They fill the box (never auto-send) and must pass checkMessage. */
+export const quickReplies = {
+  buyer: ["Hi! Is this still available?", "Could I pick it up this week?", "Could you share the exact dimensions?", "Would you take a little less?"],
+  seller: ["Yes, it’s still available!", "When works for you to pick it up?", "Sorry, it’s no longer available."],
+} as const;

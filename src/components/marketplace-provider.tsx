@@ -5,7 +5,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, isStudent, reportId, validateListing, type Conversation, type Listing, type ListingInput, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type Report, type RequestStatus } from "@/lib/domain";
 import { sampleListings } from "@/lib/sample-data";
 
 const PREVIEW_ID = "preview-student";
@@ -24,6 +24,10 @@ interface MarketplaceContextValue {
   deleteListing: (listing: Listing) => Promise<void>;
   startConversation: (listing: Listing) => Promise<string>;
   transitionRequest: (conversation: Conversation, next: RequestStatus) => Promise<void>;
+  /** Conversations with a message from the other student that you haven't opened yet. */
+  unread: number;
+  sendMessage: (conversation: Conversation, text: string) => Promise<Message>;
+  markRead: (conversation: Conversation) => Promise<void>;
   block: (uid: string) => Promise<void>; report: (listingId: string, reason: string) => Promise<void>;
   logOut: () => Promise<void>;
 }
@@ -276,6 +280,37 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
     notify(`Purchase request ${next === "pending" ? "sent" : next}.`);
   }
+  const unread = useMemo(() => unreadCount(conversations, uid), [conversations, uid]);
+  async function sendMessage(conversation: Conversation, text: string) {
+    requireMember();
+    const problem = checkMessage(text); if (problem) throw new Error(problem);
+    if (blocked.includes(uid === conversation.buyerId ? conversation.sellerId : conversation.buyerId)) throw new Error("Unblock this student to send messages.");
+    const message: Message = { id: crypto.randomUUID(), senderId: uid, text: text.trim(), createdAt: Date.now() };
+    const preview = { lastMessageId: message.id, lastMessageText: message.text, lastMessageAt: message.createdAt, lastSenderId: uid, [readField(conversation, uid)]: message.createdAt };
+    if (demo) {
+      const key = `aggie-chat-${conversation.id}`;
+      let stored: Message[] = [];
+      try { stored = JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { /* start a fresh preview chat */ }
+      localStorage.setItem(key, JSON.stringify([...stored, message]));
+      setConversations(current => current.map(item => item.id === conversation.id ? { ...item, ...preview } : item));
+    } else {
+      // The message and the inbox preview are written together; the rules check that they match.
+      const { db } = getFirebase();
+      const batch = writeBatch(db);
+      const { id, ...data } = message;
+      batch.set(doc(db, "conversations", conversation.id, "messages", id), data);
+      batch.update(doc(db, "conversations", conversation.id), preview);
+      await batch.commit();
+    }
+    return message;
+  }
+  async function markRead(conversation: Conversation) {
+    if (!uid || !conversation.participantIds.includes(uid) || !isUnread(conversation, uid)) return;
+    const field = readField(conversation, uid);
+    const at = Math.max(Date.now(), conversation.lastMessageAt ?? 0);
+    if (demo) setConversations(current => current.map(item => item.id === conversation.id ? { ...item, [field]: at } : item));
+    else await updateDoc(doc(getFirebase().db, "conversations", conversation.id), { [field]: at });
+  }
   async function block(otherId: string) {
     requireMember(); if (otherId === uid) throw new Error("You cannot block yourself.");
     const exists = blocked.includes(otherId);
@@ -354,5 +389,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return count;
   }
   async function logOut() { if (!demo) await signOut(getFirebase().auth); }
-  return <Context.Provider value={{ demo, user, member, uid, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, block, report, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, uid, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, block, report, logOut }}>{children}</Context.Provider>;
 }

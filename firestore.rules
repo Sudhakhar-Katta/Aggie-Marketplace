@@ -102,13 +102,36 @@ service cloud.firestore {
     match /conversations/{id} {
       function participant() { return student() && request.auth.uid in resource.data.participantIds; }
       function validConversation(data) {
-        return data.keys().hasOnly(['listingId', 'listingTitle', 'buyerId', 'sellerId', 'participantIds', 'buyerName', 'sellerName', 'createdAt', 'requestStatus'])
+        return data.keys().hasOnly(['listingId', 'listingTitle', 'buyerId', 'sellerId', 'participantIds', 'buyerName', 'sellerName', 'createdAt', 'requestStatus',
+            'lastMessageId', 'lastMessageText', 'lastMessageAt', 'lastSenderId', 'buyerReadAt', 'sellerReadAt'])
           && data.listingId is string && data.listingTitle is string && data.listingTitle.size() <= 100
           && data.buyerId is string && data.sellerId is string && data.buyerId != data.sellerId
           && data.participantIds == [data.buyerId, data.sellerId]
           && data.buyerName is string && data.buyerName.size() > 0 && data.buyerName.size() <= 100
           && data.sellerName is string && data.sellerName.size() > 0 && data.sellerName.size() <= 100
-          && data.createdAt is number && data.requestStatus in ['none', 'pending', 'accepted', 'declined', 'cancelled', 'completed'];
+          && data.createdAt is number && data.requestStatus in ['none', 'pending', 'accepted', 'declined', 'cancelled', 'completed']
+          && (!('lastMessageId' in data) || data.lastMessageId is string)
+          && (!('lastMessageText' in data) || (data.lastMessageText is string && data.lastMessageText.size() <= 2000))
+          && (!('lastMessageAt' in data) || data.lastMessageAt is number)
+          && (!('lastSenderId' in data) || data.lastSenderId in data.participantIds)
+          && (!('buyerReadAt' in data) || data.buyerReadAt is number)
+          && (!('sellerReadAt' in data) || data.sellerReadAt is number);
+      }
+      function myReadField() { return request.auth.uid == resource.data.buyerId ? 'buyerReadAt' : 'sellerReadAt'; }
+      // Inbox preview: written in the same batch as a brand-new message by its sender, and must copy that message exactly.
+      function previewUpdate() {
+        let after = request.resource.data;
+        let path = /databases/$(database)/documents/conversations/$(id)/messages/$(after.lastMessageId);
+        return after.diff(resource.data).affectedKeys().hasOnly(['lastMessageId', 'lastMessageText', 'lastMessageAt', 'lastSenderId', myReadField()])
+          && after.lastSenderId == request.auth.uid && after.lastMessageId is string
+          && !exists(path) && existsAfter(path)
+          && getAfter(path).data.senderId == request.auth.uid
+          && getAfter(path).data.text == after.lastMessageText
+          && getAfter(path).data.createdAt == after.lastMessageAt;
+      }
+      // Read receipts for unread badges: each participant may only move their own timestamp.
+      function readUpdate() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly([myReadField()]);
       }
       function validTransition() {
         let before = resource.data;
@@ -130,13 +153,14 @@ service cloud.firestore {
       allow create: if student() && validConversation(request.resource.data)
         && request.resource.data.buyerId == request.auth.uid && request.resource.data.requestStatus == 'none'
         && id == request.resource.data.listingId + '_' + request.auth.uid
+        && !request.resource.data.keys().hasAny(['lastMessageId', 'lastMessageText', 'lastMessageAt', 'lastSenderId', 'buyerReadAt', 'sellerReadAt'])
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerId == request.resource.data.sellerId
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.title == request.resource.data.listingTitle
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerName == request.resource.data.sellerName
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.hidden == false
         && unblocked(request.resource.data.buyerId, request.resource.data.sellerId);
-      allow update: if participant() && validConversation(request.resource.data) && validTransition();
+      allow update: if participant() && validConversation(request.resource.data) && (readUpdate() || previewUpdate() || validTransition());
       allow delete: if false;
       match /messages/{messageId} {
         function parent() { return get(/databases/$(database)/documents/conversations/$(id)).data; }
