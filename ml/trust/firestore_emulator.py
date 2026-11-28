@@ -87,10 +87,10 @@ class EmulatorFirestore:
         self.commit(writes)
         return len(writes)
 
-    def find_names(self, collection: str, field: str, value: Any) -> list[str]:
-        """Full document names in `collection` where field == value."""
+    def find_names(self, collection: str, field: str, value: Any, all_descendants: bool = False) -> list[str]:
+        """Full document names in `collection` (or every collection with that id, if all_descendants) where field == value."""
         rows = self._post(":runQuery", {"structuredQuery": {
-            "from": [{"collectionId": collection}],
+            "from": [{"collectionId": collection, "allDescendants": all_descendants}],
             "where": {"fieldFilter": {"field": {"fieldPath": field}, "op": "EQUAL", "value": encode_value(value)}},
             "select": {"fields": [{"fieldPath": "__name__"}]},
         }})

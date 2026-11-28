@@ -1,0 +1,3 @@
+# Only needed for the agent (Claude layer + Firestore). Scoring, simulator and evaluation are standard library.
+anthropic>=2.14,<3
+google-cloud-firestore>=2.20,<3

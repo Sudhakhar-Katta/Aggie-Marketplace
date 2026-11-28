@@ -359,6 +359,29 @@ test("trust events and scores are moderator-read-only and never client-writable"
   await assertFails(updateDoc(doc(mod, "trustScores/seller"), { needsReview: false }));            // scores are computed, not edited
   await assertFails(setDoc(doc(mod, "trustEvents/x"), { demo: true }));
 });
+test("trust findings and chat flags: moderators record decisions only, nobody else reads or writes", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, "trustFindings/seller"), { uid: "seller", summary: "Raised the price at pickup twice.", suggestedAction: "warn", status: "open", moderatorDecision: null, decidedBy: null, decidedAt: null, demo: false });
+    await setDoc(doc(db, "chatFlags/c1_m1"), { conversationId: "c1", messageId: "m1", text: "Pay $80 now", category: "price-pressure", status: "open" });
+    await setDoc(doc(db, "trustSubjects/seller"), { displayName: "Seller", createdAt: 1 });
+    await setDoc(doc(db, "trustQueue/seller"), { queuedAt: 1 });
+  });
+  const seller = student("seller").firestore();
+  for (const path of ["trustFindings/seller", "chatFlags/c1_m1", "trustSubjects/seller", "trustQueue/seller"]) await assertFails(getDoc(doc(seller, path)));
+  await assertFails(setDoc(doc(seller, "trustQueue/seller"), { queuedAt: 2 }));
+  await assertFails(updateDoc(doc(seller, "trustFindings/seller"), { moderatorDecision: "no-action", decidedBy: "seller", decidedAt: 2, status: "decided" }));
+  await makeAdmin("mod"); const mod = student("mod").firestore();
+  await assertSucceeds(getDoc(doc(mod, "trustSubjects/seller")));
+  await assertFails(updateDoc(doc(mod, "trustFindings/seller"), { suggestedAction: "no-action" }));                       // can't rewrite Claude's finding
+  await assertFails(updateDoc(doc(mod, "trustFindings/seller"), { moderatorDecision: "banned", decidedBy: "mod", decidedAt: 2, status: "decided" }));
+  await assertFails(updateDoc(doc(mod, "trustFindings/seller"), { moderatorDecision: "warned", decidedBy: "someone-else", decidedAt: 2, status: "decided" }));
+  await assertSucceeds(updateDoc(doc(mod, "trustFindings/seller"), { moderatorDecision: "warned", decidedBy: "mod", decidedAt: 2, status: "decided" }));
+  await assertFails(setDoc(doc(mod, "trustFindings/new"), { summary: "x" }));
+  await assertSucceeds(getDocs(query(collection(mod, "chatFlags"), where("status", "==", "open"))));
+  await assertFails(updateDoc(doc(mod, "chatFlags/c1_m1"), { text: "edited" }));
+  await assertSucceeds(updateDoc(doc(mod, "chatFlags/c1_m1"), { status: "dismissed" }));
+});
 test("photo uploads enforce student ownership, size and content type", async () => {
   const seller = student("seller").storage(); const buyer = student("buyer").storage();
   const image = new Uint8Array([137, 80, 78, 71]);

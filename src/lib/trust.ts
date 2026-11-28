@@ -62,5 +62,51 @@ export interface TrustScoreDoc {
   demo: boolean;
 }
 
-/** Flagged simulated students for the preview /admin page, exported by `python -m ml.trust.export_preview`. */
+export type SuggestedAction = "no-action" | "review" | "warn";
+export type ModeratorDecision = "warned" | "needs-review" | "no-action";
+export const suggestedActionLabels: Record<SuggestedAction, string> = { "no-action": "No action", review: "Look closer", warn: "Warn" };
+export const decisionLabels: Record<ModeratorDecision, string> = { warned: "Warned", "needs-review": "Needs more review", "no-action": "No action" };
+
+/** trustFindings/{uid}: Claude's review of a flagged student (ml/trust/reviewer.py) plus the moderator's decision. */
+export interface TrustFinding {
+  uid: string;
+  displayName: string;
+  summary: string;
+  suggestedAction: SuggestedAction;
+  confidence: "low" | "medium" | "high";
+  behaviors: TrustBehavior[];
+  evidence: { conversation: string; conversationId?: string; quote: string; why: string }[];
+  conditionChecks: { listing: string; statedCondition: string; assessment: "matches" | "worse-than-stated" | "cannot-tell"; note: string }[];
+  caveats: string;
+  model?: string;
+  scoreAtReview: number;
+  reviewedAt: number;
+  status: "open" | "decided";
+  moderatorDecision: ModeratorDecision | null;
+  decidedBy: string | null;
+  decidedAt: number | null;
+  demo: boolean;
+}
+
+/** chatFlags/{conversationId}_{messageId}: a message the chat monitor (ml/trust/chat_monitor.py) thinks a moderator should see. */
+export interface ChatFlag {
+  conversationId: string;
+  messageId: string;
+  senderId: string;
+  text: string;
+  category: "price-pressure" | "payment-scam" | "aggressive" | "off-platform" | "personal-info" | "other";
+  severity: "low" | "medium" | "high";
+  explanation: string;
+  status: "open" | "dismissed" | "handled";
+  demo: boolean;
+}
+export const chatFlagLabels: Record<ChatFlag["category"], string> = {
+  "price-pressure": "Price pressure", "payment-scam": "Payment scam", aggressive: "Aggressive", "off-platform": "Unsafe meetup or off-app",
+  "personal-info": "Asking for private info", other: "Other risk",
+};
+
+/** Preview /admin data, exported by Python (`python -m ml.trust.export_preview`). Findings and chat flags are present
+ * only after a real Claude run (`python -m ml.trust.agent --offline --export-preview`); they're never made up. */
 export const previewTrustScores = preview.scores as TrustScoreDoc[];
+export const previewFindings = (preview as { findings?: unknown[] }).findings as TrustFinding[] ?? [];
+export const previewChatFlags = (preview as { chatFlags?: unknown[] }).chatFlags as ChatFlag[] ?? [];

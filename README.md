@@ -112,7 +112,8 @@ The trust agent is written in Python (`ml/trust/`, standard library only). It fl
 
 - **Events** (`trustEvents`, `ml/trust/events.py`): `exchange-completed`, `no-show`, `price-change-at-pickup` (agreed vs demanded price), `payment-failed`, `condition-feedback` (listed vs received condition), `safety-feedback` (felt safe?), `user-report` (reason: condition misrepresented, no-show, fake payment, price changed at pickup, aggressive). They map to soft scams (condition overstated), hard scams (no-shows, fake payment) and bad behavior (price raised at pickup, aggressive).
 - **Score** (`trustScores/{uid}`, `ml/trust/scoring.py`, 0 to 100, higher is more suspicious): points per incident, halving every 90 days; the first incident of each kind counts at 60% so patterns matter more than one-offs; a report about an incident that was already recorded isn't counted twice, and one person can't stack reports; ×1.5 for accounts under 14 days (×1.25 under 30); clean exchanges earn a little credit. 50 or more = review, 25 to 49 = watch. Weights live in `TrustConfig`.
-- Both collections are written only by trusted server code (the Python job) and readable only by admins (`firestore.rules`). The web app only reads `trustScores`. No app flow writes events yet; that comes next.
+- **Where events come from:** the app posts to `/api/trust/events` (`src/app/api/trust/events/route.ts`, planner in `src/lib/trust-events.ts`) when a purchase is confirmed, a meetup fails, and when a student answers the new questions under a finished meetup in the inbox (condition received, price raised at pickup, felt safe) or uses "Report this buyer/seller". The route checks the ID token, works out the events from the conversation itself (a student can't invent a trade), writes them with fixed ids so a retry never double counts, and puts the other student in `trustQueue` so the agent rescores them.
+- All trust collections are written only by trusted server code and readable only by admins (`firestore.rules`). Moderators may only record a decision on a finding or close a chat flag.
 
 There is no real data yet, so a **simulator** (`ml/trust/simulator.py`) makes 200 fake students (70% honest, plus overgraders, no-shows, fake payers, pickup hagglers and aggressive users) and their exchanges. It's deterministic per seed and everything is tagged `demo: true`.
 
@@ -129,6 +130,28 @@ $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; python -m ml.trust.seed --clear
 ```
 
 The weights were tuned on seeds 1 to 3; `ml/tests/test_trust_simulation.py` checks them on seeds 11 to 15.
+
+### The agent and its Claude layer
+
+`python -m ml.trust.agent` is the part that acts on its own. Every pass it rescores each student in `trustQueue`, writes `trustScores`, then, for each student in the review or watch band whose score changed since their last review, sends Claude (`ml/trust/reviewer.py`, Anthropic SDK) their chats, the reports against them and their listings with photos. Claude writes a plain-language finding with quotes as evidence, checks each listing's stated condition against the photos and complaints, and suggests **warn**, **look closer** or **no action**. The finding lands in `trustFindings/{uid}` and shows on `/admin` under that person, with buttons for the moderator's decision. With `--chats`, a chat monitor (`ml/trust/chat_monitor.py`) also reads new messages and flags price pressure, payment scams, aggression, unsafe meetups and requests for private info into `chatFlags`, shown on `/admin` as "Messages to look at".
+
+A person still decides everything. Nothing is warned, hidden or banned automatically.
+
+```powershell
+pip install -r ml/trust/requirements.txt          # anthropic + google-cloud-firestore
+$env:ANTHROPIC_API_KEY="..."                       # needed for real reviews; --dry-run works without it
+python -m ml.trust.agent --offline --chats --limit 5 --export-preview   # simulated students + fake chats, no Firestore; findings show on preview /admin
+python -m ml.trust.agent --offline --dry-run      # print what would be sent, no API calls
+# Against the emulator (after python -m ml.trust.seed):
+$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; python -m ml.trust.agent --once --chats
+$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; python -m ml.trust.agent --watch --chats --interval 15
+python -m ml.trust.agent --watch --chats --live    # real project; uses the FIREBASE_ADMIN_* service account
+```
+
+- The simulator also writes fake chats (`ml/trust/sim_context.py`) so the Claude layer can be tested offline. They don't change the simulated events or the evaluation numbers.
+- Privacy: no names, emails or ids are sent to Claude. Students appear as THEM/OTHER and conversations as letters. Student text is fenced and escaped so a message can't give Claude instructions. Because Claude reads student chats, say so in the community guidelines before turning `--chats` or reviews on for real users.
+- The model is `claude-opus-5-5` by default (set `TRUST_AGENT_MODEL` to change it).
+- Deploy needed (owner): `firebase deploy --only firestore --project aggie-furniture-plus` pushes the new rules and the `messages.createdAt` index the chat monitor queries.
 
 ## Verification
 
