@@ -1,13 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, test } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, increment, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getBytes, deleteObject } from "firebase/storage";
 
 let env;
 const projectId = "demo-aggie-furniture-plus";
 const student = uid => env.authenticatedContext(uid, { email: `${uid}@ucdavis.edu`, email_verified: true });
-const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 20 × 30 in", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1 };
+const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 20 × 30 in", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0 };
 const conversation = { listingId: "desk", listingTitle: listing.title, buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], buyerName: "Buyer", sellerName: "Seller", requestStatus: "none", createdAt: 1 };
 before(async () => {
   env = await initializeTestEnvironment({ projectId,
@@ -22,9 +22,9 @@ beforeEach(async () => {
 after(async () => { await env?.cleanup(); });
 test("anonymous, unverified and non-university accounts cannot browse", async () => {
   for (const context of [env.unauthenticatedContext(), env.authenticatedContext("unverified", { email: "student@ucdavis.edu", email_verified: false }), env.authenticatedContext("outsider", { email: "student@other.edu", email_verified: true }), env.authenticatedContext("spoof", { email: "student@ucdavis.edu.evil.com", email_verified: true })]) {
-    await assertFails(getDocs(collection(context.firestore(), "listings")));
+    await assertFails(getDocs(query(collection(context.firestore(), "listings"), where("hidden", "==", false))));
   }
-  await assertSucceeds(getDocs(collection(student("buyer").firestore(), "listings")));
+  await assertSucceeds(getDocs(query(collection(student("buyer").firestore(), "listings"), where("hidden", "==", false))));
 });
 test("only the owner can create and edit valid listings; ownership is immutable", async () => {
   const seller = student("seller").firestore(); const buyer = student("buyer").firestore();
@@ -71,6 +71,14 @@ test("messages are participant-only and cannot forge the sender", async () => {
   await assertFails(getDocs(collection(stranger, "conversations/desk_buyer/messages")));
   await assertSucceeds(getDocs(query(collection(buyer, "conversations"), where("participantIds", "array-contains", "buyer"))));
 });
+test("messages asking for shipping or delivery are rejected by the rules", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  for (const [i, text] of ["Can you ship it to me?", "Please DELIVER it to my dorm", "I'll pay for FedEx", "mail it\nto me", "send it   to Sacramento"].entries()) {
+    await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/ship${i}`), { senderId: "buyer", text, createdAt: 1 }));
+  }
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok"), { senderId: "buyer", text: "Can I pick it up at Shields Library on Saturday? Our relationship with pick-ups is great.", createdAt: 1 }));
+});
 test("blocking either direction prevents new messages and requests", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
@@ -95,12 +103,77 @@ test("purchase acceptance and completion must atomically reserve and sell the ma
   complete.update(doc(buyer, "listings/desk"), { status: "sold" });
   await assertSucceeds(complete.commit());
 });
+const reportFor = (uid, listingId = "desk") => ({ reporterId: uid, listingId, reason: "Asks for payment first and shipping.", createdAt: 1, status: "open" });
+// What the app does: create reports/{listing}_{uid} and bump the listing's count in one batch.
+function reportBatch(db, uid, count, { listingId = "desk", reportId = `${listingId}_${uid}`, report = reportFor(uid, listingId) } = {}) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, "reports", reportId), report);
+  batch.update(doc(db, "listings", listingId), { reportCount: count, hidden: count >= 3 });
+  return batch.commit();
+}
+async function makeAdmin(uid) { await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "admins", uid), { createdAt: 1 }); }); }
 test("reports are write-only for students and cannot spoof the reporter", async () => {
   const buyer = student("buyer").firestore();
-  const report = { reporterId: "buyer", listingId: "desk", reason: "This listing needs moderator review.", createdAt: 1, status: "open" };
-  await assertSucceeds(setDoc(doc(buyer, "reports/report"), report));
+  await assertSucceeds(reportBatch(buyer, "buyer", 1));
   await assertFails(getDocs(collection(buyer, "reports")));
-  await assertFails(setDoc(doc(buyer, "reports/spoof"), { ...report, reporterId: "seller" }));
+  await assertFails(getDoc(doc(buyer, "reports/desk_buyer")));
+  await assertFails(reportBatch(student("other").firestore(), "other", 2, { report: reportFor("seller") }));
+});
+test("each student reports a listing once, never their own, and only together with the count", async () => {
+  const buyer = student("buyer").firestore(); const seller = student("seller").firestore(); const other = student("other").firestore();
+  await assertFails(setDoc(doc(buyer, "reports/desk_buyer"), reportFor("buyer")));            // report without bumping the count
+  await assertFails(updateDoc(doc(buyer, "listings/desk"), { reportCount: 1 }));                // count without a report
+  await assertFails(reportBatch(buyer, "buyer", 1, { reportId: "random-id" }));                 // must use listingId_uid
+  await assertFails(reportBatch(seller, "seller", 1));                                          // own listing
+  await assertFails(reportBatch(buyer, "buyer", 2));                                            // +2 at once
+  await assertSucceeds(reportBatch(buyer, "buyer", 1));
+  await assertFails(reportBatch(buyer, "buyer", 2));                                            // second report by the same student
+  await assertFails(updateDoc(doc(other, "listings/desk"), { hidden: true }));                  // students can't hide directly
+  await assertFails(updateDoc(doc(seller, "listings/desk"), { reportCount: 0 }));               // owners can't clear reports
+  await env.withSecurityRulesDisabled(async context => { await updateDoc(doc(context.firestore(), "listings/desk"), { hidden: true, reportCount: 3 }); });
+  await assertFails(updateDoc(doc(seller, "listings/desk"), { hidden: false }));                // owners can't un-hide
+  await assertSucceeds(updateDoc(doc(seller, "listings/desk"), { title: "Totally new desk title" })); // but can still edit
+});
+test("three reports from different students auto-hide the listing from everyone but the owner and admins", async () => {
+  const buyer = student("buyer").firestore();
+  await assertSucceeds(reportBatch(buyer, "buyer", 1));
+  await assertSucceeds(reportBatch(student("r2").firestore(), "r2", 2));
+  const r3 = student("r3").firestore(); const keepVisible = writeBatch(r3);                  // the 3rd report must hide it
+  keepVisible.set(doc(r3, "reports/desk_r3"), reportFor("r3")); keepVisible.update(doc(r3, "listings/desk"), { reportCount: 3, hidden: false });
+  await assertFails(keepVisible.commit());
+  await assertSucceeds(reportBatch(student("r3").firestore(), "r3", 3));
+  await assertFails(getDoc(doc(buyer, "listings/desk")));
+  await assertSucceeds(getDocs(query(collection(buyer, "listings"), where("hidden", "==", false))));
+  await assertSucceeds(getDoc(doc(student("seller").firestore(), "listings/desk")));
+  await assertSucceeds(getDocs(query(collection(student("seller").firestore(), "listings"), where("ownerId", "==", "seller"))));
+  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer"), conversation));               // no new chats on hidden listings
+  await makeAdmin("mod");
+  await assertSucceeds(getDoc(doc(student("mod").firestore(), "listings/desk")));
+});
+test("only admins can read reports, restore, hide or take down listings", async () => {
+  const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
+  for (const uid of ["buyer", "r2", "r3"]) await reportBatch(student(uid).firestore(), uid, ["buyer", "r2", "r3"].indexOf(uid) + 1);
+  await assertFails(setDoc(doc(buyer, "admins/buyer"), { createdAt: 1 }));
+  await assertFails(updateDoc(doc(seller, "listings/desk"), { hidden: false, reportCount: 0 }));
+  await assertFails(updateDoc(doc(buyer, "reports/desk_buyer"), { status: "dismissed" }));
+  await makeAdmin("mod"); const mod = student("mod").firestore();
+  await assertSucceeds(getDoc(doc(mod, "admins/mod")));
+  await assertFails(getDoc(doc(buyer, "admins/mod")));
+  const open = await assertSucceeds(getDocs(query(collection(mod, "reports"), where("status", "==", "open"))));
+  if (open.size !== 3) throw new Error(`expected 3 open reports, got ${open.size}`);
+  await assertSucceeds(getDocs(query(collection(mod, "listings"), where("reportCount", ">", 0))));
+  await assertFails(updateDoc(doc(mod, "listings/desk"), { title: "Admins can't edit content" }));
+  await assertFails(updateDoc(doc(mod, "reports/desk_buyer"), { reason: "rewritten" }));
+  const restore = writeBatch(mod);
+  restore.update(doc(mod, "listings/desk"), { hidden: false, reportCount: 0 });
+  open.docs.forEach(report => restore.update(report.ref, { status: "dismissed" }));
+  await assertSucceeds(restore.commit());
+  await assertSucceeds(getDoc(doc(buyer, "listings/desk")));
+  await assertFails(reportBatch(buyer, "buyer", 1));                                            // dismissed reporters can't re-report
+  await assertSucceeds(updateDoc(doc(mod, "listings/desk"), { hidden: true }));
+  await assertFails(updateDoc(doc(mod, "listings/desk"), { status: "sold", hidden: false }));    // take-down must stay hidden
+  await assertSucceeds(updateDoc(doc(mod, "listings/desk"), { status: "sold", hidden: true }));
+  await assertFails(updateDoc(doc(mod, "listings/desk"), { reportCount: increment(5) }));
 });
 test("photo uploads enforce verified ownership, size and content type", async () => {
   const seller = student("seller").storage(); const buyer = student("buyer").storage();

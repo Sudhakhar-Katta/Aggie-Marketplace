@@ -34,7 +34,7 @@ export function learn(s: PreferenceState, a: number[], b: number[], choice: Choi
   return { featureSchemaVersion: FEATURE_SCHEMA, modelVersion: s.modelVersion + 1, interactionCount: s.interactionCount + 1,
     weights: s.weights.map((w, i) => Math.max(-8, Math.min(8, w + .15 * ((y - p) * (a[i] - b[i]) - .01 * w)))) };
 }
-export function eligible(item: Listing, uid: string, c: Constraints) { return item.status === 'available' && item.ownerId !== uid && Number.isFinite(item.price) && item.price >= 0 && item.price <= 10000 && (c.maxPrice === null || item.price <= c.maxPrice) && (c.category === 'All furniture' || item.category === c.category) && (!c.area || item.area === c.area); }
+export function eligible(item: Listing, uid: string, c: Constraints) { return item.status === 'available' && item.hidden !== true && item.ownerId !== uid && Number.isFinite(item.price) && item.price >= 0 && item.price <= 10000 && (c.maxPrice === null || item.price <= c.maxPrice) && (c.category === 'All furniture' || item.category === c.category) && (!c.area || item.area === c.area); }
 export function recommend(items: Listing[], uid: string, c: Constraints, state: PreferenceState): Listing[] {
   validateState(state);
   const filtered = items.filter(i => eligible(i, uid, c));

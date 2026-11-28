@@ -1,16 +1,22 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
-import { addDoc, collection, deleteDoc, doc, getDoc, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { canTransition, isStudent, validateListing, type Conversation, type Listing, type ListingInput, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, isStudent, reportId, validateListing, type Conversation, type Listing, type ListingInput, type Report, type RequestStatus } from "@/lib/domain";
 import { sampleListings } from "@/lib/sample-data";
 
 const PREVIEW_ID = "preview-student";
+const PREVIEW_REPORTS = "aggie-preview-reports";
+export type ModerationAction = "restore" | "hide" | "remove";
 interface MarketplaceContextValue {
   demo: boolean; user: User | null; member: boolean; uid: string; loading: boolean;
+  /** Moderator: has an admins/{uid} document (always true in the local preview so the page can be explored). */
+  admin: boolean; reports: Report[];
+  moderateListing: (listing: Listing, action: ModerationAction) => Promise<void>;
+  hideSellerListings: (ownerId: string) => Promise<number>;
   listings: Listing[]; saved: string[]; skipped: string[]; blocked: string[]; conversations: Conversation[];
   notice: string; notify: (message: string) => void;
   toggleSave: (id: string) => Promise<void>; skip: (id: string) => Promise<void>; resetSkipped: () => Promise<void>; unskip: (id: string) => Promise<void>;
@@ -43,6 +49,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(!demo);
   const [listings, setListings] = useState<Listing[]>(demo ? sampleListings : []);
+  const [ownListings, setOwnListings] = useState<Listing[]>([]);
+  const [flaggedListings, setFlaggedListings] = useState<Listing[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [reports, setReports] = useState<Report[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [blocked, setBlocked] = useState<string[]>([]);
@@ -51,6 +61,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [notice, setNotice] = useState("");
   const member = isStudent(user?.email, user?.emailVerified ?? false);
   const uid = demo ? PREVIEW_ID : user?.uid ?? "";
+  const admin = demo || (member && isAdmin);
+  // Public listings, plus your own and (for admins) reported ones, which may be hidden.
+  const allListings = useMemo(() => {
+    const byId = new Map<string, Listing>();
+    for (const item of [...listings, ...ownListings, ...flaggedListings]) byId.set(item.id, item);
+    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  }, [listings, ownListings, flaggedListings]);
   const notify = useCallback((message: string) => setNotice(message), []);
 
   useEffect(() => {
@@ -65,9 +82,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const raw = localStorage.getItem("aggie-preview-v1");
       if (raw) {
         const state = JSON.parse(raw);
-        if (Array.isArray(state.listings)) setListings(state.listings.map((item: Listing) => {
+        if (Array.isArray(state.listings)) setListings(state.listings.map((stored: Listing) => {
+          const item = { ...stored, hidden: stored.hidden ?? false, reportCount: stored.reportCount ?? 0 };
           const fixture = sampleListings.find(sample => sample.id === item.id);
-          return fixture ? { ...item, imageUrls: fixture.imageUrls } : item;
+          return fixture ? { ...item, imageUrls: fixture.imageUrls, area: fixture.area } : item;
         }));
         if (Array.isArray(state.saved)) setSaved(state.saved);
         if (Array.isArray(state.skipped)) setSkipped(state.skipped);
@@ -75,14 +93,21 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         if (Array.isArray(state.blocked)) setBlocked(state.blocked);
       }
     } catch { notify("Your previous preview could not be restored. Starting fresh."); }
+    try {
+      const stored = JSON.parse(localStorage.getItem(PREVIEW_REPORTS) ?? "[]");
+      if (Array.isArray(stored)) setReports(stored.map((item: Partial<Report>) => ({ reporterId: PREVIEW_ID, status: "open", ...item, id: reportId(String(item.listingId), PREVIEW_ID) }) as Report));
+    } catch { /* start with no preview reports */ }
     setReady(true);
   }, [demo, notify]);
 
   useEffect(() => {
     if (!demo || !ready) return;
-    try { localStorage.setItem("aggie-preview-v1", JSON.stringify({ listings, saved, skipped, conversations, blocked })); }
+    try {
+      localStorage.setItem("aggie-preview-v1", JSON.stringify({ listings, saved, skipped, conversations, blocked }));
+      localStorage.setItem(PREVIEW_REPORTS, JSON.stringify(reports));
+    }
     catch { notify("Browser storage is full or unavailable. Preview changes may not survive a refresh."); }
-  }, [demo, ready, listings, saved, skipped, conversations, blocked, notify]);
+  }, [demo, ready, listings, saved, skipped, conversations, blocked, reports, notify]);
 
   useEffect(() => {
     if (demo) return;
@@ -90,6 +115,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setUser(next); setLoading(false);
       if (!isStudent(next?.email, next?.emailVerified ?? false)) {
         setListings([]); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]);
+        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]);
       }
     }, () => { setLoading(false); notify("Unable to connect to student sign-in. Please try again."); });
   }, [demo, notify]);
@@ -100,9 +126,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setLoading(true);
     const fail = () => { setLoading(false); notify("Unable to load marketplace data. Check your connection and project access."); };
     const unsubscribers = [
-      onSnapshot(query(collection(db, "listings"), orderBy("createdAt", "desc"), limit(200)), snapshot => {
+      // Firestore rules only allow browsing listings that are not hidden, so the query must say so.
+      onSnapshot(query(collection(db, "listings"), where("hidden", "==", false), orderBy("createdAt", "desc"), limit(200)), snapshot => {
         setListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing)); setLoading(false);
       }, fail),
+      onSnapshot(query(collection(db, "listings"), where("ownerId", "==", user.uid)), snapshot => {
+        setOwnListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
+      }, fail),
+      onSnapshot(doc(db, "admins", user.uid), snapshot => setIsAdmin(snapshot.exists()), () => setIsAdmin(false)),
       onSnapshot(collection(db, "users", user.uid, "saved"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSaved(snapshot.docs.slice().sort((a, b) => (a.data().createdAt ?? 0) - (b.data().createdAt ?? 0) || a.id.localeCompare(b.id)).map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "skipped"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSkipped(snapshot.docs.map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "blocks"), snapshot => setBlocked(snapshot.docs.map(item => item.id)), fail),
@@ -112,6 +143,21 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     ];
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [demo, member, user, notify]);
+
+  useEffect(() => {
+    if (demo || !member || !isAdmin) { if (!demo) { setFlaggedListings([]); setReports([]); } return; }
+    const { db } = getFirebase();
+    const fail = () => notify("Unable to load moderation data. Check that your admins document exists.");
+    const unsubscribers = [
+      onSnapshot(query(collection(db, "listings"), where("reportCount", ">", 0)), snapshot => {
+        setFlaggedListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
+      }, fail),
+      onSnapshot(query(collection(db, "reports"), where("status", "==", "open")), snapshot => {
+        setReports(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Report));
+      }, fail),
+    ];
+    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+  }, [demo, member, isAdmin, notify]);
 
   function requireMember() { if (!demo && !member) throw new Error("Sign in and verify your UC Davis email to continue."); }
   // Commit preview storage before exposing a successful decision.
@@ -173,7 +219,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       }
       const listing: Listing = { ...existing, ...input, title: input.title.trim(), description: input.description.trim(), dimensions: input.dimensions.trim(),
         id, ownerId: uid, ownerName: existing?.ownerName ?? (demo ? "You (preview)" : user?.displayName || "Aggie student"), imageUrls,
-        createdAt: existing?.createdAt ?? Date.now(), status: existing?.status ?? "available" };
+        createdAt: existing?.createdAt ?? Date.now(), status: existing?.status ?? "available",
+        hidden: existing?.hidden ?? false, reportCount: existing?.reportCount ?? 0 };
       if (demo) setListings(current => [listing, ...current.filter(item => item.id !== id)]);
       else { const { id: ignored, ...data } = listing; void ignored; await setDoc(doc(getFirebase().db, "listings", id), data); }
       notify(existing ? "Listing updated." : demo ? "Preview listing created in this browser." : "Your furniture is listed.");
@@ -241,13 +288,71 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }
   async function report(listingId: string, reason: string) {
     requireMember(); if (reason.trim().length < 10 || reason.length > 1000) throw new Error("Describe the issue in 10–1,000 characters.");
-    if (!demo) await addDoc(collection(getFirebase().db, "reports"), { reporterId: uid, listingId, reason: reason.trim(), createdAt: Date.now(), status: "open" });
+    const target = allListings.find(item => item.id === listingId);
+    if (target?.ownerId === uid) throw new Error("You can’t report your own listing.");
+    const id = reportId(listingId, uid);
+    const entry: Report = { id, reporterId: uid, listingId, reason: reason.trim(), createdAt: Date.now(), status: "open" };
     if (demo) {
-      const reports = JSON.parse(localStorage.getItem("aggie-preview-reports") ?? "[]");
-      localStorage.setItem("aggie-preview-reports", JSON.stringify([...reports, { listingId, reason: reason.trim(), createdAt: Date.now() }]));
+      if (reports.some(item => item.id === id)) throw new Error("You’ve already reported this listing.");
+      setReports(current => [...current, entry]);
+      setListings(current => current.map(item => item.id === listingId ? { ...item, ...afterReport(item) } : item));
+      notify("Preview report saved in this browser. Open Moderation to see how an admin reviews it.");
+      return;
     }
-    notify(demo ? "Preview report saved in this browser; it has not been sent to a moderator." : "Report submitted for review.");
+    const { db } = getFirebase();
+    try {
+      // The report and the listing's count change together; the third report hides the listing (see firestore.rules).
+      await runTransaction(db, async transaction => {
+        const listingRef = doc(db, "listings", listingId);
+        const fresh = await transaction.get(listingRef);
+        if (!fresh.exists()) throw new Error("This listing is no longer available.");
+        const { id: ignored, ...data } = entry; void ignored;
+        transaction.set(doc(db, "reports", id), data);
+        transaction.update(listingRef, afterReport(fresh.data() as Listing));
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "permission-denied") throw new Error("You’ve already reported this listing, or it’s no longer available.");
+      throw error;
+    }
+    notify("Report submitted. Thanks for keeping the community safe.");
+  }
+  function requireAdmin() { if (!admin) throw new Error("Only moderators can do that."); }
+  async function moderateListing(listing: Listing, action: ModerationAction) {
+    requireAdmin();
+    const changes: Partial<Listing> = action === "restore" ? { hidden: false, reportCount: 0 } : action === "hide" ? { hidden: true } : { hidden: true, status: "sold" };
+    const closeAs = action === "restore" ? "dismissed" : action === "remove" ? "actioned" : null;
+    const open = reports.filter(item => item.listingId === listing.id && item.status === "open");
+    if (demo) {
+      setListings(current => current.map(item => item.id === listing.id ? { ...item, ...changes } : item));
+      if (closeAs) setReports(current => current.map(item => item.listingId === listing.id && item.status === "open" ? { ...item, status: closeAs } : item));
+    } else {
+      const { db } = getFirebase();
+      const batch = writeBatch(db);
+      batch.update(doc(db, "listings", listing.id), changes);
+      if (closeAs) open.forEach(item => batch.update(doc(db, "reports", item.id), { status: closeAs }));
+      await batch.commit();
+    }
+    notify(action === "restore" ? `“${listing.title}” is visible again; its reports were dismissed.` : action === "hide" ? `“${listing.title}” is hidden from students.` : `“${listing.title}” was taken down.`);
+  }
+  async function hideSellerListings(ownerId: string) {
+    requireAdmin();
+    let count = 0;
+    if (demo) {
+      count = listings.filter(item => item.ownerId === ownerId && !item.hidden).length;
+      setListings(current => current.map(item => item.ownerId === ownerId ? { ...item, hidden: true } : item));
+    } else {
+      const { db } = getFirebase();
+      const snapshot = await getDocs(query(collection(db, "listings"), where("ownerId", "==", ownerId), where("hidden", "==", false)));
+      for (let start = 0; start < snapshot.docs.length; start += 400) {
+        const batch = writeBatch(db);
+        snapshot.docs.slice(start, start + 400).forEach(item => batch.update(item.ref, { hidden: true }));
+        await batch.commit();
+      }
+      count = snapshot.size;
+    }
+    notify(count ? `Hid ${count} more listing${count === 1 ? "" : "s"} from this seller.` : "This seller has no other visible listings.");
+    return count;
   }
   async function logOut() { if (!demo) await signOut(getFirebase().auth); }
-  return <Context.Provider value={{ demo, user, member, uid, loading, listings, saved, skipped, blocked, conversations, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, block, report, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, uid, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, block, report, logOut }}>{children}</Context.Provider>;
 }

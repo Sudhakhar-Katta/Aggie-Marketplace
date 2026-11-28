@@ -6,12 +6,15 @@ service cloud.firestore {
         && request.auth.token.email.lower().matches('^[^@]+@ucdavis[.]edu$');
     }
     function self(uid) { return student() && request.auth.uid == uid; }
+    // Moderators: create admins/{uid} by hand in the Firebase console. Students can never write it.
+    function admin() { return student() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
     function unblocked(a, b) {
       return !exists(/databases/$(database)/documents/users/$(a)/blocks/$(b))
         && !exists(/databases/$(database)/documents/users/$(b)/blocks/$(a));
     }
     function validListing(data) {
-      return data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'createdAt', 'acceptedConversationId'])
+      return data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'createdAt', 'acceptedConversationId', 'hidden', 'reportCount'])
+        && data.hidden is bool && data.reportCount is int && data.reportCount >= 0
         && data.ownerId is string && data.ownerName is string && data.ownerName.size() > 0 && data.ownerName.size() <= 100
         && data.title is string && data.title.size() >= 5 && data.title.size() <= 100
         && data.description is string && data.description.size() >= 20 && data.description.size() <= 2000
@@ -49,12 +52,33 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/conversations/$(conversation)).data.listingId == id
         && getAfter(/databases/$(database)/documents/conversations/$(conversation)).data.requestStatus == 'completed';
     }
+    // A report (reports/{listingId}_{uid}, created in the same batch) adds exactly one to reportCount;
+    // at 3 open reports the listing must become hidden. Reporters can't touch anything else.
+    function reporterUpdate(id) {
+      let before = resource.data;
+      let next = request.resource.data;
+      let report = /databases/$(database)/documents/reports/$(id + '_' + request.auth.uid);
+      return student() && before.ownerId != request.auth.uid
+        && next.diff(before).affectedKeys().hasOnly(['reportCount', 'hidden'])
+        && next.reportCount == before.reportCount + 1
+        && next.hidden == (before.hidden || next.reportCount >= 3)
+        && !exists(report) && existsAfter(report);
+    }
+    // Admins can hide/restore (resetting the count) or take a listing down (archived as sold, kept hidden).
+    function adminListingUpdate() {
+      let next = request.resource.data;
+      return admin() && next.diff(resource.data).affectedKeys().hasOnly(['hidden', 'reportCount', 'status'])
+        && (next.status == resource.data.status || (next.status == 'sold' && next.hidden == true))
+        && (next.reportCount == resource.data.reportCount || next.reportCount == 0);
+    }
     match /listings/{id} {
-      allow read: if student();
+      // Hidden (reported) listings are visible only to their owner and admins. Browse queries must filter hidden == false.
+      allow read: if student() && (resource.data.hidden == false || resource.data.ownerId == request.auth.uid || admin());
       allow create: if student() && validListing(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'available'
+        && request.resource.data.hidden == false && request.resource.data.reportCount == 0
         && !request.resource.data.keys().hasAny(['acceptedConversationId']);
-      allow update: if student() && validListing(request.resource.data) && (ownerListingUpdate(id) || buyerCompletes(id));
+      allow update: if student() && validListing(request.resource.data) && (ownerListingUpdate(id) || buyerCompletes(id) || reporterUpdate(id) || adminListingUpdate());
       allow delete: if false;
     }
     // Preference mutations are exclusively validated by the trusted API.
@@ -110,6 +134,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.title == request.resource.data.listingTitle
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerName == request.resource.data.sellerName
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.hidden == false
         && unblocked(request.resource.data.buyerId, request.resource.data.sellerId);
       allow update: if participant() && validConversation(request.resource.data) && validTransition();
       allow delete: if false;
@@ -120,18 +145,32 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+          // Pickup only: no shipping/delivery requests. Must match shippingRulesPattern in src/lib/domain.ts.
+          && !request.resource.data.text.lower().matches('(?s).*\\b(ship|ships|shipped|shipping|deliver|delivers|delivered|delivering|delivery|deliveries|courier|fedex|usps|dhl|by\\s+ups|via\\s+ups|mail\\s+it|mail\\s+me|send\\s+it\\s+to|send\\s+it\\s+via)\\b.*')
           && request.resource.data.createdAt is number;
         allow update, delete: if false;
       }
     }
     match /reports/{id} {
+      function reported() { return /databases/$(database)/documents/listings/$(request.resource.data.listingId); }
+      // One report per student per listing (id = listingId_uid), never on your own listing,
+      // and always written in the same batch that increments the listing's reportCount.
       allow create: if student() && request.resource.data.keys().hasOnly(['reporterId', 'listingId', 'reason', 'createdAt', 'status'])
         && request.resource.data.reporterId == request.auth.uid && request.resource.data.listingId is string
-        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && id == request.resource.data.listingId + '_' + request.auth.uid
+        && exists(reported()) && get(reported()).data.ownerId != request.auth.uid
+        && getAfter(reported()).data.reportCount == get(reported()).data.reportCount + 1
         && request.resource.data.reason is string && request.resource.data.reason.size() >= 10 && request.resource.data.reason.size() <= 1000
         && request.resource.data.createdAt is number && request.resource.data.status == 'open';
-      // Reports are reviewed through trusted administrative tooling; students cannot enumerate them.
-      allow read, update, delete: if false;
+      // Students cannot read reports; admins review them on /admin and close them.
+      allow read: if admin();
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['dismissed', 'actioned'];
+      allow delete: if false;
+    }
+    match /admins/{uid} {
+      allow get: if self(uid);
+      allow list, write: if false;
     }
     match /{document=**} { allow read, write: if false; }
   }

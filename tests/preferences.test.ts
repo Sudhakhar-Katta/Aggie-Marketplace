@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canCompare, encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
+import { canCompare, eligible, encode, initialState, learn, predict, recommend, selectPair, pairKey, noConstraints, constraints, validateState } from '../src/lib/preferences.ts';
 import type { Listing } from '../src/lib/domain.ts';
 import { ComparisonService } from '../src/lib/comparison-service.ts';
-const a: Listing = { id: 'a', ownerId: 'seller', ownerName: 'Seller', title: 'Desk', description: '', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '', imageUrls: [], status: 'available', createdAt: 1 };
+const a: Listing = { id: 'a', ownerId: 'seller', ownerName: 'Seller', title: 'Desk', description: '', price: 10, category: 'Desks & tables', condition: 'Good', area: 'Central Davis', dimensions: '', imageUrls: [], status: 'available', hidden: false, reportCount: 0, createdAt: 1 };
 const b: Listing = { ...a, id: 'b', price: 400, category: 'Seating', condition: 'Like new' };
 test('deterministic bounded features, unknowns and invalid values', () => {
   assert.deepEqual(encode(a), encode(a)); assert.equal(encode(a).length, 13);
@@ -81,4 +81,8 @@ test('server rejects legacy or edited cross-category pairs before any preference
   for (const choice of ['selectedA', 'selectedB', 'skip']) {
     await assert.rejects(new ComparisonService(db).submit('student', { comparisonId: 'old-pair', idempotencyKey: 'choice', choice }), /same category/);
   }
+});
+test('reported (hidden) listings are never recommended or compared', () => {
+  assert.equal(eligible({ ...a, hidden: true }, 'alice', noConstraints), false);
+  assert.equal(eligible(a, 'alice', noConstraints), true);
 });

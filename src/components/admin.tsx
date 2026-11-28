@@ -1,0 +1,52 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { priceLabel, REPORTS_TO_HIDE, type Listing } from "@/lib/domain";
+import { useMarketplace, type ModerationAction } from "./marketplace-provider";
+import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
+
+function ReviewCard({ listing }: { listing: Listing }) {
+  const { reports, moderateListing, hideSellerListings, notify } = useMarketplace();
+  const [busy, setBusy] = useState(false);
+  const open = reports.filter(report => report.listingId === listing.id && report.status === "open").sort((a, b) => a.createdAt - b.createdAt);
+  async function run(task: () => Promise<unknown>) {
+    setBusy(true);
+    try { await task(); } catch (error) { notify((error as Error).message); } finally { setBusy(false); }
+  }
+  const act = (action: ModerationAction) => run(() => moderateListing(listing, action));
+  return <article className="review-card" aria-label={`Review ${listing.title}`}>
+    <FurniturePhoto src={listing.imageUrls[0]} title={listing.title} />
+    <div className="review-copy">
+      <div className="review-title"><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><span className={`review-badge ${listing.hidden ? "is-hidden" : ""}`}>{listing.hidden ? "Hidden" : "Visible"}</span></div>
+      <p className="field-help">{priceLabel(listing.price)} · {listing.status} · {listing.area} · Seller: {listing.ownerName}</p>
+      <p className="field-help">{listing.reportCount} open report{listing.reportCount === 1 ? "" : "s"}{listing.hidden && listing.reportCount >= REPORTS_TO_HIDE ? " · hidden automatically" : ""}</p>
+      {open.length > 0 ? <ul className="review-reasons">{open.map(report => <li key={report.id}>“{report.reason}” <span>· {new Date(report.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}</span></li>)}</ul> : <p className="field-help">No open reports{listing.hidden ? ". Hidden by a moderator." : "."}</p>}
+      <div className="review-actions">
+        <button className="button" disabled={busy} onClick={() => void act("restore")}>{listing.hidden ? "Restore listing" : "Dismiss reports"}</button>
+        {!listing.hidden && <button className="button" disabled={busy} onClick={() => void act("hide")}>Hide</button>}
+        {listing.status !== "sold" && <button className="button danger" disabled={busy} onClick={() => void act("remove")}>Take down</button>}
+        <button className="button danger" disabled={busy} onClick={() => void run(() => hideSellerListings(listing.ownerId))}>Hide all from seller</button>
+      </div>
+      <details className="review-help"><summary>Block this seller from signing in</summary><p>In the Firebase console, open Authentication → Users, search for this user ID and choose “Disable account”: <code>{listing.ownerId}</code></p></details>
+    </div>
+  </article>;
+}
+
+export function AdminPage() {
+  const { demo, admin, listings } = useMarketplace();
+  const flagged = listings.filter(item => item.hidden || item.reportCount > 0);
+  const hidden = flagged.filter(item => item.hidden && item.status !== "sold");
+  const visible = flagged.filter(item => !item.hidden);
+  const takenDown = flagged.filter(item => item.hidden && item.status === "sold");
+  return <Shell><div className="page-container"><header className="page-heading"><span className="eyebrow">KEEPING THE COMMUNITY SAFE</span><h1>Moderation.</h1><p>Listings are hidden automatically after {REPORTS_TO_HIDE} reports from different students. Review them here.</p></header>
+    <AccessGate>{!admin ? <EmptyState icon="shield" title="This page isn’t here." action={<Link href="/" className="button primary">Browse furniture</Link>}>The page may have moved, or the link may be incorrect.</EmptyState> : <>
+      {demo && <p className="info-note">Local preview: reports and moderation actions stay in this browser. In connected mode only students with an <code>admins/&#123;uid&#125;</code> document see this page.</p>}
+      <section className="review-section" aria-labelledby="hidden-heading"><h2 id="hidden-heading">Hidden, waiting for review ({hidden.length})</h2>
+        {hidden.length ? hidden.map(listing => <ReviewCard key={listing.id} listing={listing} />) : <p className="info-note">Nothing to review right now.</p>}</section>
+      <section className="review-section" aria-labelledby="visible-heading"><h2 id="visible-heading">Reported but still visible ({visible.length})</h2>
+        {visible.length ? visible.map(listing => <ReviewCard key={listing.id} listing={listing} />) : <p className="info-note">No other reported listings.</p>}</section>
+      {takenDown.length > 0 && <section className="review-section" aria-labelledby="removed-heading"><h2 id="removed-heading">Taken down ({takenDown.length})</h2>
+        {takenDown.map(listing => <ReviewCard key={listing.id} listing={listing} />)}</section>}
+    </>}</AccessGate>
+  </div></Shell>;
+}
