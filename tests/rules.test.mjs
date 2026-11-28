@@ -37,11 +37,22 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "listings/desk"), listing); });
 });
 after(async () => { await env?.cleanup(); });
-test("anonymous, unverified and non-university accounts cannot browse", async () => {
-  for (const context of [env.unauthenticatedContext(), env.authenticatedContext("unverified", { email: "student@ucdavis.edu", email_verified: false }), env.authenticatedContext("outsider", { email: "student@other.edu", email_verified: true }), env.authenticatedContext("spoof", { email: "student@ucdavis.edu.evil.com", email_verified: true })]) {
+test("anonymous and non-university accounts cannot browse; unverified UC Davis accounts can", async () => {
+  for (const context of [
+    env.unauthenticatedContext(),
+    env.authenticatedContext("outsider", { email: "student@other.edu", email_verified: true }),
+    env.authenticatedContext("spoof", { email: "student@ucdavis.edu.evil.com", email_verified: true }),
+    env.authenticatedContext("alumni", { email: "student@alumni.ucdavis.edu", email_verified: true }),
+    env.authenticatedContext("no-email", {}),
+  ]) {
     await assertFails(getDocs(query(collection(context.firestore(), "listings"), where("hidden", "==", false))));
   }
   await assertSucceeds(getDocs(query(collection(student("buyer").firestore(), "listings"), where("hidden", "==", false))));
+  // Verification is off by product decision: an unverified @ucdavis.edu token is a student.
+  const unverified = env.authenticatedContext("unverified", { email: "Student@UCDavis.edu", email_verified: false });
+  await assertSucceeds(getDocs(query(collection(unverified.firestore(), "listings"), where("hidden", "==", false))));
+  await assertSucceeds(uploadBytes(ref(unverified.storage(), "listings/unverified/desk/photo"), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" }));
+  await assertFails(uploadBytes(ref(env.authenticatedContext("outsider2", { email: "x@other.edu" }).storage(), "listings/outsider2/desk/photo"), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" }));
 });
 test("only the owner can create and edit valid listings; ownership is immutable", async () => {
   const seller = student("seller").firestore(); const buyer = student("buyer").firestore();
@@ -58,6 +69,25 @@ test("saved items and block lists remain private", async () => {
   await assertSucceeds(setDoc(doc(buyer, "users/buyer/saved/desk"), { createdAt: 1 }));
   await assertFails(getDocs(collection(stranger, "users/buyer/saved")));
   await assertFails(setDoc(doc(stranger, "users/buyer/blocks/seller"), { createdAt: 1 }));
+});
+test("onboarding profile is owner-only and type-checked", async () => {
+  const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
+  const onboarding = { onboardingVersion: 1, intent: "both", categories: ["Seating", "Beds"], maxPrice: 25, area: "Central Davis", minCondition: "Good", guidelinesAcceptedAt: 0, completedAt: null, skippedSteps: [], checklistDismissed: false, updatedAt: 1 };
+  // Owner may create, read and update their own profile.
+  await assertSucceeds(setDoc(doc(buyer, "users/buyer"), onboarding));
+  await assertSucceeds(getDoc(doc(buyer, "users/buyer")));
+  await assertSucceeds(updateDoc(doc(buyer, "users/buyer"), { intent: "buy", moveTiming: "this-quarter", completedAt: 5, updatedAt: 2 }));
+  // Another student can neither read nor write it.
+  await assertFails(getDoc(doc(stranger, "users/buyer")));
+  await assertFails(setDoc(doc(stranger, "users/buyer"), onboarding));
+  // Unknown keys and bad enum values are rejected.
+  await assertFails(setDoc(doc(buyer, "users/buyer"), { ...onboarding, surprise: true }));
+  await assertFails(setDoc(doc(buyer, "users/buyer"), { ...onboarding, intent: "rent" }));
+  await assertFails(setDoc(doc(buyer, "users/buyer"), { ...onboarding, maxPrice: 75 }));
+  await assertFails(setDoc(doc(buyer, "users/buyer"), { ...onboarding, categories: ["Kitchen"] }));
+  await assertFails(setDoc(doc(buyer, "users/buyer"), { ...onboarding, onboardingVersion: 2 }));
+  // The profile document and the saved subcollection coexist under the same owner rules.
+  await assertSucceeds(setDoc(doc(buyer, "users/buyer/saved/desk"), { createdAt: 1 }));
 });
 test("preference models and event snapshots are private and cannot be forged", async () => {
   await env.withSecurityRulesDisabled(async context => {
@@ -312,7 +342,7 @@ test("only admins can read reports, restore, hide or take down listings", async 
   await assertSucceeds(updateDoc(doc(mod, "listings/desk"), { status: "sold", hidden: true }));
   await assertFails(updateDoc(doc(mod, "listings/desk"), { reportCount: increment(5) }));
 });
-test("photo uploads enforce verified ownership, size and content type", async () => {
+test("photo uploads enforce student ownership, size and content type", async () => {
   const seller = student("seller").storage(); const buyer = student("buyer").storage();
   const image = new Uint8Array([137, 80, 78, 71]);
   const target = ref(seller, "listings/seller/desk/photo");

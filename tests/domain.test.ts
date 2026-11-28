@@ -14,15 +14,14 @@ test('invalid shared price ranges cannot return eligible listings', () => {
   }
   assert.equal(filterPriceError({ minPrice: 0, maxPrice: 0 }), null);
 });
-test("only verified exact university-domain emails count as student accounts", () => {
-  assert.equal(isStudent("aggie@ucdavis.edu", true), true);
-  assert.equal(isStudent("aggie@UCDAVIS.EDU", true), true);
-  for (const email of ["aggie@ucdavis.edu.evil.com", "aggie@gmail.com", "aggie@sub.ucdavis.edu", "@ucdavis.edu", "x y@ucdavis.edu", null]) assert.equal(isStudent(email, true), false);
-  assert.equal(isStudent("aggie@ucdavis.edu", false), false);
+test("any exact @ucdavis.edu email is a student account (verification is off)", () => {
+  for (const email of ["aggie@ucdavis.edu", "aggie@UCDAVIS.EDU", "Aggie@UCDavis.Edu", "  aggie@ucdavis.edu  ", String.fromCharCode(9) + "aggie@ucdavis.edu" + String.fromCharCode(10)]) assert.equal(isStudent(email), true, email);
+  for (const email of ["aggie@other.edu", "aggie@ucdavis.edu.evil.com", "aggie@alumni.ucdavis.edu", "aggie@sub.ucdavis.edu", "aggie@gmail.com", "@ucdavis.edu", "x y@ucdavis.edu", "", "   ", null, undefined]) assert.equal(isStudent(email), false, String(email));
 });
-test("verification emails only go to exact UC Davis addresses", () => {
+test("isUcDavisEmail accepts exact UC Davis addresses regardless of case and surrounding spaces", () => {
   assert.equal(isUcDavisEmail("A@UCDavis.edu"), true);
-  for (const email of ["x@ucdavis.edu.evil.com", "x@evilucdavis.edu", "x@health.ucdavis.edu", "", undefined]) assert.equal(isUcDavisEmail(email), false);
+  assert.equal(isUcDavisEmail(" a@ucdavis.edu "), true);
+  for (const email of ["x@other.edu", "x@ucdavis.edu.evil.com", "x@alumni.ucdavis.edu", "x@evilucdavis.edu", "x@health.ucdavis.edu", "", null, undefined]) assert.equal(isUcDavisEmail(email), false, String(email));
 });
 test("listing validation handles free furniture, cents, malformed prices and private pickup areas", () => {
   assert.equal(validateListing(input), null);

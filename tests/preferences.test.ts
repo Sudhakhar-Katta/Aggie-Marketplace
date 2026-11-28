@@ -65,7 +65,7 @@ test('hard eligibility, sparse inventory, cold diversity, reverse dedupe and ori
   assert.equal(new Set(recommend([a, { ...a, id:'c' }, b], 'alice', noConstraints, initialState()).slice(0,2).map(i => i.category)).size, 2);
 });
 
-test('every comparison strategy strictly pairs the same category with no cross-category fallback', () => {
+test('every comparison strategy pairs the same category unless cross-category is explicitly allowed', () => {
   const items = [a, b, { ...a, id: 'desk-2', price: 80 }, { ...b, id: 'seat-2', price: 25 }, { ...a, id: 'lamp', category: 'Lighting' as const }];
   for (const state of [initialState(), learn(initialState(), encode(a), encode(b), 'selectedA')]) {
     for (let round = 0; round < 12; round++) {
@@ -77,7 +77,10 @@ test('every comparison strategy strictly pairs the same category with no cross-c
         assert.notEqual(pair[0].id, pair[1].id);
         seen.add(pairKey(pair[1].id, pair[0].id));
       }
-      assert.equal(selectPair(items, state, seen, round), null);
+      // Unseen same-category pairs are exhausted: the oldest pair repeats instead of a dead end (still same category).
+      const repeat = selectPair(items, state, seen, round);
+      assert.ok(repeat); assert.equal(repeat[0].category, repeat[1].category);
+      // Without allowCrossCategory, three different categories still yield no pair.
       assert.equal(selectPair([a, b, items[4]], state, new Set(), round), null);
     }
   }

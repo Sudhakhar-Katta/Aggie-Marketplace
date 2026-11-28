@@ -9,6 +9,8 @@ import { FilterSidebar, ShortlistPanel } from "./discovery-components";
 import { FurnitureCard } from "./furniture-card";
 import { SellerPhotoGallery } from "./seller-photo-gallery";
 import { comparisonConstraints } from "@/lib/preferences";
+import { onboardingToFilters } from "@/lib/onboarding";
+import { SetupFilterChip } from "./setup-filter-chip";
 
 function SwipeFurnitureCard({ listing, busy, onDecide }: { listing: Listing; busy: boolean; onDecide: (save: boolean) => void }) {
   const reduced = useReducedMotion(), x = useMotionValue(0);
@@ -22,8 +24,11 @@ export function DiscoverPage() {
   const [mounted, setMounted] = useState(false);
   // Let the provider restore browser preview listings before mounting comparison.
   useEffect(() => { setMounted(true); }, []);
-  const { listings, saved, skipped, blocked, uid, toggleSave, skip, unskip, resetSkipped, notify } = useMarketplace();
-  const [filters, setFilters] = useState<ShoppingFilters>(defaultShoppingFilters);
+  const { listings, saved, skipped, blocked, uid, preferenceUid, onboarding, toggleSave, skip, unskip, resetSkipped, notify } = useMarketplace();
+  const [filters, setFilters] = useState<ShoppingFilters>(() => ({ ...defaultShoppingFilters, ...onboardingToFilters(onboarding) }));
+  const seeded = useRef(false);
+  useEffect(() => { if (seeded.current || !onboarding) return; seeded.current = true; setFilters(current => ({ ...current, ...onboardingToFilters(onboarding) })); }, [onboarding]);
+  const resetSetupFilters = () => { setRestored(null); setFilters(current => ({ ...current, maxPrice: null, area: "", condition: "" })); };
   const [sort, setSort] = useState<Filters['sort']>('recommended');
   const valid = !filterPriceError(filters);
   const comparisonFilters = valid ? comparisonConstraints(filters) : null;
@@ -76,7 +81,8 @@ export function DiscoverPage() {
     <AccessGate>{!mounted ? <LoadingState label="Loading Discover" count={2} /> : <div className="discovery-columns">
       <FilterSidebar filters={filters} update={value => { setRestored(null); setFilters(current => ({ ...current, ...value })); }} reset={() => { setRestored(null); setFilters(defaultShoppingFilters); }} />
       <div className="discovery-content">
-        {!comparisonFilters ? <EmptyState title="Check your price range">Fix the price range in Filters to continue.</EmptyState> : <div hidden={mode !== 'compare'}><PreferenceDiscovery key={uid + JSON.stringify(comparisonFilters)} filters={comparisonFilters} /></div>}
+        <SetupFilterChip onboarding={onboarding} current={{ maxPrice: filters.maxPrice, area: filters.area, condition: filters.condition }} onReset={resetSetupFilters} />
+        {!comparisonFilters ? <EmptyState title="Check your price range">Fix the price range in Filters to continue.</EmptyState> : <div hidden={mode !== 'compare'}><PreferenceDiscovery key={preferenceUid + JSON.stringify(comparisonFilters)} filters={comparisonFilters} onClearFilters={() => { setRestored(null); setFilters(defaultShoppingFilters); }} /></div>}
         <div className="swipe-view" hidden={mode !== 'swipe'}><label className="swipe-sort">Sort by<select aria-label="Sort by" value={sort} onChange={e => setSort(e.target.value as Filters['sort'])}><option value="recommended">Recommended</option><option value="newest">Newest</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select></label><div ref={deckRef} tabIndex={0} role="region" aria-busy={busy} aria-label="Discover furniture. Left arrow to pass, right arrow to save." onKeyDown={e => { if (e.repeat) return; if ((e.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable=true]')) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); void decide(e.key === 'ArrowRight'); } }}>
           {current ? <div className="swipe-stage" ref={stageRef}><button className="button swipe-action" disabled={busy} aria-label="Pass" onClick={e => { if (e.detail <= 1) void decide(false); }}><Icon name="close" size={32} /></button><SwipeFurnitureCard key={current.id} listing={current} busy={busy} onDecide={save => void decide(save)} /><button className="button swipe-action" disabled={busy} aria-label="Like and save" onClick={e => { if (e.detail <= 1) void decide(true); }}><Icon name="heart" size={32} fill="currentColor" /></button></div> : <EmptyState icon="sofa" title="No furniture in your stack" action={<><button className="button" onClick={() => setFilters(defaultShoppingFilters)}>Reset filters</button><button className="button" disabled={busy} onClick={() => { if (lock.current) return; lock.current = true; setBusy(true); resetSkipped().catch(e => setError(e.message)).finally(() => { lock.current = false; setBusy(false); }); }}>Revisit passed finds</button></>}>Try different filters or revisit furniture you passed.</EmptyState>}
           <div className="discover-feedback"><span role="status">{last && <>{last.save ? 'Saved' : 'Passed'} ? {last.title}</>}</span>{last && <button className="text-button" disabled={busy} onClick={() => void undo()}>Undo</button>}</div>

@@ -1,19 +1,33 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
 import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
+import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
+import { storageSetupError } from "@/lib/storage-errors";
 
 const PREVIEW_ID = "preview-student";
 const PREVIEW_REPORTS = "aggie-preview-reports";
+const ONBOARDING_STORAGE_KEY = "aggie-onboarding-v1";
+/** Preview only: a random per-browser id that keys Compare/preference state, so each preview visitor gets their own pairs. */
+export const PREVIEW_USER_KEY = "aggie-preview-user-v1";
+/** localStorage key for one user's preview preference state. */
+export const preferenceStorageKey = (id: string) => `aggie-preferences-v1-${id}`;
+function newPreviewUserId() { return `preview-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`; }
 export type ModerationAction = "restore" | "hide" | "remove";
 interface MarketplaceContextValue {
   demo: boolean; user: User | null; member: boolean; uid: string; loading: boolean;
+  /** Who Compare/preference state belongs to: the signed-in uid, or the preview visitor's random id ("" until restored). */
+  preferenceUid: string;
+  /** Preview only: wipe all local preview state and start as a brand-new visitor (new preference id). */
+  resetPreview: () => void;
+  /** Preview only: restart onboarding as a new visitor (new preference id, fresh setup and Compare state). */
+  restartPreviewOnboarding: () => void;
   /** Moderator: has an admins/{uid} document (always true in the local preview so the page can be explored). */
   admin: boolean; reports: Report[];
   moderateListing: (listing: Listing, action: ModerationAction) => Promise<void>;
@@ -31,6 +45,9 @@ interface MarketplaceContextValue {
   markRead: (conversation: Conversation) => Promise<void>;
   confirmPurchase: (conversationId: string, action: PurchaseAction) => Promise<void>;
   block: (uid: string) => Promise<void>; report: (listingId: string, reason: string) => Promise<void>;
+  /** First-run setup answers for the signed-in member (or the preview visitor); null until first saved. */
+  onboarding: Onboarding | null;
+  saveOnboarding: (partial: Partial<Onboarding>) => Promise<void>;
   logOut: () => Promise<void>;
 }
 const Context = createContext<MarketplaceContextValue | null>(null);
@@ -63,10 +80,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [skipped, setSkipped] = useState<string[]>([]);
   const [blocked, setBlocked] = useState<string[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [onboarding, setOnboarding] = useState<Onboarding | null>(null);
+  const onboardingRef = useRef<Onboarding | null>(null);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
-  const member = isStudent(user?.email, user?.emailVerified ?? false);
+  const [previewUserId, setPreviewUserId] = useState("");
+  // Verification is off by product decision: any signed-in UC Davis-format email is a member.
+  const member = isStudent(user?.email);
   const uid = demo ? PREVIEW_ID : user?.uid ?? "";
+  const preferenceUid = demo ? previewUserId : user?.uid ?? "";
   const admin = demo || (member && isAdmin);
   // Public listings, plus your own and (for admins) reported ones, which may be hidden.
   const allListings = useMemo(() => {
@@ -75,6 +97,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
   }, [listings, ownListings, flaggedListings]);
   const notify = useCallback((message: string) => setNotice(message), []);
+  // Keep the ref in step with onboarding set from preview restore or a member's Firestore snapshot.
+  useEffect(() => { onboardingRef.current = onboarding; }, [onboarding]);
 
   useEffect(() => {
     if (!notice) return;
@@ -103,6 +127,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const stored = JSON.parse(localStorage.getItem(PREVIEW_REPORTS) ?? "[]");
       if (Array.isArray(stored)) setReports(stored.map((item: Partial<Report>) => ({ reporterId: PREVIEW_ID, status: "open", ...item, id: reportId(String(item.listingId), PREVIEW_ID) }) as Report));
     } catch { /* start with no preview reports */ }
+    try {
+      let id = localStorage.getItem(PREVIEW_USER_KEY);
+      if (!id) { id = newPreviewUserId(); localStorage.setItem(PREVIEW_USER_KEY, id); }
+      setPreviewUserId(id);
+    } catch { setPreviewUserId(newPreviewUserId()); }
+    try {
+      const rawOnboarding = localStorage.getItem(ONBOARDING_STORAGE_KEY);
+      if (rawOnboarding) setOnboarding(normalizeOnboarding(JSON.parse(rawOnboarding)));
+    } catch { /* start onboarding fresh */ }
     setReady(true);
   }, [demo, notify]);
 
@@ -119,9 +152,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (demo) return;
     return onAuthStateChanged(getFirebase().auth, next => {
       setUser(next); setLoading(false);
-      if (!isStudent(next?.email, next?.emailVerified ?? false)) {
+      if (!isStudent(next?.email)) {
         setListings([]); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]);
-        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]);
+        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null);
       }
     }, () => { setLoading(false); notify("Unable to connect to student sign-in. Please try again."); });
   }, [demo, notify]);
@@ -140,6 +173,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setOwnListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
       }, fail),
       onSnapshot(doc(db, "admins", user.uid), snapshot => setIsAdmin(snapshot.exists()), () => setIsAdmin(false)),
+      onSnapshot(doc(db, "users", user.uid), snapshot => setOnboarding(snapshot.exists() ? normalizeOnboarding(snapshot.data()) : null), fail),
       onSnapshot(collection(db, "users", user.uid, "saved"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSaved(snapshot.docs.slice().sort((a, b) => (a.data().createdAt ?? 0) - (b.data().createdAt ?? 0) || a.id.localeCompare(b.id)).map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "skipped"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSkipped(snapshot.docs.map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "blocks"), snapshot => setBlocked(snapshot.docs.map(item => item.id)), fail),
@@ -165,7 +199,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [demo, member, isAdmin, notify]);
 
-  function requireMember() { if (!demo && !member) throw new Error("Sign in and verify your UC Davis email to continue."); }
+  function requireMember() { if (!demo && !member) throw new Error("Sign in with your UC Davis email to continue."); }
   // Commit preview storage before exposing a successful decision.
   function persistDecision(nextSaved: string[], nextSkipped: string[]) {
     localStorage.setItem("aggie-preview-v1", JSON.stringify({ listings, saved: nextSaved, skipped: nextSkipped, conversations, blocked }));
@@ -233,7 +267,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       return id;
     } catch (error) {
       await Promise.allSettled(uploaded.map(image => deleteObject(image)));
-      throw error;
+      // A project without a Storage bucket gets a clear message instead of a raw Firebase error.
+      throw storageSetupError(error);
     }
   }
   async function deleteListing(listing: Listing) {
@@ -411,6 +446,40 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     notify(count ? `Hid ${count} more listing${count === 1 ? "" : "s"} from this seller.` : "This seller has no other visible listings.");
     return count;
   }
+  const saveOnboarding = useCallback(async (partial: Partial<Onboarding>) => {
+    if (!demo && !member) throw new Error("Sign in with your UC Davis email to continue.");
+    const next = normalizeOnboarding({ ...(onboardingRef.current ?? defaultOnboarding), ...partial, updatedAt: Date.now() });
+    onboardingRef.current = next;
+    setOnboarding(next);
+    if (demo) { try { localStorage.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(next)); } catch { notify("Browser storage is full or unavailable. Your setup may not survive a refresh."); } }
+    else if (user) await setDoc(doc(getFirebase().db, "users", user.uid), next);
+  }, [demo, member, user, notify]);
   async function logOut() { if (!demo) await signOut(getFirebase().auth); }
-  return <Context.Provider value={{ demo, user, member, uid, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, block, report, logOut }}>{children}</Context.Provider>;
+  /** Mint a new preview visitor id and drop the old one's Compare state. */
+  function rotatePreviewUser() {
+    const id = newPreviewUserId();
+    try {
+      if (previewUserId) localStorage.removeItem(preferenceStorageKey(previewUserId));
+      localStorage.setItem(PREVIEW_USER_KEY, id);
+    } catch { /* storage unavailable: the new id still applies for this session */ }
+    setPreviewUserId(id);
+  }
+  function restartPreviewOnboarding() {
+    if (!demo) return;
+    try { localStorage.removeItem(ONBOARDING_STORAGE_KEY); sessionStorage.removeItem("aggie-onboarding-redirected"); } catch { /* ignore */ }
+    onboardingRef.current = null; setOnboarding(null);
+    rotatePreviewUser();
+  }
+  function resetPreview() {
+    if (!demo) return;
+    try {
+      for (const key of Object.keys(localStorage)) if (key.startsWith("aggie-")) localStorage.removeItem(key);
+      sessionStorage.removeItem("aggie-onboarding-redirected");
+    } catch { /* ignore */ }
+    setListings(sampleListings); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]); setReports([]);
+    onboardingRef.current = null; setOnboarding(null);
+    rotatePreviewUser();
+    notify("Preview reset. You're starting fresh as a new visitor.");
+  }
+  return <Context.Provider value={{ demo, user, member, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
 }

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
 
 const screens = [
-  { name: 'Browse', route: '/', mode: null },
+  { name: 'Browse', route: '/browse', mode: null },
   { name: 'Saved', route: '/saved', mode: null },
   { name: 'Swipe', route: '/discover', mode: 'Swipe' },
   { name: 'Compare', route: '/discover', mode: 'Compare' },

@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 /** Preview fixtures stand in for the other student's activity; no seller is simulated in the product. */
 async function seedExchange(page: Page, role: "buyer" | "seller", otherConfirmed = false, free = false) {
-  await page.goto("/");
+  await page.goto("/browse");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.evaluate(({ role, otherConfirmed, free }) => {
     const uid = "preview-student";

@@ -41,8 +41,10 @@ test('Firebase persists independent opposite tastes; retries and forged fields c
   assert.equal(recommend([a,b],bob,noConstraints,bobState)[0].id,b.id);
   assert.equal((await new ComparisonService(db).next(alice,noConstraints)).state.interactionCount,1);
   await assert.rejects(service.submit(alice,{ ...body,choice:'selectedB' }));
+  // Consumption is per issue: the same pair (even reversed) issued again under a new id can be answered once more.
   await issue(alice,'reverse',b.id,a.id);
-  await assert.rejects(service.submit(alice,{ comparisonId:'reverse',idempotencyKey:'reverse',choice:'selectedA' }));
+  assert.equal((await service.submit(alice,{ comparisonId:'reverse',idempotencyKey:'reverse',choice:'selectedA' })).duplicate,false);
+  await assert.rejects(service.submit(alice,{ comparisonId:'reverse',idempotencyKey:'reverse-again',choice:'selectedA' }));
 });
 test('concurrent distinct comparisons retain both updates; skip is untrained', async () => {
   const uid=users[2], c={ ...a,id:`${prefix}-c` };

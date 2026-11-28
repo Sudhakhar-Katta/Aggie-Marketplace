@@ -2,7 +2,8 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function student() {
-      return request.auth != null && request.auth.token.email_verified == true
+      // Email verification is off by product decision: a UC Davis-format address is enough.
+      return request.auth != null
         && request.auth.token.email.lower().matches('^[^@]+@ucdavis[.]edu$');
     }
     function self(uid) { return student() && request.auth.uid == uid; }
@@ -103,8 +104,27 @@ service cloud.firestore {
         allow write: if false;
       }
     }
+    // First-run onboarding answers live on the users/{uid} document, owner read/write only, no delete.
+    function validOnboarding(data) {
+      return data.keys().hasOnly(['onboardingVersion', 'intent', 'moveTiming', 'categories', 'maxPrice', 'area', 'minCondition', 'guidelinesAcceptedAt', 'completedAt', 'skippedSteps', 'checklistDismissed', 'updatedAt'])
+        && data.onboardingVersion == 1
+        && data.intent in ['buy', 'sell', 'both']
+        && (!('moveTiming' in data) || data.moveTiming in ['this-quarter', 'next-quarter', 'browsing'])
+        && data.categories is list && data.categories.size() <= 5
+        && data.categories.hasOnly(['Seating', 'Desks & tables', 'Beds', 'Storage', 'Lighting'])
+        && (data.maxPrice == null || data.maxPrice in [0, 25, 50, 100])
+        && data.area in ['', 'Central Davis', 'North Davis', 'South Davis', 'West Davis', 'On campus']
+        && data.minCondition in ['', 'Like new', 'Good', 'Fair']
+        && data.guidelinesAcceptedAt is number
+        && (data.completedAt == null || data.completedAt is number)
+        && data.skippedSteps is list && data.skippedSteps.size() <= 6
+        && data.checklistDismissed is bool
+        && data.updatedAt is number;
+    }
     match /users/{uid} {
-      allow read, write: if false;
+      allow get: if self(uid);
+      allow create, update: if self(uid) && validOnboarding(request.resource.data);
+      allow list, delete: if false;
       match /{kind}/{id} {
         allow read, delete: if self(uid) && kind in ['saved', 'skipped', 'blocks'];
         allow create, update: if self(uid) && kind in ['saved', 'skipped', 'blocks']

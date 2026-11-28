@@ -3,6 +3,7 @@ import { MarketplaceProvider } from "@/components/marketplace-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://127.0.0.1:3000"),
   title: { default: "Aggie Furniture Plus — Make yourself at home", template: "%s | Aggie Furniture Plus" },
   description: "A second home for good furniture. Browse, save, and share affordable secondhand furniture with UC Davis students.",
 };

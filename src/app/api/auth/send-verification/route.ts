@@ -1,3 +1,4 @@
+// Unused: email verification is off by product decision (see CLAUDE.md); kept so it can be re-enabled.
 import { Resend } from "resend";
 import { isUcDavisEmail } from "@/lib/domain";
 import { adminServices } from "@/lib/firebase-admin";

@@ -7,7 +7,7 @@ import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
 import { priceLabel } from "@/lib/domain";
 
-export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box";
+export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box" | "home";
 export function Icon({ name, size = 22, ...props }: { name: IconName; size?: number } & React.SVGProps<SVGSVGElement>) {
   const paths: Record<IconName, React.ReactNode> = {
     bookmark: <path d="M6 3h12v18l-6-4-6 4V3Z" />,
@@ -28,31 +28,40 @@ export function Icon({ name, size = 22, ...props }: { name: IconName; size?: num
     chevron: <path d="m9 5 7 7-7 7" />,
     send: <><path d="m22 2-7 20-4-9L2 9 22 2ZM11 13 22 2" /></>,
     box: <><path d="m12 3 9 5v10l-9 5-9-5V8l9-5Zm-9 5 9 5 9-5M12 13v10M7 5.8l10 5.5" /></>,
+    home: <><path d="M4 11.5 12 4l8 7.5" /><path d="M6 10v10h12V10" /></>,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>{paths[name]}</svg>;
 }
 const navigation: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "Browse", icon: "sofa" }, { href: "/discover", label: "Discover", icon: "sparkles" },
+  { href: "/dashboard", label: "Home", icon: "home" }, { href: "/browse", label: "Browse", icon: "sofa" },
+  { href: "/discover", label: "Discover", icon: "sparkles" },
   { href: "/saved", label: "Saved", icon: "heart" }, { href: "/inbox", label: "Inbox", icon: "message" },
 ];
+// Bottom tab bar: Home, Browse, Sell (centre), Saved, Inbox. Discover is reachable from Home and Browse.
+const mobileLeft = navigation.filter(item => item.href === "/dashboard" || item.href === "/browse");
+const mobileRight = navigation.filter(item => item.href === "/saved" || item.href === "/inbox");
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { demo, saved, notice, notify, user, admin, unread } = useMarketplace();
+  const { demo, member, saved, notice, notify, user, admin, unread } = useMarketplace();
+  // Members (UC Davis accounts) and the preview visitor get the full marketplace chrome; everyone else gets a lean public header.
+  const appChrome = member || demo;
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="header-inner">
-      <Link href="/" className="brand" aria-label="Aggie Furniture Plus home"><span className="brand-mark"><Icon name="sofa" size={25} /></span><span>Aggie Furniture<span className="brand-plus"> Plus</span><small>A SECOND HOME FOR GOOD FURNITURE</small></span></Link>
-      <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}{item.label === "Inbox" && unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</Link>)}{admin && <Link className="nav-admin" href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>Moderation</Link>}</nav>
-      <div className="header-actions"><Link className="button primary sell-link" href="/sell"><Icon name="plus" size={18} /><span>Sell furniture</span></Link><Link href="/profile" className="avatar" aria-label={user ? "Your profile" : "Student sign-in"}><Icon name="user" size={20} /></Link></div>
+      <Link href={appChrome ? "/dashboard" : "/"} className="brand" aria-label="Aggie Furniture Plus home"><span className="brand-mark"><Icon name="sofa" size={25} /></span><span>Aggie Furniture<span className="brand-plus"> Plus</span><small>A SECOND HOME FOR GOOD FURNITURE</small></span></Link>
+      {appChrome ? <>
+        <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}{item.label === "Inbox" && unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</Link>)}{admin && <Link className="nav-admin" href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>Moderation</Link>}</nav>
+        <div className="header-actions"><Link className="button primary sell-link" href="/sell" aria-label="Sell furniture"><Icon name="plus" size={18} /><span>Sell furniture</span></Link><Link href="/profile" className="avatar" aria-label={user ? "Your profile" : "Your account"}><Icon name="user" size={20} /></Link></div>
+      </> : <div className="header-actions"><Link className="text-link" href="/login">Sign in</Link><Link className="button primary" href="/welcome">Get started<Icon name="arrow" size={18} /></Link></div>}
     </div></header>
-    {demo && <div className="preview-banner">Local preview <span aria-hidden="true">·</span> Sample listings. Changes stay in this browser. <Link href="/profile">Connect your student account <span aria-hidden="true">↗</span></Link></div>}
+    {demo && <div className="preview-banner">Local preview <span aria-hidden="true">·</span> Sample listings. Changes stay in this browser. <Link href="/welcome">Get started <span aria-hidden="true">↗</span></Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
     <footer className="site-footer"><div><span className="footer-brand">Good furniture. New beginnings.</span><span>Made for the UC Davis community.</span></div><Link href="/profile#safety">Community & safety <Icon name="arrow" size={16} /></Link></footer>
-    <nav className="bottom-nav" aria-label="Mobile navigation">
-      {navigation.slice(0, 2).map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
+    {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
+      {mobileLeft.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
       <Link href="/sell" className="mobile-sell" aria-current={pathname === "/sell" ? "page" : undefined}><span className="sell-circle"><Icon name="plus" /></span><span>Sell</span></Link>
-      {navigation.slice(2).map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><span className="nav-icon"><Icon name={item.icon} />{item.label === "Inbox" && unread > 0 && <span className="nav-dot" aria-label={`${unread} unread`} />}</span><span>{item.label}</span></Link>)}
-    </nav>
+      {mobileRight.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><span className="nav-icon"><Icon name={item.icon} />{item.label === "Inbox" && unread > 0 && <span className="nav-dot" aria-label={`${unread} unread`} />}</span><span>{item.label}</span></Link>)}
+    </nav>}
     <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast"><Icon name="check" size={18} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => notify("")}><Icon name="close" size={16} /></button></div>}</div>
   </>;
 }
@@ -84,7 +93,8 @@ export function EmptyState({ icon = "sofa", title, children, action }: { icon?: 
 }
 export function AccessGate({ children }: { children: React.ReactNode }) {
   const { demo, member, loading } = useMarketplace();
+  const pathname = usePathname();
   if (loading) return <LoadingState label="Loading marketplace" />;
-  if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<Link href="/profile" className="button primary">Sign in with your UC Davis email<Icon name="arrow" size={18} /></Link>}>Verify your university email to browse furniture and connect with other Aggies.</EmptyState>;
+  if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<><Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link><p style={{ marginTop: 12 }}><Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="text-link">Sign in</Link></p></>}>Sign up with your UC Davis email to browse furniture and connect with other Aggies.</EmptyState>;
   return children;
 }

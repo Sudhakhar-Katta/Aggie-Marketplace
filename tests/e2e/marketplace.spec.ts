@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 for (const width of [375, 768, 1280]) {
   test(`browse layout at ${width}px has no overflow and correct navigation`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/");
+    await page.goto("/browse");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Make yourselfat home.");
     await expect(page.locator(".listing-card")).toHaveCount(8);
     const firstPhoto = page.locator(".listing-card img").first();
@@ -19,7 +19,7 @@ for (const width of [375, 768, 1280]) {
   });
 }
 test("search, free budget filter, empty state and reset", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/browse");
   await page.getByRole("searchbox", { name: "Search furniture" }).fill("solid wood");
   await expect(page.locator(".listing-card")).toHaveCount(1);
   await page.getByRole("button", { name: "Free", exact: true }).click();
@@ -28,7 +28,7 @@ test("search, free budget filter, empty state and reset", async ({ page }) => {
   await expect(page.locator(".listing-card")).toHaveCount(8);
 });
 test("saving persists through refresh and can be undone", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/browse");
   await page.getByRole("button", { name: "Save Compact linen loveseat", exact: true }).click();
   await page.goto("/saved");
   await expect(page.locator(".listing-card")).toHaveCount(1);
@@ -120,7 +120,7 @@ test("preview messaging, purchase requests, reporting and blocking are explicit"
   await expect(page.getByRole("button", { name: "Cancel request" })).toBeVisible();
   await page.getByRole("button", { name: "Block", exact: true }).click();
   await expect(page.getByText("You’ve blocked this student.", { exact: false })).toBeVisible();
-  await page.goto("/"); await expect(page.getByRole("heading", { name: "Compact linen loveseat", exact: true })).toHaveCount(0);
+  await page.goto("/browse"); await expect(page.getByRole("heading", { name: "Compact linen loveseat", exact: true })).toHaveCount(0);
 });
 test("reports reach the moderation page, where an admin can hide and restore a listing", async ({ page }) => {
   await page.goto("/listings/sample-2");
@@ -132,11 +132,11 @@ test("reports reach the moderation page, where an admin can hide and restore a l
   await expect(card).toContainText("Asked me to pay before pickup.");
   await card.getByRole("button", { name: "Hide", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hidden, waiting for review (1)" })).toBeVisible();
-  await page.goto("/"); await expect(page.locator(".listing-card")).toHaveCount(7);
+  await page.goto("/browse"); await expect(page.locator(".listing-card")).toHaveCount(7);
   await page.goto("/admin");
   await page.getByRole("button", { name: "Restore listing" }).click();
   await expect(page.getByRole("heading", { name: "Hidden, waiting for review (0)" })).toBeVisible();
-  await page.goto("/"); await expect(page.locator(".listing-card")).toHaveCount(8);
+  await page.goto("/browse"); await expect(page.locator(".listing-card")).toHaveCount(8);
 });
 test("in-app messaging: quick replies, Enter to send, previews and unread badges", async ({ page }) => {
   await page.goto("/listings/sample-1");
@@ -151,7 +151,7 @@ test("in-app messaging: quick replies, Enter to send, previews and unread badges
   await expect(page.getByRole("log")).toContainText("Today");
   await expect(page.locator(".conversation-preview")).toContainText("You: Hi! Is this still available? Thanks!");
   // Simulate a reply from the seller arriving while you are elsewhere.
-  await page.goto("/");
+  await page.goto("/browse");
   await page.evaluate(() => {
     const state = JSON.parse(localStorage.getItem("aggie-preview-v1") ?? "{}");
     const chat = state.conversations[0]; const at = Date.now() + 1000;

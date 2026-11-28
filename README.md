@@ -19,21 +19,42 @@ With no Firebase configuration, the application runs a clearly labeled **local p
 
 1. Complete human browser authentication per `SKILL.md`; verify that `firebase.cmd projects:list` includes `aggie-furniture-plus`. Do not replace other accounts or global defaults.
 2. Inspect the existing Firebase web app and enabled services before making cloud changes.
-3. Copy `.env.example` to `.env.local`. Add the **existing web app's public configuration** from Firebase project settings. Do not invent API keys, storage bucket names, or app IDs. The verification email route also needs a service-account key; see "Verification emails (Resend)" below.
-4. Inspect Email/Password Authentication and authorized development domains. Existing settings have not been changed. Accounts must confirm their `@ucdavis.edu` email before marketplace access. The profile screen supports sign-up, sign-in, verification resend/refresh, reset password, and sign-out.
-5. Review and run the local security tests before requesting approval to deploy rules. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. Firestore rules and indexes are deployed to `aggie-furniture-plus` (us-west2); redeploy with `firebase deploy --only firestore` whenever they change. Storage rules are not deployed because the project has no Storage bucket yet. **Do not use the live data model under permissive rules.**
+3. Create `.env.local` with the **existing web app's public configuration** from Firebase project settings (the five `NEXT_PUBLIC_FIREBASE_*` values) and the server service account (`FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY`, used by `/api/preferences`). Do not invent API keys, storage bucket names, or app IDs, and never commit or paste these values anywhere. `npm run check:env` reports which names are missing (names only).
+4. Email/Password Authentication must be enabled. See **Accounts** below for what a sign-up requires.
+5. Review the security rules before deploying them. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. Firestore rules and indexes are deployed to `aggie-furniture-plus` (us-west2); redeploy with `firebase deploy --only firestore --project aggie-furniture-plus` whenever they change. Storage rules are not deployed because the project has no Storage bucket yet — add `,storage` only once a bucket exists. **Do not use the live data model under permissive rules.**
 6. Restart the Next.js server after changing environment values; public configuration is embedded at build time.
 
-All five Firebase environment fields are required to enter connected mode. With configuration present, unsigned/unverified users see the student sign-in gate. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
+All five Firebase environment fields are required to enter connected mode. With configuration present, signed-out users (and non-UC Davis accounts) see the student sign-in gate. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
 
-## Verification emails (Resend)
+If the project has no Storage bucket, creating a listing with photos shows "Photo uploads aren't set up yet. Ask the site admin to enable Firebase Storage." instead of a raw Firebase error. Upload rules and limits are unchanged.
 
-Sign-up and "Resend email" call `POST /api/auth/send-verification`, which emails a Firebase verification link through Resend. It only emails `@ucdavis.edu` accounts that are not yet verified, with a 60 s cooldown per account. Set these server-only values in `.env.local` and in the host's environment settings:
+## Accounts
 
-- `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (service-account key used by the server routes; if unset, Application Default Credentials are used instead)
-- `RESEND_API_KEY`, `RESEND_FROM_EMAIL` (the sending domain must be verified in Resend)
+- **Email verification is off by product decision.** Anyone with a UC Davis-format address (`something@ucdavis.edu`, exact domain, any case) and a 12+ character password can create an account and use the whole site immediately. There is no "check your inbox" step and no verification email.
+- That means the app does not prove someone controls the address they signed up with. Password reset still goes to the **real** inbox, so the actual owner of an address can always reclaim the account with "Forgot your password?".
+- Enforcement matches everywhere: the client (`isStudent` / `isUcDavisEmail` in `src/lib/domain.ts`), `/api/preferences` (domain check on a revocation-checked ID token), and `student()` in `firestore.rules` / `storage.rules` (`request.auth != null` plus the lowercased `^[^@]+@ucdavis[.]edu$` match). Subdomains such as `@alumni.ucdavis.edu` and look-alikes such as `@ucdavis.edu.evil.com` are rejected.
+- Until the updated rules are deployed, the live rules still require `email_verified`, so a new account can sign in but can't read any data.
+- `POST /api/auth/send-verification` and the `RESEND_*` settings are kept but unused; `npm run check:env` lists `RESEND_*` as optional.
 
-To use the route with emulators, set `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` and `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` in the server environment (as well as `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` for the browser); the link is then logged to the server console instead of emailed. The route needs a Node.js server host: on the Spark plan Firebase can't run it, so use Vercel or similar.
+## Run locally against emulators (`npm run dev:local`)
+
+Prerequisites: **Java 21+** on `PATH` (the Firestore emulator needs it) and the **Firebase CLI** (`npm i -g firebase-tools`).
+
+```powershell
+npm run dev:local
+```
+
+This starts the Auth, Firestore and Storage emulators for `demo-aggie-furniture-plus`, waits for their ports, then runs `next dev` on http://127.0.0.1:3000 with a demo web config. Every name in `.env.local` is blanked for this process, so the **real** values there are ignored (nothing is read out or printed) — you never touch `aggie-furniture-plus`. Emulator UI: http://127.0.0.1:4000. Ctrl+C stops everything.
+
+To fill the emulator with sample furniture, in a second terminal:
+
+```powershell
+$env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"; npm run seed:local
+```
+
+`seed:local` writes 24 clearly fictional listings (at least four per category, using `public/images`) owned by two seed accounts (`seed.seller.a@ucdavis.edu`, `seed.seller.b@ucdavis.edu`, password `seed-password-12`, emulator only). It exits with an error unless `FIRESTORE_EMULATOR_HOST` is set and the project id starts with `demo-`, so it can never write to the real project.
+
+Then open http://127.0.0.1:3000/welcome, choose **Create account**, and sign up with any `@ucdavis.edu` address and a 12-character password; you go straight to "What brings you here?" (step 3 of 5).
 
 ## Architecture
 
@@ -48,7 +69,7 @@ To use the route with emulators, set `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
 | `src/components/listing-detail.tsx` | Listing photos/details, seller contact, reporting and blocking |
 | `src/components/inbox.tsx` | Participant-only messages and purchase request controls |
 | `src/components/purchase-confirmation.tsx` | Buyer/seller handoff and payment acknowledgments, failed-meetup resolution |
-| `src/components/profile.tsx` | Student authentication, verification, own listings, blocked students and safety guidance |
+| `src/components/profile.tsx` | Student authentication, own listings, blocked students and safety guidance |
 | `src/lib/domain.ts` | Typed models, search/filter ranking, validation, purchase state transitions |
 | `src/lib/purchase-confirmation.ts` | Shared confirmation planner, atomic Firestore updates, preview updates and timestamp restoration |
 | `src/lib/firebase.ts` | Lazily initialized Firebase SDK and optional emulator connections |
@@ -56,7 +77,7 @@ To use the route with emulators, set `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
 
 Firestore collections:
 
-- `listings/{id}`: furniture data and general pickup areas. Verified students can read; owners manage listings. No personal emails or exact addresses are stored in listings.
+- `listings/{id}`: furniture data and general pickup areas. Signed-in UC Davis students can read; owners manage listings. No personal emails or exact addresses are stored in listings.
 - `users/{uid}/saved`, `/skipped`, `/blocks`: private preferences; readable/writable only by that student.
 - `conversations/{listingId_buyerId}`: fixed buyer/seller membership and purchase status. Participant-constrained queries use `array-contains`.
 - Inbox fields on each conversation: `lastMessageId/Text/At`, `lastSenderId` (written in the same batch as a new message; the rules check they copy that message exactly) and `buyerReadAt`/`sellerReadAt` (each participant can only move their own). These power the last-message preview, newest-first sorting and the unread badge on Inbox.
@@ -64,7 +85,7 @@ Firestore collections:
 - `reports/{listingId_uid}`: one report per student per listing, never on your own listing. Written in the same batch that adds 1 to the listing's `reportCount`; the third open report must set `hidden: true`. Students cannot read reports; admins can read them and close them as `dismissed` or `actioned`.
 - `admins/{uid}`: marks a moderator. Create it by hand in the Firebase console (any field, e.g. `createdAt`); nobody can write it from the app.
 - `listings.hidden` / `listings.reportCount`: hidden listings are readable only by their owner and admins, so browse queries filter `hidden == false` (composite index in `firestore.indexes.json`).
-- Storage `listings/{ownerId}/{listingId}/{imageId}`: verified-student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
+- Storage `listings/{ownerId}/{listingId}/{imageId}`: student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
 
 Purchase requests follow `none → pending → accepted → completed`, with buyer cancellation or seller decline while pending. Only sellers accept. Acceptance atomically reserves the listing and pins the accepted conversation. After meeting in person, the buyer confirms furniture received and payment made; the seller confirms furniture handed over and payment received. Free exchanges require only the handoff acknowledgment. Each participant has a server-backed confirmation timestamp. Only the second confirmation atomically marks the request completed and listing sold, recording `completedAt` and `completedBy`. Duplicate confirmations preserve their original timestamps. The transaction adapter handles competing confirmations by retrying once when it detects that the other confirmation appeared during a rejected save.
 
@@ -109,13 +130,13 @@ $env:FIREBASE_EMULATORS_PATH = Join-Path (Get-Location) '.local\emulators'
 firebase.cmd emulators:exec --project demo-aggie-furniture-plus --only firestore,storage "npm.cmd run test:rules"
 ```
 
-The `demo-` project is isolated from production. The 17 emulator-backed security tests cover unverified/nonstudent denial, ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
+The `demo-` project is isolated from production. The 17 emulator-backed security tests cover anonymous/non-UC Davis denial (unverified UC Davis accounts are allowed), ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
 
-To manually use the emulator-backed UI, set all environment fields to a local demo web configuration with project ID `demo-aggie-furniture-plus`, and `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true`, then start the auth, Firestore and Storage emulators. Verification emails are available through the Authentication emulator; no real university email is sent.
+To manually use the emulator-backed UI, run `npm run dev:local` (see "Run locally against emulators" above). No real university email is sent.
 
 ## Current limits and remaining verification
 
-- Live Firebase project access, deployed rules, account verification emails, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
+- Live Firebase project access, deployed rules, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
 - Browsing loads the newest 200 listings and performs keyword search/filtering locally. This is an initial bounded implementation, not full-marketplace text search. Pagination and a dedicated search index should be added as inventory grows.
 - Discover prioritizes saved categories and lower prices; skips are excluded. This is explicit preference ranking, not a trained recommendation model.
 - Messaging is realtime when connected, with unread badges, last-message previews, date dividers, sender names, quick replies and Enter to send (Shift+Enter for a new line). Preview conversations have no automated seller replies. There are no push or email notifications, and the other student can't see whether you've read a message.

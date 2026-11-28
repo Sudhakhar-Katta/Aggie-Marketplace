@@ -53,14 +53,83 @@ export function pairKey(a: string, b: string) { return JSON.stringify([a, b].sor
 export function canCompare(a: Listing, b: Listing): boolean {
   return a.id !== b.id && a.category === b.category && categories.slice(1).includes(a.category);
 }
-export function selectPair(items: Listing[], state: PreferenceState, seen: Set<string>, round: number, random = Math.random): [Listing, Listing] | null {
-  const candidates: { pair: [Listing, Listing]; utility: number }[] = [];
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-    const a = items[i], b = items[j]; if (!canCompare(a, b) || seen.has(pairKey(a.id, b.id))) continue;
-    const utility = round % 3 === 0 ? -(i + j) : round % 3 === 1 ? Math.abs(a.price - b.price) / 10000 + random() * .1 : -Math.abs(predict(state, encode(a), encode(b)) - .5);
-    candidates.push({ pair: [a, b], utility });
+// ---- Pair selection (selection only; the model above is untouched) ----
+
+/** 32-bit FNV-1a string hash. Pure JS so it runs in the browser, on the server and in tests. */
+export function hashSeed(value: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) { h ^= value.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+/** Deterministic PRNG (mulberry32) in [0, 1). The same seed always yields the same sequence. */
+export function seededRandom(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => { t = (t + 0x6d2b79f5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
+}
+/** Seed for one user's round: hash(uid + round), so each user gets their own reproducible order. */
+export const pairSeed = (uid: string, round: number) => hashSeed(`${uid}:${round}`);
+
+export interface PairOptions {
+  /** Whose sequence this is; with `round` it seeds the order (seed = hash(uid + round)). */
+  uid?: string;
+  /** Number of comparisons answered so far; rotates explore / spread / most-uncertain. */
+  round?: number;
+  /** Pairs already shown or answered. A Map gives the answer time (oldest repeats first); a Set uses insertion order. */
+  seen?: Set<string> | Map<string, number>;
+  /** pairKey of the pair on screen: never returned again while another pair exists. */
+  exclude?: string | null;
+  /** Allow pairs from different categories once same-category pairs run out. Off unless asked for. */
+  allowCrossCategory?: boolean;
+  /** Override the seeded generator (tests). */
+  random?: () => number;
+}
+export interface PairPick { pair: [Listing, Listing]; key: string; /** Shown before; the UI says "You've seen this pair before". */ repeat: boolean; crossCategory: boolean }
+
+/** Category rule for a pair: same real category, or (when allowed) any two distinct listings. */
+export function pairAllowed(a: Listing, b: Listing, allowCrossCategory = false): boolean {
+  return a.id !== b.id && (canCompare(a, b) || allowCrossCategory);
+}
+
+/**
+ * Picks the next comparison. Order of fallbacks:
+ *   1. an unseen same-category pair;
+ *   2. an unseen cross-category pair (only with `allowCrossCategory`);
+ *   3. the allowed pair answered longest ago (`repeat: true`).
+ * `exclude` is skipped while any other allowed pair exists. Returns null only when no allowed pair exists
+ * at all (with `allowCrossCategory`, that means fewer than two listings).
+ */
+export function pickPair(items: Listing[], state: PreferenceState, options: PairOptions = {}): PairPick | null {
+  const { uid = '', round = 0, exclude = null, allowCrossCategory = false } = options;
+  const random = options.random ?? seededRandom(pairSeed(uid, round));
+  const seen: Map<string, number> = options.seen instanceof Map ? options.seen : new Map([...(options.seen ?? [])].map((key, index) => [key, index]));
+  const unique = [...new Map(items.map(item => [item.id, item])).values()];
+  const fresh: { same: [Listing, Listing][]; cross: [Listing, Listing][] } = { same: [], cross: [] };
+  const repeats: { pair: [Listing, Listing]; at: number }[] = [];
+  let excluded: [Listing, Listing] | null = null;
+  for (let i = 0; i < unique.length; i++) for (let j = i + 1; j < unique.length; j++) {
+    const a = unique[i], b = unique[j];
+    if (!pairAllowed(a, b, allowCrossCategory)) continue;
+    const key = pairKey(a.id, b.id);
+    if (key === exclude) { excluded = [a, b]; continue; }
+    if (seen.has(key)) repeats.push({ pair: [a, b], at: seen.get(key)! });
+    else (canCompare(a, b) ? fresh.same : fresh.cross).push([a, b]);
   }
-  candidates.sort((a, b) => b.utility - a.utility);
-  const pair = candidates[0]?.pair;
-  return pair ? (random() < .5 ? pair : [pair[1], pair[0]]) : null;
+  const rank = (pairs: [Listing, Listing][]) => {
+    // Round 0 of each cycle: a per-user seeded shuffle. Then spread (price gap + jitter), then most uncertain.
+    const scored = pairs.map(([a, b]) => ({ pair: [a, b] as [Listing, Listing], utility: round % 3 === 0 ? random() : round % 3 === 1 ? Math.abs(a.price - b.price) / 10000 + random() * .1 : -Math.abs(predict(state, encode(a), encode(b)) - .5) }));
+    scored.sort((x, y) => y.utility - x.utility);
+    return scored[0]?.pair;
+  };
+  let pair = rank(fresh.same) ?? rank(fresh.cross), repeat = false;
+  if (!pair && repeats.length) { repeats.sort((x, y) => x.at - y.at); pair = repeats[0].pair; repeat = true; }
+  // Only the on-screen pair is left (e.g. exactly two listings): show it again rather than a dead end.
+  if (!pair && excluded) { pair = excluded; repeat = true; }
+  if (!pair) return null;
+  const oriented: [Listing, Listing] = random() < .5 ? pair : [pair[1], pair[0]];
+  return { pair: oriented, key: pairKey(pair[0].id, pair[1].id), repeat, crossCategory: !canCompare(pair[0], pair[1]) };
+}
+
+/** Back-compatible wrapper: positional seen/round/random, returns just the pair. */
+export function selectPair(items: Listing[], state: PreferenceState, seen: Set<string> | Map<string, number>, round: number, random?: () => number, options: Omit<PairOptions, 'seen' | 'round' | 'random'> = {}): [Listing, Listing] | null {
+  return pickPair(items, state, { ...options, seen, round, random })?.pair ?? null;
 }

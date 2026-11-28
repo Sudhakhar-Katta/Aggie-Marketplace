@@ -1,2 +1,3 @@
+import { Suspense } from "react";
 import { BrowsePage } from "@/components/browse";
-export default function Page() { return <BrowsePage savedOnly />; }
+export default function Page() { return <Suspense><BrowsePage savedOnly /></Suspense>; }
