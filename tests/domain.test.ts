@@ -1,15 +1,28 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, groupByDay, isStudent, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, sortConversations, unreadCount, validateListing, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, filterPriceError, groupByDay, isStudent, isUcDavisEmail, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, sortConversations, unreadCount, validateListing, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
+
+test('invalid shared price ranges cannot return eligible listings', () => {
+  for (const prices of [{ maxPrice: -1 }, { maxPrice: Infinity }, { maxPrice: 10001 }, { minPrice: 50, maxPrice: 20 }]) {
+    const filters = { ...defaultFilters, ...prices };
+    assert.ok(filterPriceError(filters));
+    assert.deepEqual(filterListings([fixture('desk', { price: 10 })], filters), []);
+  }
+  assert.equal(filterPriceError({ minPrice: 0, maxPrice: 0 }), null);
+});
 test("only verified exact university-domain emails count as student accounts", () => {
   assert.equal(isStudent("aggie@ucdavis.edu", true), true);
   assert.equal(isStudent("aggie@UCDAVIS.EDU", true), true);
   for (const email of ["aggie@ucdavis.edu.evil.com", "aggie@gmail.com", "aggie@sub.ucdavis.edu", "@ucdavis.edu", "x y@ucdavis.edu", null]) assert.equal(isStudent(email, true), false);
   assert.equal(isStudent("aggie@ucdavis.edu", false), false);
+});
+test("verification emails only go to exact UC Davis addresses", () => {
+  assert.equal(isUcDavisEmail("A@UCDavis.edu"), true);
+  for (const email of ["x@ucdavis.edu.evil.com", "x@evilucdavis.edu", "x@health.ucdavis.edu", "", undefined]) assert.equal(isUcDavisEmail(email), false);
 });
 test("listing validation handles free furniture, cents, malformed prices and private pickup areas", () => {
   assert.equal(validateListing(input), null);
@@ -36,7 +49,7 @@ test("purchase transitions cannot skip seller acceptance or allow buyer self-acc
   assert.equal(canTransition("pending", "accepted", "seller"), true);
   assert.equal(canTransition("pending", "accepted", "buyer"), false);
   assert.equal(canTransition("pending", "completed", "buyer"), false);
-  assert.equal(canTransition("accepted", "completed", "buyer"), true);
+  assert.equal(canTransition("accepted", "completed", "buyer"), false);
   assert.equal(canTransition("accepted", "completed", "seller"), false);
   assert.equal(canTransition("completed", "pending", "buyer"), false);
 });
@@ -45,7 +58,7 @@ test("prices distinguish Free and retain cents", () => {
 });
 test("chat blocks shipping and delivery requests without flagging ordinary pickup talk", () => {
   for (const text of ["Can you ship it to my dorm?", "Please DELIVER it", "mail it to me", "I can pay for FedEx", "send it to Sacramento", "Could you deliver\nit?"]) assert.ok(checkMessage(text), text);
-  for (const text of ["Is this still available? I can pick it up at the MU.", "Our relationship with this desk is over", "Great for pick-ups", "Ups and downs of moving"]) assert.equal(checkMessage(text), null, text);
+  for (const text of ["Is this still available? I can pick it up at the MU.", "Our relationship with this desk is over", "Great for pick-ups", "Ups and downs of moving", "It was delivered new last year", "The box it shipped in is gone"]) assert.equal(checkMessage(text), null, text);
   assert.ok(checkMessage("   ")); assert.ok(checkMessage("x".repeat(2001)));
 });
 test("the Firestore rules enforce the same shipping pattern as the client", () => {

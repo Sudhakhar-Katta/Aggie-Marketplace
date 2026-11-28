@@ -1,3 +1,38 @@
+# Aggie Marketplace ? Sophia's design system
+
+This specification supersedes the historical brief retained below. The user approved the five references in design/mockup_folder/ on 2026-11-24. See docs/mockup-ui-implementation.md for the audit and integration boundaries.
+
+| Token | Value | Usage |
+| --- | --- | --- |
+| --action | #0066FF | Primary actions and selected controls |
+| --secondary / --muted | #4A4A4A | Supporting text |
+| --gold | #D6AD60 | Tertiary accent and furniture borders |
+| --background / --white | #FFFFFF | Flat page and card surfaces |
+| --surface | #F6F7F8 | Subtle panels |
+| --border | #E1E4E8 | Thin control borders |
+| --success | #167347 | Condition badge |
+| --navy | #203A4F | Product price and relevant action icons |
+| --radius-control | 4px | Standard controls |
+| --radius-card | 20px | Cards |
+
+Typography uses system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif. H1: 36px/700; H2: 24px/700; body: 16px/24px; supporting copy: 14px/20px. Mobile page titles may reduce to 28px. Product card headings use 18px/700 to preserve the mockup hierarchy.
+
+Spacing tokens: 4, 8, 12, 16, 24, 32px. Flat white surfaces, thin borders, minimal shadows, visible focus and hover states, 44px minimum interactive targets. No external font or UI package is required. Tailwind theme aliases and root CSS variables are shared across routes.
+
+The primary swatch in color.png visually appears navy while its printed value is #0066FF; the written token wins. Page mockup corners appear smaller than the design-system's 20px card radius; use the written radius. Existing homepage composition and team-owned flows are retained while inheriting shared tokens.
+
+The standalone `src/components/furniture-card.tsx` exports `FurnitureCard` and `FurnitureCardProps`. It uses the existing marketplace provider for saved state. Optional props are `side`, `busy`, `onPick`, `showSellerPhotos`, `eager` and `className`. Card styling works outside Discover; only page layout is scoped to `.mockup-discovery`. A listing ID change resets local card state. Empty photo lists use the existing placeholder.
+
+On multi-photo cards, horizontal touch gestures over the image navigate photos; vertical gestures scroll the page. In Swipe mode, gestures outside the image and single-photo image gestures retain the existing listing actions. Desktop dragging still acts on the listing, while buttons and thumbnails navigate photos. Photo gestures never save, reject or train preferences.
+
+Browse, Saved, Swipe and Compare use `src/components/filter-controls.tsx` for category radios, price inputs, condition and pickup dropdowns, and Reset all. `ShoppingFilters` and `matchesShoppingFilters` in `src/lib/domain.ts` define shared eligibility; `comparisonConstraints` adapts those selections to the existing preference API. Discovery retains its minimum-price control. Only supported listing categories and pickup areas are offered. Filter panels collapse on smaller screens; Discovery uses its existing accessible drawer.
+
+FurnitureCard owns photo navigation, condition badge, a separate saved control and detail link. A comparison selection uses its own explicit button so photo/save actions never train preferences. FilterSidebar and ShortlistPanel share the existing listing and saved state. Layout and responsive rules are scoped under .mockup-discovery to avoid replacing unrelated team pages.
+
+---
+
+## Historical brief (superseded)
+
 # Aggie Marketplace — Global UI Design System and Redesign
 
 We are redesigning the entire Aggie Marketplace interface around a premium, minimalist, furniture-focused design aesthetic.

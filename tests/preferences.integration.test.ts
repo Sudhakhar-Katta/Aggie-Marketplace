@@ -4,8 +4,8 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { ComparisonService } from '../src/lib/comparison-service.ts';
-import { recommend, noConstraints, type PreferenceState } from '../src/lib/preferences.ts';
-import type { Listing } from '../src/lib/domain.ts';
+import { comparisonConstraints, recommend, noConstraints, type PreferenceState } from '../src/lib/preferences.ts';
+import { defaultShoppingFilters, type Listing } from '../src/lib/domain.ts';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Set FIRESTORE_EMULATOR_HOST=127.0.0.1:8080; integration tests must never use production.');
 const app = initializeApp({ projectId: 'demo-aggie-furniture-plus' }, 'preference-tests');
@@ -18,6 +18,16 @@ after(async () => { for (const uid of users) await db.recursiveDelete(db.collect
 async function issue(uid: string, id: string, aId = a.id, bId = b.id) {
   await db.doc(`userPreferences/${uid}/issues/${id}`).set({ listingAId:aId, listingBId:bId, constraints:noConstraints, expiresAt:Date.now()+60000, consumed:false });
 }
+
+test('minimum price and selected conditions are enforced by server-issued comparisons', async () => {
+  const min = await service.next(users[4], { ...noConstraints, minPrice: 20, conditions: ['Good'] });
+  assert.equal(min.comparison, null);
+  assert.deepEqual(min.recommendations.map(i => i.id), [b.id]);
+  const condition = await service.next(users[4], { ...noConstraints, conditions: ['Fair'] });
+  assert.equal(condition.comparison, null);
+  assert.deepEqual(condition.recommendations, []);
+  await assert.rejects(service.next(users[4], { ...noConstraints, minPrice: 50, maxPrice: 20 }));
+});
 test('Firebase persists independent opposite tastes; retries and forged fields cannot train twice or another UID', async () => {
   const [alice,bob] = users;
   await issue(alice,'one'); await issue(bob,'one');
@@ -82,7 +92,7 @@ test('authenticated HTTP API isolates two verified students and rejects outsider
     for (const student of [await account('unverified',false),await account('outsider',true,'example.org')]) assert.equal((await call(student.token,{action:'next'})).status,403);
     const alice=await account('http-alice',true), bob=await account('http-bob',true);
     for (const [student,desired] of [[alice,a.id],[bob,b.id]] as const) {
-      const next=await call(student.token,{action:'next'}); assert.equal(next.status,200);
+      const next=await call(student.token,{action:'next',constraints:comparisonConstraints({ ...defaultShoppingFilters, maxPrice:500, condition:'Good' })}); assert.equal(next.status,200);
       const issued=await next.json(); assert.ok(issued.comparison);
       const submission={action:'submit',comparisonId:issued.comparison.id,idempotencyKey:'http-choice',choice:issued.comparison.a.id === desired ? 'selectedA':'selectedB',userId: student.uid === alice.uid ? bob.uid : alice.uid,features:[999]};
       const responses=await Promise.all([call(student.token,submission),call(student.token,submission)]);

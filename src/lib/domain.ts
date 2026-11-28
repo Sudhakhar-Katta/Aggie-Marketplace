@@ -1,3 +1,5 @@
+import type { Timestamp } from "firebase/firestore";
+
 export const categories = ["All furniture", "Seating", "Desks & tables", "Beds", "Storage", "Lighting"] as const;
 export const conditions = ["Like new", "Good", "Fair"] as const;
 export const areas = ["Central Davis", "North Davis", "South Davis", "West Davis", "On campus"] as const;
@@ -35,16 +37,42 @@ export function afterReport(listing: Pick<Listing, "hidden" | "reportCount">): P
   return { reportCount, hidden: listing.hidden || reportCount >= REPORTS_TO_HIDE };
 }
 export type ListingInput = Pick<Listing, "title" | "description" | "price" | "category" | "condition" | "area" | "dimensions">;
-export interface Filters {
-  search: string;
+export interface ShoppingFilters {
   category: string;
   maxPrice: number | null;
+  minPrice?: number | null;
   condition: string;
   area: string;
+}
+export interface Filters extends ShoppingFilters {
+  search: string;
   sort: "recommended" | "price-asc" | "price-desc" | "newest";
 }
-export const defaultFilters: Filters = { search: "", category: "All furniture", maxPrice: null, condition: "", area: "", sort: "recommended" };
+export const defaultShoppingFilters: ShoppingFilters = { category: "All furniture", maxPrice: null, condition: "", area: "" };
+export const defaultFilters: Filters = { ...defaultShoppingFilters, search: "", sort: "recommended" };
 export type RequestStatus = "none" | "pending" | "accepted" | "declined" | "cancelled" | "completed";
+export const failedMeetupReasons = {
+  "no-show": "Someone did not arrive",
+  "needs-rescheduling": "We need another meetup time",
+  "item-concern": "There was a problem with the furniture",
+  "payment-unresolved": "The agreed payment was not completed",
+  other: "Another issue prevented the exchange",
+} as const;
+export type FailedMeetupReason = keyof typeof failedMeetupReasons;
+export type MeetupResolution = "resume" | "cancel";
+export interface FailedMeetup {
+  reason: FailedMeetupReason;
+  reportedAt: Timestamp;
+  reportedBy: string;
+  buyerResolution: MeetupResolution | null;
+  sellerResolution: MeetupResolution | null;
+  resolution: MeetupResolution | null;
+  resolvedAt: Timestamp | null;
+}
+export type PurchaseAction =
+  | { type: "confirm" }
+  | { type: "report-failed-meetup"; reason: FailedMeetupReason }
+  | { type: "resolve-failed-meetup"; resolution: MeetupResolution };
 export interface Conversation {
   id: string;
   listingId: string;
@@ -63,10 +91,22 @@ export interface Conversation {
   lastSenderId?: string;
   buyerReadAt?: number;
   sellerReadAt?: number;
+  buyerConfirmedAt?: Timestamp | null;
+  sellerConfirmedAt?: Timestamp | null;
+  completedAt?: Timestamp | null;
+  /** Participant who supplied the second confirmation. */
+  completedBy?: string | null;
+  cancelledAt?: Timestamp | null;
+  cancelledBy?: string | null;
+  /** Latest failed meetup; unresolved reports pause confirmation. */
+  failedMeetup?: FailedMeetup | null;
 }
 export interface Message { id: string; senderId: string; text: string; createdAt: number }
+export function isUcDavisEmail(email: string | null | undefined): boolean {
+  return /^[^\s@]+@ucdavis\.edu$/i.test(email ?? "");
+}
 export function isStudent(email: string | null | undefined, verified: boolean): boolean {
-  return verified && /^[^\s@]+@ucdavis\.edu$/i.test(email ?? "");
+  return verified && isUcDavisEmail(email);
 }
 export function priceLabel(price: number): string {
   return price === 0 ? "Free" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: price % 1 ? 2 : 0 }).format(price);
@@ -81,14 +121,24 @@ export function validateListing(input: ListingInput): string | null {
   if (!input.dimensions.trim() || input.dimensions.length > 100) return "Add item dimensions (up to 100 characters).";
   return null;
 }
-export function filterListings(listings: Listing[], filters: Filters, saved: string[] = []): Listing[] {
-  const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const results = listings.filter(item => item.status === "available" && !item.hidden
-    && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
-    && (filters.category === "All furniture" || item.category === filters.category)
+export function filterPriceError(filters: Pick<ShoppingFilters, 'minPrice' | 'maxPrice'>): string | null {
+  if ([filters.minPrice, filters.maxPrice].some(value => value != null && (!Number.isFinite(value) || value < 0 || value > 10000))) return 'Enter a price between $0 and $10,000.';
+  if (filters.minPrice != null && filters.maxPrice != null && filters.minPrice > filters.maxPrice) return 'Minimum price must not exceed maximum price.';
+  return null;
+}
+export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters): boolean {
+  return !filterPriceError(filters) && item.status === 'available' && !item.hidden
+    && (filters.category === 'All furniture' || item.category === filters.category)
+    && (filters.minPrice == null || item.price >= filters.minPrice)
     && (filters.maxPrice === null || item.price <= filters.maxPrice)
     && (!filters.condition || item.condition === filters.condition)
-    && (!filters.area || item.area === filters.area));
+    && (!filters.area || item.area === filters.area);
+}
+export function filterListings(listings: Listing[], filters: Filters, saved: string[] = []): Listing[] {
+  const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const results = listings.filter(item => matchesShoppingFilters(item, filters)
+    && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
+  );
   const preferred = new Set(listings.filter(item => saved.includes(item.id)).map(item => item.category));
   return results.sort((a, b) => {
     if (filters.sort === "price-asc") return a.price - b.price || b.createdAt - a.createdAt;
@@ -98,12 +148,13 @@ export function filterListings(listings: Listing[], filters: Filters, saved: str
   });
 }
 export function canTransition(status: RequestStatus, next: RequestStatus, role: "buyer" | "seller"): boolean {
-  if (role === "buyer") return (status === "none" && next === "pending") || (status === "pending" && next === "cancelled") || (status === "accepted" && next === "completed");
+  // Accepted exchanges complete only through the two-party confirmation flow.
+  if (role === "buyer") return (status === "none" && next === "pending") || (status === "pending" && next === "cancelled");
   return status === "pending" && (next === "accepted" || next === "declined");
 }
 // Pickup only: chat messages that ask to ship, mail or deliver an item are rejected.
 // Enforced here (friendly error) and in firestore.rules (cannot be bypassed); a unit test keeps the two in sync.
-export const shippingTerms = ["ship", "ships", "shipped", "shipping", "deliver", "delivers", "delivered", "delivering", "delivery", "deliveries", "courier", "fedex", "usps", "dhl", "by ups", "via ups", "mail it", "mail me", "send it to", "send it via"] as const;
+export const shippingTerms = ["ship", "shipping", "deliver", "delivering", "delivery", "courier", "fedex", "usps", "dhl", "by ups", "via ups", "mail it", "mail me", "send it to", "send it via"] as const;
 export const shippingRulesPattern = `(?s).*\\b(${shippingTerms.map(term => term.replace(/ /g, "\\s+")).join("|")})\\b.*`;
 const shippingPattern = new RegExp(shippingRulesPattern.replace("(?s)", ""), "is");
 export function checkMessage(text: string): string | null {

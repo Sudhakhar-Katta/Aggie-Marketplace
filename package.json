@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts",
     "test:preferences:integration": "node --experimental-strip-types --test tests/preferences.integration.test.ts",
     "test:e2e": "playwright test",
     "test:rules": "node --test tests/rules.test.mjs"
@@ -18,7 +18,8 @@
     "motion": "latest",
     "next": "latest",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "resend": "^6.38.1"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "latest",

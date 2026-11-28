@@ -19,12 +19,21 @@ With no Firebase configuration, the application runs a clearly labeled **local p
 
 1. Complete human browser authentication per `SKILL.md`; verify that `firebase.cmd projects:list` includes `aggie-furniture-plus`. Do not replace other accounts or global defaults.
 2. Inspect the existing Firebase web app and enabled services before making cloud changes.
-3. Copy `.env.example` to `.env.local`. Add the **existing web app's public configuration** from Firebase project settings. Do not invent API keys, storage bucket names, or app IDs. No service-account key is needed by this application.
+3. Copy `.env.example` to `.env.local`. Add the **existing web app's public configuration** from Firebase project settings. Do not invent API keys, storage bucket names, or app IDs. The verification email route also needs a service-account key; see "Verification emails (Resend)" below.
 4. Inspect Email/Password Authentication and authorized development domains. Existing settings have not been changed. Accounts must confirm their `@ucdavis.edu` email before marketplace access. The profile screen supports sign-up, sign-in, verification resend/refresh, reset password, and sign-out.
-5. Review and run the local security tests before requesting approval to deploy rules. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. **This implementation has not deployed them. Do not use the live data model under permissive rules.**
+5. Review and run the local security tests before requesting approval to deploy rules. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. Firestore rules and indexes are deployed to `aggie-furniture-plus` (us-west2); redeploy with `firebase deploy --only firestore` whenever they change. Storage rules are not deployed because the project has no Storage bucket yet. **Do not use the live data model under permissive rules.**
 6. Restart the Next.js server after changing environment values; public configuration is embedded at build time.
 
-All five Firebase environment fields are required to enter connected mode. With configuration present, unsigned/unverified users see the student sign-in gate. Live mode never seeds or mixes in sample data. No `.firebaserc` or global account selection was created.
+All five Firebase environment fields are required to enter connected mode. With configuration present, unsigned/unverified users see the student sign-in gate. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
+
+## Verification emails (Resend)
+
+Sign-up and "Resend email" call `POST /api/auth/send-verification`, which emails a Firebase verification link through Resend. It only emails `@ucdavis.edu` accounts that are not yet verified, with a 60 s cooldown per account. Set these server-only values in `.env.local` and in the host's environment settings:
+
+- `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (service-account key used by the server routes; if unset, Application Default Credentials are used instead)
+- `RESEND_API_KEY`, `RESEND_FROM_EMAIL` (the sending domain must be verified in Resend)
+
+To use the route with emulators, set `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` and `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` in the server environment (as well as `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` for the browser); the link is then logged to the server console instead of emailed. The route needs a Node.js server host: on the Spark plan Firebase can't run it, so use Vercel or similar.
 
 ## Architecture
 
@@ -38,8 +47,10 @@ All five Firebase environment fields are required to enter connected mode. With 
 | `src/components/listing-form.tsx` | Create/edit form, validation, image previews, upload limits |
 | `src/components/listing-detail.tsx` | Listing photos/details, seller contact, reporting and blocking |
 | `src/components/inbox.tsx` | Participant-only messages and purchase request controls |
+| `src/components/purchase-confirmation.tsx` | Buyer/seller handoff and payment acknowledgments, failed-meetup resolution |
 | `src/components/profile.tsx` | Student authentication, verification, own listings, blocked students and safety guidance |
 | `src/lib/domain.ts` | Typed models, search/filter ranking, validation, purchase state transitions |
+| `src/lib/purchase-confirmation.ts` | Shared confirmation planner, atomic Firestore updates, preview updates and timestamp restoration |
 | `src/lib/firebase.ts` | Lazily initialized Firebase SDK and optional emulator connections |
 | `firestore.rules`, `storage.rules` | Deny-by-default authorization and schema/upload constraints |
 
@@ -55,7 +66,11 @@ Firestore collections:
 - `listings.hidden` / `listings.reportCount`: hidden listings are readable only by their owner and admins, so browse queries filter `hidden == false` (composite index in `firestore.indexes.json`).
 - Storage `listings/{ownerId}/{listingId}/{imageId}`: verified-student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
 
-Purchase requests follow `none → pending → accepted → completed`, with buyer cancellation or seller decline while pending. Only sellers accept, only buyers confirm pickup completion. Acceptance atomically reserves the listing and pins the accepted conversation; completion atomically marks it sold. Archiving an available listing marks it sold instead of deleting the reference. No payment processing or escrow is implemented. External payments are explicitly unverified.
+Purchase requests follow `none → pending → accepted → completed`, with buyer cancellation or seller decline while pending. Only sellers accept. Acceptance atomically reserves the listing and pins the accepted conversation. After meeting in person, the buyer confirms furniture received and payment made; the seller confirms furniture handed over and payment received. Free exchanges require only the handoff acknowledgment. Each participant has a server-backed confirmation timestamp. Only the second confirmation atomically marks the request completed and listing sold, recording `completedAt` and `completedBy`. Duplicate confirmations preserve their original timestamps. The transaction adapter handles competing confirmations by retrying once when it detects that the other confirmation appeared during a rejected save.
+
+Either participant can report a failed meetup, pausing completion. Both must choose the same resolution: resume with existing confirmations preserved, or cancel and atomically release the reservation. Cancellation is unavailable once either participant has confirmed the exchange. The latest failed meetup records its reason, reporter/time, both resolution choices and resolution time; mutual cancellation also records `cancelledAt` and `cancelledBy`. Unresolved disagreements remain reserved and can be reported through the existing listing-report tools. Blocking prevents exchange updates. Existing completed requests from the prior buyer-only flow are labeled as such rather than treated as two-party confirmations.
+
+Preview mode uses the same transition planner and restores timestamp objects after browser storage reloads. It does not impersonate the other student or create automatic confirmations. Archiving an available listing still marks it sold without recording a confirmed purchase. No payment processing or escrow is implemented. External payments are explicitly unverified. Campus meetup locations remain owned by the separate location feature.
 
 ## Moderation (`/admin`)
 
@@ -78,7 +93,7 @@ npm.cmd test
 npm.cmd run build
 ```
 
-Browser tests use installed Google Chrome. The 10 scenarios cover 375/768/1280px layouts, overflow, image loading, search/filter reset, saved-item persistence, Discover keyboard/focus behavior, mouse dragging, phone touch swiping, listing create/edit/archive, messaging, requests, reporting, and blocking. Sample images are bundled locally and rendered through Next.js image optimization.
+Browser tests use installed Google Chrome. The 18 scenarios cover 375/768/1280px layouts, overflow, image loading, search/filter reset, saved-item persistence, Discover keyboard/focus behavior, mouse dragging, phone touch swiping, listing create/edit/archive, messaging, requests, reporting, blocking, both roles' purchase confirmations, free exchanges, failed-meetup cancellation, and confirmation persistence. Sample images are bundled locally and rendered through Next.js image optimization. Purchase screenshots use isolated preview fixtures for the other student's activity.
 
 For reliable Windows test shutdown, run the dev server in one terminal and the tests in another:
 
@@ -94,7 +109,7 @@ $env:FIREBASE_EMULATORS_PATH = Join-Path (Get-Location) '.local\emulators'
 firebase.cmd emulators:exec --project demo-aggie-furniture-plus --only firestore,storage "npm.cmd run test:rules"
 ```
 
-The `demo-` project is isolated from production. Tests cover unverified/nonstudent denial, ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, write-only reports, and Storage ownership/type/size restrictions. The emulator download was blocked by this execution environment's network restrictions, so these rules tests remain **unverified**, not passed.
+The `demo-` project is isolated from production. The 17 emulator-backed security tests cover unverified/nonstudent denial, ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
 
 To manually use the emulator-backed UI, set all environment fields to a local demo web configuration with project ID `demo-aggie-furniture-plus`, and `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true`, then start the auth, Firestore and Storage emulators. Verification emails are available through the Authentication emulator; no real university email is sent.
 
@@ -104,7 +119,7 @@ To manually use the emulator-backed UI, set all environment fields to a local de
 - Browsing loads the newest 200 listings and performs keyword search/filtering locally. This is an initial bounded implementation, not full-marketplace text search. Pagination and a dedicated search index should be added as inventory grows.
 - Discover prioritizes saved categories and lower prices; skips are excluded. This is explicit preference ranking, not a trained recommendation model.
 - Messaging is realtime when connected, with unread badges, last-message previews, date dividers, sender names, quick replies and Enter to send (Shift+Enter for a new line). Preview conversations have no automated seller replies. There are no push or email notifications, and the other student can't see whether you've read a message.
-- Accepted requests do not yet support negotiated cancellation or disputes. Completion is buyer-confirmed after seller acceptance.
+- Accepted requests support mutual failed-meetup resolution and cancellation before either confirms. There is no automated dispute resolution or forced reservation release; unresolved exchanges need student agreement or trusted administrative review.
 - Product photo URLs obtained from Firebase Storage include download tokens. Do not upload confidential images or put private information in furniture photos; tokens can be shared by recipients. Private identity information remains outside listing documents.
 - Replacing listing photos does not remove old successful uploads; a retention/cleanup process is still needed. Failed partial uploads are cleaned up where possible.
 - No cloud resources were provisioned, rules deployed, site published, or existing user configuration replaced.

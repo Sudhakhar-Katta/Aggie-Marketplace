@@ -5,7 +5,8 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { sampleListings } from "@/lib/sample-data";
 
 const PREVIEW_ID = "preview-student";
@@ -28,6 +29,7 @@ interface MarketplaceContextValue {
   unread: number;
   sendMessage: (conversation: Conversation, text: string) => Promise<Message>;
   markRead: (conversation: Conversation) => Promise<void>;
+  confirmPurchase: (conversationId: string, action: PurchaseAction) => Promise<void>;
   block: (uid: string) => Promise<void>; report: (listingId: string, reason: string) => Promise<void>;
   logOut: () => Promise<void>;
 }
@@ -93,7 +95,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         }));
         if (Array.isArray(state.saved)) setSaved(state.saved);
         if (Array.isArray(state.skipped)) setSkipped(state.skipped);
-        if (Array.isArray(state.conversations)) setConversations(state.conversations);
+        if (Array.isArray(state.conversations)) setConversations(state.conversations.map(restorePreviewConversation));
         if (Array.isArray(state.blocked)) setBlocked(state.blocked);
       }
     } catch { notify("Your previous preview could not be restored. Starting fresh."); }
@@ -236,6 +238,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }
   async function deleteListing(listing: Listing) {
     requireMember(); if (listing.ownerId !== uid) throw new Error("You can only remove your own listings.");
+    if (listing.status !== "available") throw new Error("Reserved furniture must be completed or cancelled through its accepted conversation.");
     // Archive instead of deleting so existing requests retain a stable listing reference.
     if (demo) setListings(current => current.map(item => item.id === listing.id ? { ...item, status: "sold" } : item));
     else await updateDoc(doc(getFirebase().db, "listings", listing.id), { status: "sold" });
@@ -259,11 +262,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }
   async function transitionRequest(conversation: Conversation, next: RequestStatus) {
     requireMember();
+    const current = conversations.find(item => item.id === conversation.id);
+    if (!current) throw new Error("This conversation is no longer available.");
+    conversation = current;
+    const otherId = uid === conversation.buyerId ? conversation.sellerId : conversation.buyerId;
+    if (blocked.includes(otherId)) throw new Error("Unblock this student before changing the request.");
     const role = uid === conversation.buyerId ? "buyer" : "seller";
     if (!conversation.participantIds.includes(uid) || !canTransition(conversation.requestStatus, next, role)) throw new Error("This request can no longer be changed that way.");
     if (demo) {
+      const listing = listings.find(item => item.id === conversation.listingId);
+      if (!listing || (["pending", "accepted"].includes(next) && listing.status !== "available")) throw new Error("This furniture is no longer available.");
       setConversations(current => current.map(item => item.id === conversation.id ? { ...item, requestStatus: next } : item));
-      if (["accepted", "completed"].includes(next)) setListings(current => current.map(item => item.id === conversation.listingId ? { ...item, status: next === "completed" ? "sold" : "reserved" } : item));
+      if (next === "accepted") setListings(current => current.map(item => item.id === conversation.listingId ? { ...item, status: "reserved", acceptedConversationId: conversation.id } : item));
     } else {
       const { db } = getFirebase();
       await runTransaction(db, async transaction => {
@@ -275,7 +285,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         if (["pending", "accepted"].includes(next) && listing.data().status !== "available") throw new Error("This furniture is no longer available.");
         transaction.update(conversationRef, { requestStatus: next });
         if (next === "accepted") transaction.update(listingRef, { status: "reserved", acceptedConversationId: conversation.id });
-        if (next === "completed") transaction.update(listingRef, { status: "sold" });
       });
     }
     notify(`Purchase request ${next === "pending" ? "sent" : next}.`);
@@ -310,6 +319,20 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const at = Math.max(Date.now(), conversation.lastMessageAt ?? 0);
     if (demo) setConversations(current => current.map(item => item.id === conversation.id ? { ...item, [field]: at } : item));
     else await updateDoc(doc(getFirebase().db, "conversations", conversation.id), { [field]: at });
+  }
+  async function confirmPurchase(conversationId: string, action: PurchaseAction) {
+    requireMember();
+    const conversation = conversations.find(item => item.id === conversationId);
+    if (!conversation || !conversation.participantIds.includes(uid)) throw new Error("This conversation is no longer available.");
+    const otherId = uid === conversation.buyerId ? conversation.sellerId : conversation.buyerId;
+    if (blocked.includes(otherId)) throw new Error("Unblock this student before changing the exchange.");
+    if (demo) {
+      const listing = listings.find(item => item.id === conversation.listingId);
+      if (!listing) throw new Error("This furniture listing is no longer available.");
+      const next = applyPreviewPurchaseAction(conversation, listing, uid, action);
+      setConversations(current => current.map(item => item.id === conversationId ? next.conversation : item));
+      setListings(current => current.map(item => item.id === listing.id ? next.listing : item));
+    } else await updatePurchaseConfirmation(conversationId, action);
   }
   async function block(otherId: string) {
     requireMember(); if (otherId === uid) throw new Error("You cannot block yourself.");
@@ -389,5 +412,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return count;
   }
   async function logOut() { if (!demo) await signOut(getFirebase().auth); }
-  return <Context.Provider value={{ demo, user, member, uid, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, block, report, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, uid, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, block, report, logOut }}>{children}</Context.Provider>;
 }
