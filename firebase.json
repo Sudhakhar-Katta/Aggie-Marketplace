@@ -1,6 +1,7 @@
 {
   "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
   "storage": { "rules": "storage.rules" },
+  "apphosting": { "backendId": "aggie-marketplace", "rootDir": "/", "ignore": ["node_modules", ".git", ".claude", "firebase-debug.log", "firebase-debug.*.log", "functions"] },
   "emulators": {
     "auth": { "port": 9099 },
     "firestore": { "port": 8080 },
