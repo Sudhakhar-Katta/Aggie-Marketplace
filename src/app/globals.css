@@ -145,6 +145,10 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
 .form-field.full { grid-column:1/-1; }
 .form-field small { font-weight:400; color:var(--muted); font-size:12px; }
 .form-field input,.form-field textarea,.form-field select { font-size:14px; font-weight:400; }
+.suggestions { display:grid; gap:16px; margin-top:8px; font-weight:400; line-height:1.6; }
+.suggestion-text { white-space:pre-line; overflow-wrap:anywhere; }
+.suggestion-actions { display:flex; flex-wrap:wrap; gap:16px; }
+.suggestion-list { list-style:disc; margin:4px 0; padding-left:20px; }
 .form-actions { display:flex; justify-content:flex-end; gap:12px; margin-top:24px; }
 .inline-error { border:1px solid #e4b2b2; border-radius:var(--radius-control); background:#fff7f7; color:#952323; padding:12px 16px; font-size:13px; margin-bottom:24px; }
 .info-note { font-size:13px; padding:16px; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--muted); margin-bottom:24px; }

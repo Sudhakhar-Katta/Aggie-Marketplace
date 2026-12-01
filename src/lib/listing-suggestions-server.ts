@@ -41,7 +41,7 @@ For a set, use the rating of the piece in the worst condition.
 Photos can miss wobbling, smells, pests, broken drawers and missing parts. The seller checks anything in this guide that photos can't show. You only rate what you can see.
 
 # Rules
-- Rate only what's visible, using the guide above. If important parts aren't visible, return "cannot-tell" as the rating.
+- Rate only what's visible, using the guide above. If important parts aren't visible, return "cannot-tell" as the rating. Don't choose a lower rating because wear might be hidden.
 - Don't guess the brand, model, age, size or price, and don't suggest a pickup area. Only name a material if it's obvious, and never say "solid wood".
 - Don't say the item works, is clean, has no smell or includes every part.
 - Don't put a condition rating (Like new, Good or Fair) in the title or description. You can describe visible wear.
@@ -49,11 +49,11 @@ Photos can miss wobbling, smells, pests, broken drawers and missing parts. The s
 
 # Fields
 - photoProblem: "not-furniture" if the photos don't show furniture (lamps count as furniture), "too-unclear" if you can't see the item well enough to describe it, or "none". Unless it's "none", leave the title, description and reasons empty, and return "cannot-tell" for the category and rating.
-- title: 5-100 characters.
+- title: 5-50 characters, in plain words. Name the item and one main detail, such as its color.
 - category: the closest match, or "cannot-tell" if none fits.
-- description: 20-2,000 characters. Include visible details such as color, and any visible wear.
+- description: 2-5 short points that sellers can use as the full description. The first point says what the item is and its color, so it makes sense without the title. After that, only add what would help someone decide whether to buy it, such as storage, moving parts, number of pieces or visible wear. Put any wear last. Skip minor details; fewer points are better. Use everyday words, not furniture terms like "apron". Each point is a phrase of up to 10 words, with no bullet symbol and no period at the end. Leave out opinions, style, possible uses, and comments like "no damage visible".
 - condition.rating: your rating from the guide, or "cannot-tell".
-- condition.reasons: up to 3 short notes about what's visible, each under 200 characters, with no period or semicolon at the end.`;
+- condition.reasons: up to 3 phrases in the same style, only about visible wear that affects the rating. If you can't see any, use an empty list. If the rating is "cannot-tell", say what the photos don't show.`;
 
 // JSON schemas can't limit text length or the number of reasons here, so readClaudeReply() checks them.
 const REPLY_SCHEMA = {
@@ -62,7 +62,7 @@ const REPLY_SCHEMA = {
     photoProblem: { type: "string", enum: photoProblems },
     title: { type: "string" },
     category: { type: "string", enum: [...realCategories, "cannot-tell"] },
-    description: { type: "string" },
+    description: { type: "array", items: { type: "string" } },
     condition: {
       type: "object",
       properties: {
@@ -101,6 +101,11 @@ function textWithin(value: unknown, min: number, max: number): string | undefine
   return text.length >= min && text.length <= max ? text : undefined;
 }
 
+/** Cleans up short notes, so each is one line without its own bullet, or a period or semicolon at the end. */
+function cleanNotes(notes: unknown[], max: number): string[] {
+  return notes.map(note => typeof note === "string" ? note.replace(/\s+/g, " ").trim().replace(/^([•*]\s*|[-–]\s+)/, "").slice(0, 200).replace(/[\s.;]+$/, "") : "").filter(Boolean).slice(0, max);
+}
+
 /** Returns null if the reply can't be used. Otherwise, leaves out invalid suggestions and anything that's switched off. */
 export function readClaudeReply(message: ClaudeReply, features: SuggestionFeatures, testedModels = CONDITION_TESTED_MODELS): Suggestions | null {
   // Check this before reading any content, because a refused or cut-off reply can't be trusted.
@@ -115,7 +120,9 @@ export function readClaudeReply(message: ClaudeReply, features: SuggestionFeatur
 
   const title = textWithin(reply.title, 5, 100);
   const category = realCategories.find(item => item === reply.category);
-  const description = textWithin(reply.description, 20, 2000);
+  // One bullet per line, so sellers can use or copy it as it is.
+  const points = Array.isArray(reply.description) ? cleanNotes(reply.description, 5) : [];
+  const description = textWithin(points.map(point => `• ${point}`).join("\n"), 20, 2000);
   const details = features.details && photosOk ? { ...(title && { title }), ...(category && { category }), ...(description && { description }) } : {};
   if (!features.condition) return { photoProblem, details, condition: null };
 
@@ -128,7 +135,7 @@ export function readClaudeReply(message: ClaudeReply, features: SuggestionFeatur
     details,
     condition: {
       rating: ratings.find(item => item === rating) ?? "cannot-tell",
-      reasons: reasons.map(reason => typeof reason === "string" ? reason.trim().slice(0, 200).replace(/[\s.;]+$/, "") : "").filter(Boolean).slice(0, 3),
+      reasons: cleanNotes(reasons, 3),
     },
   };
 }

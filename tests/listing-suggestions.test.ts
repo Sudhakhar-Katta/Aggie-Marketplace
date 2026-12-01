@@ -115,7 +115,8 @@ test('the prompt has the rating guide and safety rules', () => {
   for (const text of [
     'Like new: No visible wear or damage.', 'Good: Light wear', 'Fair: Obvious wear or damage', 'Worse than Fair: Broken, unsafe or hard to use.',
     'the rating of the piece in the worst condition', 'Photos can miss wobbling, smells, pests, broken drawers and missing parts.',
-    "Rate only what's visible", `If important parts aren't visible, return "cannot-tell"`,
+    "Rate only what's visible", `If important parts aren't visible, return "cannot-tell"`, "Don't choose a lower rating because wear might be hidden.",
+    '2-5 short points that sellers can use as the full description', 'so it makes sense without the title', 'Skip minor details', 'Use everyday words', 'Leave out opinions, style, possible uses', "comments like \"no damage visible\"", 'only about visible wear that affects the rating',
     "Don't guess the brand, model, age, size or price", "Only name a material if it's obvious", 'never say "solid wood"',
     "Don't say the item works, is clean, has no smell or includes every part.",
     "Don't put a condition rating (Like new, Good or Fair) in the title or description. You can describe visible wear.",
@@ -126,10 +127,10 @@ test('the prompt has the rating guide and safety rules', () => {
 // ---- Claude reply ----
 const goodReply = {
   photoProblem: 'none', title: 'Brown desk with two drawers', category: 'Desks & tables',
-  description: 'Brown desk with two drawers. The photos show light scratches on the top.',
+  description: ['Brown wood-look finish', 'Two drawers on the right', 'Light scratches on the top'],
   condition: { rating: 'Good', reasons: ['Light scratches on the desktop'] },
 };
-const goodDetails = { title: goodReply.title, category: goodReply.category, description: goodReply.description };
+const goodDetails = { title: goodReply.title, category: goodReply.category, description: '• Brown wood-look finish\n• Two drawers on the right\n• Light scratches on the top' };
 const cannotTell = { rating: 'cannot-tell', reasons: [] };
 const message = (reply: unknown, over: object = {}) => ({
   model: CLAUDE_MODEL, stop_reason: 'end_turn', usage: { iterations: null },
@@ -141,7 +142,7 @@ test('a normal reply becomes suggestions', () => {
   const expected = { photoProblem: 'none', details: goodDetails, condition: goodReply.condition };
   assert.deepEqual(readClaudeReply(message(goodReply), bothOn, tested), expected);
   // Text is trimmed, and extra fields are dropped.
-  assert.deepEqual(read({ title: `  ${goodReply.title}\n`, description: `\n${goodReply.description} `, price: 20 }), expected);
+  assert.deepEqual(read({ title: `  ${goodReply.title}\n`, price: 20 }), expected);
   for (const rating of ['Like new', 'Good', 'Fair', 'worse-than-fair', 'cannot-tell']) assert.equal(read({ condition: { rating, reasons: [] } })?.condition?.rating, rating);
   for (const category of categories.slice(1)) assert.equal(read({ category })?.details.category, category);
 });
@@ -168,12 +169,13 @@ test('invalid details are left out without removing the others', () => {
   const { title, category, description } = goodDetails;
   for (const length of [5, 100]) assert.equal(read({ title: 'x'.repeat(length) })?.details.title?.length, length);
   for (const value of ['x'.repeat(4), 'x'.repeat(101), `  ${'x'.repeat(4)}  `, '', 3, null]) assert.deepEqual(read({ title: value })?.details, { category, description });
-  for (const length of [20, 2000]) assert.equal(read({ description: 'x'.repeat(length) })?.details.description?.length, length);
-  for (const value of ['x'.repeat(19), 'x'.repeat(2001), `${'x'.repeat(19)}   `, '', {}, undefined]) assert.deepEqual(read({ description: value })?.details, { title, category });
+  // Listings need at least 20 characters, including the bullet.
+  assert.equal(read({ description: ['x'.repeat(18)] })?.details.description, `• ${'x'.repeat(18)}`);
+  for (const value of [['x'.repeat(17)], [], [''], [null, 3], 'A long description that is not a list of points.', {}, undefined]) assert.deepEqual(read({ description: value })?.details, { title, category });
   for (const value of ['cannot-tell', 'All furniture', 'Rugs', 'seating', null]) assert.deepEqual(read({ category: value })?.details, { title, description });
   // The limits apply after trimming, and bad details don't change the rating.
   assert.equal(read({ title: `  ${'x'.repeat(100)}  ` })?.details.title?.length, 100);
-  assert.deepEqual(read({ title: '', category: '', description: '' }), { photoProblem: 'none', details: {}, condition: goodReply.condition });
+  assert.deepEqual(read({ title: '', category: '', description: [] }), { photoProblem: 'none', details: {}, condition: goodReply.condition });
 });
 
 test('unknown ratings become cannot-tell, and reasons are cleaned up', () => {
@@ -183,6 +185,17 @@ test('unknown ratings become cannot-tell, and reasons are cleaned up', () => {
   assert.deepEqual(reasons(['one', 'two', 'three', 'four']), ['one', 'two', 'three']);
   assert.deepEqual(reasons(['', '  ', '.', null, 5, {}, ' Stain on the seat. ', 'Chipped leg;', 'Dent']), ['Stain on the seat', 'Chipped leg', 'Dent']);
   assert.deepEqual(reasons(['x'.repeat(200), 'y'.repeat(201)]), ['x'.repeat(200), 'y'.repeat(200)]);
+});
+
+test('each description point becomes one clean bullet, up to 5', () => {
+  const description = (points: unknown[]) => read({ description: points })?.details.description;
+  const clean = '• Brown wood-look finish\n• Two drawers\n• 12-inch shelf';
+  assert.equal(description(['Brown wood-look finish', 'Two drawers', '12-inch shelf']), clean);
+  // Claude's own bullets, line breaks and end punctuation don't reach the listing.
+  assert.equal(description(['• Brown wood-look\nfinish.', '-  Two drawers;', '', null, '*  12-inch shelf ']), clean);
+  assert.equal(description(Array(7).fill('A short point'))?.split('\n').length, 5);
+  // Even the longest points fit in a listing.
+  assert.ok(description(Array(5).fill('x'.repeat(300)))!.length <= 2000);
 });
 
 test('a photo problem removes the details and rating', () => {

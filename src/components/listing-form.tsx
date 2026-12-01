@@ -39,22 +39,27 @@ export function ListingForm() {
     : <ListingEditor key={existing?.id ?? "new"} existing={existing} />}</AccessGate></div></Shell>;
 }
 
-const reasonText = (reasons: string[]) => reasons.length ? ` (${reasons.join("; ")})` : "";
-function SuggestionResult({ result, draft, onUse }: { result: Suggestions; draft: Draft; onUse: (details: SuggestedDetails) => void }) {
+function ReasonList({ reasons }: { reasons: string[] }) {
+  return reasons.length > 0 && <ul className="suggestion-list">{reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>;
+}
+function SuggestionResult({ result, draft, onUse, onCopy }: { result: Suggestions; draft: Draft; onUse: (details: SuggestedDetails) => void; onCopy: (text: string) => void }) {
   if (result.photoProblem === "not-furniture") return <p>These photos don’t look like furniture, so there are no suggestions.</p>;
   if (result.photoProblem === "too-unclear") return <p>These photos aren’t clear enough. Try brighter photos that show the whole item.</p>;
   const { details, condition } = result;
-  return <>
-    {(["title", "category", "description"] as const).map(field => details[field] && (details[field] === draft[field]
-      ? <p key={field}>The suggested {field} is in the form. You can change it.</p>
-      : <p key={field}>Suggested {field}: {details[field]} <button type="button" className="text-button" onClick={() => onUse({ [field]: details[field] })}>Use this {field}</button></p>))}
-    {condition && <p>{condition.rating === "cannot-tell" ? "Claude couldn’t tell the condition from these photos, so choose it yourself."
-      : `From the photos, it looks ${condition.rating === "worse-than-fair" ? "worse than Fair" : `like “${condition.rating}”`}${reasonText(condition.reasons)}.`} Photos can’t show everything, so check the item yourself.</p>}
-  </>;
+  const suggested = (["title", "category", "description"] as const).filter(field => details[field]);
+  const added = suggested.filter(field => details[field] === draft[field]);
+  return <div className="suggestions">
+    {added.length > 0 && <p>Added to your listing: {new Intl.ListFormat("en").format(added)}.</p>}
+    {suggested.filter(field => !added.includes(field)).map(field => <div key={field}><strong>Suggested {field}</strong><p className="suggestion-text">{details[field]}</p>
+      <div className="suggestion-actions"><button type="button" className="text-button" onClick={() => onUse({ [field]: details[field] })}>Use this {field}</button>
+        {field === "description" && <button type="button" className="text-button" onClick={() => onCopy(details.description!)}>Copy</button>}</div></div>)}
+    {condition && <div><strong>Suggested condition: {condition.rating === "cannot-tell" ? "can’t tell from these photos" : condition.rating === "worse-than-fair" ? "worse than Fair" : condition.rating}</strong>
+      <ReasonList reasons={condition.reasons} /><p>Photos can’t show everything, so check the item yourself.</p></div>}
+  </div>;
 }
 
 function ListingEditor({ existing }: { existing?: Listing }) {
-  const { demo, user, saveListing } = useMarketplace();
+  const { demo, user, saveListing, notify } = useMarketplace();
   /** AI estimates are saved for this ID, so a new listing needs one before it's published. */
   const [listingId] = useState(() => existing?.id ?? crypto.randomUUID());
   const [input, setInput] = useState<Draft>(() => existing ? { title: existing.title, description: existing.description, price: existing.price, category: existing.category, area: existing.area, dimensions: existing.dimensions } : initial);
@@ -140,6 +145,10 @@ function ListingEditor({ existing }: { existing?: Listing }) {
     });
     return current;
   }
+  async function copy(text: string) {
+    try { await navigator.clipboard.writeText(text); notify("Description copied."); }
+    catch { notify("Couldn’t copy the description. Select the text and copy it instead."); }
+  }
   async function suggest() {
     // Don't use a paid call on photos that can't be published.
     const problem = validatePhotos(files, true);
@@ -191,7 +200,7 @@ function ListingEditor({ existing }: { existing?: Listing }) {
       {canAsk && <div className="form-field full">
         <div><button type="button" className="button" disabled={asking} onClick={() => void suggest()}>{asking ? "Looking at your photos…" : result || askError ? "Suggest again" : features.details ? "Suggest details" : "Get AI estimate"}</button></div>
         <small>This sends copies of these photos to Claude, Anthropic’s AI. You can change or ignore anything it suggests.{features.condition && " We save its condition rating, but only to confirm AI estimates."}</small>
-        <div role="status">{asking ? <p>Claude is looking at your photos…</p> : askError && <p>{askError}{result && " The last result is still shown below."}</p>}{!asking && result && <SuggestionResult result={result} draft={input} onUse={details => { if (details.category) categoryChosen.current = true; update(details); }} />}</div>
+        <div role="status">{asking ? <p>Claude is looking at your photos…</p> : askError && <p>{askError}{result && " The last result is still shown below."}</p>}{!asking && result && <SuggestionResult result={result} draft={input} onCopy={text => void copy(text)} onUse={details => { if (details.category) categoryChosen.current = true; update(details); }} />}</div>
       </div>}
       <div className="form-section-heading"><h2>A few thoughtful details.</h2><p>The essentials for a confident secondhand find.</p></div><label className="form-field full">Listing title<input required minLength={5} maxLength={100} value={input.title} onChange={event => update({ title: event.target.value })} placeholder="e.g. Solid wood study desk" /></label>
       <label className="form-field">Price ($)<input required type="number" min="0" max="10000" step="0.01" value={Number.isNaN(input.price) ? "" : input.price} onChange={event => update({ price: event.target.value === "" ? NaN : Number(event.target.value) })} /><small>Enter 0 to give it away for free.</small></label>
@@ -203,7 +212,7 @@ function ListingEditor({ existing }: { existing?: Listing }) {
     </fieldset>
     {canAsk && features.condition && !result && !asking && !askError && <div className="info-note"><p>When you publish or save, copies of these photos are sent to Claude, Anthropic’s AI, to check the condition. Other students can’t see the result. We save the rating, but only to confirm AI estimates.</p>
       <label className="onboarding-agree"><input type="checkbox" disabled={phase !== "editing"} checked={skipCheck} onChange={event => setSkipCheck(event.target.checked)} />Skip photo check</label></div>}
-    {looksWorse && <div className="info-note" role="alert" tabIndex={-1} ref={warning}><p><strong>Only you can see this.</strong> You chose “{choice}”, but the photos look {rating === "worse-than-fair" ? "worse than Fair" : `more like “${rating}”`}{reasonText(result?.condition?.reasons ?? [])}.</p><p>You can change the condition, or publish with your rating.</p></div>}
+    {looksWorse && <div className="info-note" role="alert" tabIndex={-1} ref={warning}><p><strong>Only you can see this.</strong> You chose “{choice}”, but the photos look {rating === "worse-than-fair" ? "worse than Fair" : `more like “${rating}”`}.</p><ReasonList reasons={result?.condition?.reasons ?? []} /><p>You can change the condition, or publish with your rating.</p></div>}
     {!locked && rating === "worse-than-fair" && <label className="onboarding-agree"><input type="checkbox" required disabled={phase !== "editing"} checked={damageDescribed} onChange={event => setDamageDescribed(event.target.checked)} />I’ve described all the damage in my listing.</label>}
     <div className="form-actions">{phase === "checking" && <button type="button" className="button" onClick={() => { setSkipCheck(true); skipNow.current(); }}>Skip photo check</button>}<Link href={existing ? `/listings/${existing.id}` : "/"} className="button">Cancel</Link><button className="button primary" disabled={phase !== "editing"} type="submit">{phase === "checking" ? "Checking photos…" : phase === "saving" ? "Saving…" : looksWorse && warnedChoice === choice ? existing ? "Save anyway" : "Publish anyway" : existing ? "Save changes" : demo ? "Create preview listing" : "Publish listing"}<Icon name="arrow" size={18} /></button></div></form>
   </>;
