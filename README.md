@@ -153,6 +153,48 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
 - The model is `claude-opus-5-5` by default (set `TRUST_AGENT_MODEL` to change it).
 - Deploy needed (owner): `firebase deploy --only firestore --project aggie-furniture-plus` pushes the new rules and the `messages.createdAt` index the chat monitor queries.
 
+## AI listing suggestions
+
+Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Everything is off by default.** Preview mode never uses it. Without it, sellers fill in the form themselves.
+
+| Feature | How to turn it on |
+|---|---|
+| Title, category and description | After the suggestions pass the photo test, set `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` on the server |
+| Condition estimates and the photo check | Set `ANTHROPIC_API_KEY`. After `CLAUDE_MODEL` passes the photo test, add it to `CONDITION_TESTED_MODELS` in `src/lib/listing-suggestions-server.ts`. Read the warning below first. |
+
+- **Keep the key on the server.** Never put it in a `NEXT_PUBLIC_` variable or commit it. `npm run dev:local` ignores every setting named in `.env.local`, so set local values in the terminal instead.
+- **Daily limits (UTC):** 10 calls per student and 100 for the whole site. Failed calls count. Only the counts are saved, in `aiUsage`.
+- **Privacy:** small JPEG copies without location data are sent only when the seller taps **Suggest details** (or **Get AI estimate**), or when they publish or save new photos with the photo check on. Sellers can choose **Skip photo check** before anything is sent. The app doesn't save or log the copies or Claude's replies. Before turning this on, check how long API data is kept for the team's Claude account.
+- **Deploy the Firestore rules before the app.** They allow `conditionSource` and lock the condition once an item is reserved or sold. Keep the field in the rules while any listing uses it. Otherwise, updates to those listings will fail.
+- **Before turning on condition estimates:** the rules can't prove that Claude chose a rating. Someone could bypass the form and mark their own rating as an AI estimate. If trust scoring doesn't count condition problems for AI estimates, they could use this to avoid points. Agree on how to handle that first. Turning these features off in the app doesn't remove this risk once the rules are live.
+
+**Hosting:** create the secret first with `firebase apphosting:secrets:set ANTHROPIC_API_KEY`. Then add these settings under `env:` in `apphosting.yaml` and deploy. Never put the key itself in that file. To turn AI off, remove both settings and deploy again.
+
+```yaml
+  - variable: ANTHROPIC_API_KEY
+    secret: ANTHROPIC_API_KEY
+    availability:
+      - RUNTIME
+  # Only add this after the suggestions pass the photo test.
+  - variable: AI_LISTING_DETAILS
+    value: "on"
+    availability:
+      - RUNTIME
+```
+
+### Photo test
+
+`scripts/test-condition-ratings.mjs` compares Claude's ratings with ratings that two people agreed on in person. The final test needs exactly 40 items. Use different items to adjust the prompt. Keep the items, photos and results outside any git folder, and get the owners' written permission first. The file format is at the top of the script.
+
+```powershell
+# Only checks the items and shows the estimated cost. Nothing is sent.
+node scripts/test-condition-ratings.mjs C:\path\to\items.json
+# Makes paid calls. Needs ANTHROPIC_API_KEY in this terminal.
+node scripts/test-condition-ratings.mjs C:\path\to\items.json --run --out C:\path\to\results.json
+```
+
+To pass the condition test, at least 32 of the 40 ratings must match, with no more than 2 too high. To pass the suggestions test, at least 38 categories must be correct. A person must also check every title and description for made-up details. If the model, effort, rating guide, prompt or photo settings change, clear `CONDITION_TESTED_MODELS`, turn off detail suggestions, and test again with new items.
+
 ## Verification
 
 ```powershell
@@ -178,6 +220,13 @@ firebase.cmd emulators:exec --project demo-aggie-furniture-plus --only firestore
 ```
 
 The `demo-` project is isolated from production. The 17 emulator-backed security tests cover anonymous/non-UC Davis denial (unverified UC Davis accounts are allowed), ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
+
+The AI form tests also need the emulators, because preview mode never uses AI. They use fake Claude replies and block every non-local request. Start `npm run dev:local` in one terminal, then run this in another:
+
+```powershell
+$env:E2E_EMULATORS = '1'; $env:PLAYWRIGHT_BASE_URL = 'http://127.0.0.1:3000'
+npx.cmd playwright test listing-suggestions.spec.ts --trace off
+```
 
 To manually use the emulator-backed UI, run `npm run dev:local` (see "Run locally against emulators" above). No real university email is sent.
 
