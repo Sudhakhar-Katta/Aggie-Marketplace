@@ -5,7 +5,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, checkMessage, isStudent, isUcDavisEmail, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isStudent, isUcDavisEmail, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
@@ -38,7 +38,8 @@ interface MarketplaceContextValue {
   listings: Listing[]; saved: string[]; skipped: string[]; blocked: string[]; conversations: Conversation[];
   notice: string; notify: (message: string) => void;
   toggleSave: (id: string) => Promise<void>; skip: (id: string) => Promise<void>; resetSkipped: () => Promise<void>; unskip: (id: string) => Promise<void>;
-  saveListing: (input: ListingInput, files: File[], existing?: Listing) => Promise<string>;
+  /** The form chooses a new listing's ID, so an AI estimate can be linked to it before it's saved. */
+  saveListing: (id: string, input: ListingInput, files: File[], existing?: Listing) => Promise<string>;
   deleteListing: (listing: Listing) => Promise<void>;
   startConversation: (listing: Listing) => Promise<string>;
   transitionRequest: (conversation: Conversation, next: RequestStatus) => Promise<void>;
@@ -252,13 +253,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (demo) { persistDecision(saved, []); setSkipped([]); }
     else { await Promise.all(skipped.map(id => deleteDoc(doc(getFirebase().db, "users", uid, "skipped", id)))); setSkipped(current => current.filter(id => !skipped.includes(id))); }
   }
-  async function saveListing(input: ListingInput, files: File[], existing?: Listing) {
+  async function saveListing(id: string, input: ListingInput, files: File[], existing?: Listing) {
     requireMember();
     const error = validateListing(input); if (error) throw new Error(error);
     if (existing && existing.ownerId !== uid) throw new Error("You can only edit your own listings.");
-    if (files.length > 4 || files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) throw new Error("Use up to four JPG, PNG, or WebP photos, each under 5 MB.");
-    if (!files.length && !existing?.imageUrls.length) throw new Error("Add at least one photo of your furniture.");
-    const id = existing?.id ?? crypto.randomUUID();
+    const photoError = validatePhotos(files, Boolean(existing?.imageUrls.length)); if (photoError) throw new Error(photoError);
     let imageUrls = existing?.imageUrls ?? [];
     const uploaded: ReturnType<typeof ref>[] = [];
     try {
@@ -273,10 +272,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           }
         }
       }
-      const listing: Listing = { ...existing, ...input, title: input.title.trim(), description: input.description.trim(), dimensions: input.dimensions.trim(),
+      const listing: Listing = withConditionSource({ ...existing, ...input, title: input.title.trim(), description: input.description.trim(), dimensions: input.dimensions.trim(),
         id, ownerId: uid, ownerName: existing?.ownerName ?? (demo ? "You (preview)" : user?.displayName || "Aggie student"), imageUrls,
         createdAt: existing?.createdAt ?? Date.now(), status: existing?.status ?? "available",
-        hidden: existing?.hidden ?? false, reportCount: existing?.reportCount ?? 0 };
+        hidden: existing?.hidden ?? false, reportCount: existing?.reportCount ?? 0 }, input);
       if (demo) setListings(current => [listing, ...current.filter(item => item.id !== id)]);
       else { const { id: ignored, ...data } = listing; void ignored; await setDoc(doc(getFirebase().db, "listings", id), data); }
       notify(existing ? "Listing updated." : demo ? "Preview listing created in this browser." : "Your furniture is listed.");

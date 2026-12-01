@@ -91,6 +91,11 @@ test("create, edit and archive a local preview listing", async ({ page }) => {
   await page.getByLabel(/^Price/).fill("24.50");
   await page.getByLabel(/^Dimensions/).fill("20 × 20 × 30 in");
   await page.getByLabel("Tell us about it").fill("Comfortable study chair with a few small marks from everyday use.");
+  // New listings start without a condition, and the form can't be submitted until the seller chooses one.
+  await expect(page.getByLabel(/^Condition/)).toHaveValue("");
+  await page.getByRole("button", { name: "Create preview listing" }).click();
+  await expect(page).toHaveURL(/\/sell$/);
+  await page.getByLabel(/^Condition/).selectOption("Good");
   await page.getByRole("button", { name: "Create preview listing" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("My study chair");
   await expect(page.locator(".detail-price")).toHaveText("$24.50");
@@ -100,6 +105,64 @@ test("create, edit and archive a local preview listing", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Updated study chair");
   await page.getByRole("button", { name: "Mark as sold" }).click();
   await expect(page.getByText("Found a new home", { exact: true })).toBeVisible();
+});
+for (const width of [375, 1280]) test(`AI-estimated conditions are labeled for buyers, can be replaced, and are locked once reserved at ${width}px`, async ({ page }) => {
+  const note = "AI estimate: confirm condition with the seller";
+  const requests: string[] = [];
+  page.on("request", request => { if (request.url().includes("/api/listing-suggestions")) requests.push(request.url()); });
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto("/browse");
+  const seed = (status: string, conditionSource?: string) => page.evaluate(([status, conditionSource]) => {
+    const base = { ownerName: "Seller", title: "Flagged desk", description: "A desk for checking AI condition labels.", price: 10, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 in", imageUrls: ["/images/desk.png"], hidden: false, reportCount: 0, ...(conditionSource ? { conditionSource } : {}) };
+    localStorage.setItem("aggie-preview-v1", JSON.stringify({ listings: [{ ...base, id: "mine", ownerId: "preview-student", status, createdAt: Date.now() }, { ...base, id: "theirs", ownerId: "other-seller", title: "Another flagged desk", status: "available", createdAt: Date.now() - 1 }], saved: [], skipped: [], conversations: [], blocked: [] }));
+  }, [status, conditionSource]);
+  await seed("available", "ai-estimate");
+  await page.goto("/browse");
+  await expect(page.locator(".listing-card").filter({ hasText: "Another flagged desk" })).toContainText(note);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.goto("/discover");
+  await expect(page.locator(".swipe-stage .furniture-card")).toContainText(note);
+  await page.goto("/listings/theirs");
+  await expect(page.locator(".detail-facts")).toContainText(note);
+  await expect(page.getByText("Inspect the item before you pay.")).toBeVisible();
+
+  // Keeping the estimate keeps the label. Choosing the same rating yourself removes it.
+  await page.goto("/sell?edit=mine");
+  await expect(page.getByLabel(/^Condition/)).toHaveValue("ai-estimate");
+  await page.getByLabel("Listing title").fill("Edited flagged desk");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Edited flagged desk");
+  await expect(page.locator(".detail-facts")).toContainText(note);
+  await page.getByRole("link", { name: "Edit listing", exact: true }).click();
+  await page.getByLabel(/^Condition/).selectOption("Good");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.locator(".detail-facts")).toContainText("Good");
+  await expect(page.locator(".detail-facts")).not.toContainText(note);
+
+  // New photos need a new rating.
+  await seed("available", "ai-estimate");
+  await page.goto("/sell?edit=mine");
+  await expect(page.getByLabel(/^Condition/)).toHaveValue("ai-estimate");
+  await page.getByLabel(/^Photos/).setInputFiles("public/images/desk.png");
+  await expect(page.getByLabel(/^Condition/)).toHaveValue("");
+  await expect(page.getByLabel(/^Condition/).locator("option", { hasText: "AI estimate" })).toHaveCount(0);
+
+  // Reserved listings can still be edited, but the condition (and a flagged listing's photos) can't change.
+  await seed("reserved", "ai-estimate");
+  await page.goto("/sell?edit=mine");
+  await expect(page.getByLabel(/^Condition/)).toBeDisabled();
+  await expect(page.getByLabel(/^Photos/)).toBeDisabled();
+  await page.getByLabel("Listing title").fill("Reserved flagged desk");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reserved flagged desk");
+  await expect(page.locator(".detail-facts")).toContainText(note);
+  await seed("reserved");
+  await page.goto("/sell?edit=mine");
+  await expect(page.getByLabel(/^Condition/)).toBeDisabled();
+  await expect(page.getByLabel(/^Photos/)).toBeEnabled();
+
+  // Preview mode never contacts Claude or checks whether it's available.
+  expect(requests).toEqual([]);
 });
 test("preview messaging, purchase requests, reporting and blocking are explicit", async ({ page }) => {
   await page.goto("/listings/sample-1");

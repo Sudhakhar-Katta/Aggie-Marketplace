@@ -15,6 +15,8 @@ export interface Listing {
   price: number;
   category: Category;
   condition: Condition;
+  /** Set only when the condition is Claude's estimate from the photos. Missing when the seller chose it. */
+  conditionSource?: "ai-estimate";
   area: string;
   dimensions: string;
   imageUrls: string[];
@@ -36,7 +38,21 @@ export function afterReport(listing: Pick<Listing, "hidden" | "reportCount">): P
   const reportCount = listing.reportCount + 1;
   return { reportCount, hidden: listing.hidden || reportCount >= REPORTS_TO_HIDE };
 }
-export type ListingInput = Pick<Listing, "title" | "description" | "price" | "category" | "condition" | "area" | "dimensions">;
+export type ListingInput = Pick<Listing, "title" | "description" | "price" | "category" | "condition" | "conditionSource" | "area" | "dimensions">;
+/** Shown to buyers wherever an AI-estimated condition appears. */
+export const AI_CONDITION_NOTE = "AI estimate: confirm condition with the seller";
+/** The form's condition choice: not chosen yet, the seller's own rating, or Claude's estimate. */
+export type ConditionChoice = "" | Condition | "ai-estimate";
+/** Turns the form's choice into saved fields, or null if there's nothing to save yet. */
+export function resolveCondition(choice: ConditionChoice, estimate?: Condition): Pick<ListingInput, "condition" | "conditionSource"> | null {
+  if (choice === "ai-estimate") return estimate ? { condition: estimate, conditionSource: "ai-estimate" } : null;
+  return choice ? { condition: choice } : null;
+}
+/** Keeps the AI flag only if this save includes it. Otherwise, the field is left out, because Firestore rejects undefined. */
+export function withConditionSource(listing: Listing, input: ListingInput): Listing {
+  const { conditionSource: ignored, ...rest } = listing; void ignored;
+  return input.conditionSource ? { ...rest, conditionSource: input.conditionSource } : rest;
+}
 export interface ShoppingFilters {
   category: string;
   maxPrice: number | null;
@@ -121,6 +137,12 @@ export function validateListing(input: ListingInput): string | null {
   if (!conditions.includes(input.condition)) return "Choose the item's condition.";
   if (!areas.some(area => area === input.area)) return "Choose a general pickup area.";
   if (!input.dimensions.trim() || input.dimensions.length > 100) return "Add item dimensions (up to 100 characters).";
+  return null;
+}
+/** Checked when saving, and before photos are sent to Claude. */
+export function validatePhotos(files: Pick<File, "type" | "size">[], hasSavedPhotos: boolean): string | null {
+  if (files.length > 4 || files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) return "Use up to four JPG, PNG, or WebP photos, each under 5 MB.";
+  if (!files.length && !hasSavedPhotos) return "Add at least one photo of your furniture.";
   return null;
 }
 export function filterPriceError(filters: Pick<ShoppingFilters, 'minPrice' | 'maxPrice'>): string | null {

@@ -13,7 +13,7 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/users/$(b)/blocks/$(a));
     }
     function validListing(data) {
-      return data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'createdAt', 'acceptedConversationId', 'hidden', 'reportCount'])
+      return data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'createdAt', 'acceptedConversationId', 'hidden', 'reportCount', 'conditionSource'])
         && data.hidden is bool && data.reportCount is int && data.reportCount >= 0
         && data.ownerId is string && data.ownerName is string && data.ownerName.size() > 0 && data.ownerName.size() <= 100
         && data.title is string && data.title.size() >= 5 && data.title.size() <= 100
@@ -21,6 +21,8 @@ service cloud.firestore {
         && data.price is number && data.price >= 0 && data.price <= 10000
         && data.category in ['Seating', 'Desks & tables', 'Beds', 'Storage', 'Lighting']
         && data.condition in ['Like new', 'Good', 'Fair']
+        // Optional. Only set when the condition is an AI estimate. Keep this while any listing has the field, or updates to it will fail.
+        && data.get('conditionSource', 'ai-estimate') == 'ai-estimate'
         && data.area in ['Central Davis', 'North Davis', 'South Davis', 'West Davis', 'On campus']
         && data.dimensions is string && data.dimensions.size() > 0 && data.dimensions.size() <= 100
         && data.imageUrls is list && data.imageUrls.size() >= 1 && data.imageUrls.size() <= 4
@@ -33,7 +35,7 @@ service cloud.firestore {
     function ownerListingUpdate(id) {
       let next = request.resource.data;
       return self(resource.data.ownerId)
-        && next.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'acceptedConversationId'])
+        && next.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'price', 'category', 'condition', 'conditionSource', 'area', 'dimensions', 'imageUrls', 'status', 'acceptedConversationId'])
         && (
           (next.status == resource.data.status && !next.diff(resource.data).affectedKeys().hasAny(['acceptedConversationId']))
           || (resource.data.status == 'available' && next.status == 'sold' && !next.diff(resource.data).affectedKeys().hasAny(['acceptedConversationId']))
@@ -42,7 +44,10 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.requestStatus == 'accepted'
             && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.listingId == id
             && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.sellerId == request.auth.uid)
-        );
+        )
+        // The condition and its source can't change once an item is reserved or sold, or in the update that reserves or sells it.
+        && ((resource.data.status == 'available' && next.status == 'available')
+          || !next.diff(resource.data).affectedKeys().hasAny(['condition', 'conditionSource']));
     }
     function hasConfirmation(data, key) { return data.get(key, null) is timestamp; }
     function purchaseListingUpdate(id) {

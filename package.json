@@ -10,12 +10,13 @@
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "check:env": "node scripts/check-env.mjs",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/send-verification.test.ts tests/app-check-token.test.ts tests/trust.test.ts tests/trust-events.test.ts tests/trust-route.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/send-verification.test.ts tests/app-check-token.test.ts tests/trust.test.ts tests/trust-events.test.ts tests/trust-route.test.ts tests/listing-suggestions.test.ts tests/photo-test.test.ts",
     "test:preferences:integration": "node --experimental-strip-types --test tests/preferences.integration.test.ts",
     "test:e2e": "playwright test",
     "test:rules": "node --test tests/rules.test.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.9.0",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "motion": "latest",
