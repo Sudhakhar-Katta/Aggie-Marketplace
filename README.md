@@ -189,6 +189,22 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
 
 Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Everything is off by default.** Preview mode never uses it. Without it, sellers fill in the form themselves.
 
+**What sellers see:** a short title, a category and a description of up to 5 short bullets, which they can use or copy. With condition estimates on, they also see a suggested condition and any reasons for it. They can change or ignore every suggestion. Claude never suggests a price, size or pickup area.
+
+**These changes apply even when AI is off:**
+- Sellers must choose a condition for each new listing. None is preselected.
+- Listing pages tell buyers to inspect the item before they pay.
+- Sellers can't change the condition once an item is reserved or sold. The form blocks this, and the new Firestore rules also enforce it once they're deployed.
+
+**Status (2026-12-01)**
+- **Built:** the full feature is in [PR #11](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/11) and is also combined with other work in draft [PR #12](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/12). It hasn't been merged or deployed, and AI is off.
+- **Tested:** automated tests use fake Claude replies (see **Verification**). Six real calls also worked in a local copy, but that's too few to show accuracy.
+- **Before merging:** it still needs a review, and the team needs to agree on the three changes above.
+- **Before turning on suggestions or condition estimates:** each part must pass the photo test. That hasn't been run. It needs items, the owners' written permission, people to rate the items and approval for paid calls. We also haven't checked whether the live site can use the saved key or how long Claude keeps API data.
+- **Before turning on condition estimates:** [PR #10](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/10) must be live, so trust scoring handles AI estimates correctly. The new rules must be live too.
+- **Not tested:** real calls for items with obvious wear, calls with several photos or a fallback model, signed-in use on the live site, Safari, and real screen readers.
+- **Not included:** price suggestions.
+
 | Feature | How to turn it on |
 |---|---|
 | Title, category and description | After the suggestions pass the photo test, set `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` on the server |
