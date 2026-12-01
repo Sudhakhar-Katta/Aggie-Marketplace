@@ -66,14 +66,20 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
     stats = {"rescored": 0, "reviewed": 0, "skipped": 0, "errors": 0}
     to_review = []
     for uid in store.pending():
-        subject = store.subject(uid) or {"uid": uid, "createdAt": now}
-        events = store.events_for(uid)
-        score = score_user({"uid": uid, "createdAt": subject.get("createdAt", now)}, events, now)
-        store.write_score(uid, {**score_document(score, subject.get("displayName"), source="simulator" if subject.get("demo") else "app"),
-                                "signals": score["signals"]})
-        store.clear_pending(uid)
+        try:
+            subject = store.subject(uid) or {"uid": uid, "createdAt": now}
+            previous = store.finding(uid)
+            events = store.events_for(uid)
+            score = score_user({"uid": uid, "createdAt": subject.get("createdAt", now)}, events, now)
+            store.write_score(uid, {**score_document(score, subject.get("displayName"), source="simulator" if subject.get("demo") else "app"),
+                                    "signals": score["signals"]})
+            store.clear_pending(uid)  # last, so a student who fails above stays queued for the next pass
+        except Exception as error:
+            stats["errors"] += 1
+            log(f"  ! {uid}: rescoring failed: {error}")
+            continue
         stats["rescored"] += 1
-        if needs_review(score, store.finding(uid)):
+        if needs_review(score, previous):
             to_review.append((score, events, subject))
     to_review.sort(key=lambda item: -item[0]["score"])
     for index, (score, events, subject) in enumerate(to_review):

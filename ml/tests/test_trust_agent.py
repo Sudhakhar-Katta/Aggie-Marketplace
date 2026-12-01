@@ -175,6 +175,23 @@ def test_a_failed_chat_read_only_delays_that_student(sim):
     assert failing in store.findings and not store.pending()
 
 
+@pytest.mark.parametrize("method", ["subject", "events_for", "finding"])
+def test_a_failed_read_while_rescoring_leaves_that_student_queued(sim, method):
+    store = SimStore(sim)
+    failing, others = queue_three_flagged(store)
+    attempts = fail_read(store, method, failing)
+    client, logs = FakeClient([FINDING]), []
+    stats = agent.run_once(store, TrustReviewer(client=client), now=SIM_EPOCH, log=logs.append)
+    assert stats == {"rescored": 2, "reviewed": 2, "skipped": 0, "errors": 1}
+    assert set(store.findings) == others and len(client.calls) == 2
+    assert any(failing in line and "read timed out" in line for line in logs)
+    assert attempts == [failing] and store.pending() == [failing]
+    delattr(store, method)  # the read works again
+    again = agent.run_once(store, TrustReviewer(client=client), now=SIM_EPOCH, log=logs.append)
+    assert again == {"rescored": 1, "reviewed": 1, "skipped": 0, "errors": 0}
+    assert failing in store.findings and not store.pending()
+
+
 def test_the_pass_continues_when_the_student_cannot_be_queued_again(sim):
     store = SimStore(sim)
     failing, others = queue_three_flagged(store)
