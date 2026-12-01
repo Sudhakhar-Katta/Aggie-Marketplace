@@ -6,7 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
 test.skip(!process.env.E2E_EMULATORS, "Needs the local emulators (npm run dev:local).");
 
 type Reply = { status?: number; body: unknown };
-const suggestion = (rating: string, reasons = ["Light scratches on the top"], details: object = { title: "Brown desk with two drawers", category: "Desks & tables", description: "Brown desk with two drawers and light scratches on the top." }): Reply =>
+const bullets = "• Brown wood-look finish\n• Two drawers on the right\n• Light scratches on the top";
+const suggestion = (rating: string, reasons = ["Light scratches on the top"], details: object = { title: "Brown desk with two drawers", category: "Desks & tables", description: bullets }): Reply =>
   ({ body: { photoProblem: "none", details, condition: { rating, reasons } } });
 
 /** Signs in a new student, fakes the AI route and opens the form. `calls` holds each request's body. */
@@ -60,7 +61,7 @@ test("suggestions only fill empty fields, and a double tap makes one call with s
   await page.getByLabel("Listing title").fill("My own title");
   await page.getByLabel("Category").selectOption("Storage");
   send(suggestion("Good"));
-  await expect(page.getByLabel("Tell us about it")).toHaveValue(/Brown desk with two drawers/);
+  await expect(page.getByLabel("Tell us about it")).toHaveValue(bullets);
   await expect(page.getByLabel("Listing title")).toHaveValue("My own title");
   await expect(page.getByLabel("Category")).toHaveValue("Storage");
   await expect(condition(page)).toHaveValue("");
@@ -76,6 +77,34 @@ test("suggestions only fill empty fields, and a double tap makes one call with s
   expect(calls[0].photos[0].startsWith("/9j/")).toBe(true); // JPEG
   expect(Math.max(size[0], size[1])).toBe(1200);
   expect(size[2]).toBeLessThanOrEqual(1024 * 1024);
+});
+
+for (const width of [375, 1280]) test(`suggestions are easy to read, copy and use at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openForm(page, () => suggestion("Good", ["Light scratches on the top", "Small chip on one corner"]));
+  await addPhoto(page);
+  await fillDetails(page, "My own title");
+  await page.getByRole("button", { name: "Suggest details" }).click();
+  const box = page.getByRole("status").filter({ hasText: "Suggested description" });
+  // The seller already wrote a title and description, so only the category was added.
+  await expect(box).toContainText("Added to your listing: category.");
+  const text = box.getByText("• Brown wood-look finish");
+  expect(await text.evaluate(element => (element as HTMLElement).innerText)).toBe(bullets); // Each point is on its own line.
+  await expect(box.getByRole("listitem")).toHaveText(["Light scratches on the top", "Small chip on one corner"]);
+  await expect(box).not.toContainText(";");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await box.getByRole("button", { name: "Copy" }).click();
+  await expect(page.getByText("Description copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(bullets);
+  await box.getByRole("button", { name: "Use this description" }).click();
+  await expect(page.getByLabel("Tell us about it")).toHaveValue(bullets);
+  await expect(page.getByText("Added to your listing: category and description.")).toBeVisible();
+  // Buyers see each point on its own line.
+  await condition(page).selectOption("Good");
+  await submit(page).click();
+  await published(page);
+  expect(await page.locator(".detail-description").evaluate(element => (element as HTMLElement).innerText.trim())).toBe(bullets);
 });
 
 test("choosing the AI estimate labels the listing, and new photos clear it", async ({ page }) => {
@@ -181,7 +210,8 @@ test("worse than Fair always needs the damage box, and can't be used as an estim
   await fillDetails(page);
   await page.getByLabel("Skip photo check").check();
   await page.getByRole("button", { name: "Suggest details" }).click();
-  await expect(page.getByText("worse than Fair (Broken leg)")).toBeVisible();
+  await expect(page.getByText("Suggested condition: worse than Fair")).toBeVisible();
+  await expect(page.locator(".suggestions").getByRole("listitem")).toHaveText(["Broken leg"]);
   await expect(condition(page).locator("option", { hasText: "AI estimate" })).toHaveCount(0);
   await condition(page).selectOption("Fair");
   await submit(page).click();
@@ -359,7 +389,8 @@ test("a failed retry keeps the last result and its damage box", async ({ page })
   await expect(page).toHaveURL(/\/sell$/);
   finish({ status: 429, body: { error: "You've reached today's limit for AI suggestions. You can still fill in the form yourself." } });
   await expect(page.getByText("The last result is still shown below.")).toBeVisible();
-  await expect(page.getByText("worse than Fair (Broken leg)").first()).toBeVisible();
+  await expect(page.getByText("Suggested condition: worse than Fair")).toBeVisible();
+  await expect(page.locator(".suggestions").getByRole("listitem")).toHaveText(["Broken leg"]);
   await submit(page).click();
   await expect(page).toHaveURL(/\/sell$/);
   await expect(box).toBeVisible();
