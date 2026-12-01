@@ -5,7 +5,7 @@ FirestoreStore the app's Firestore: the local emulator by default, the real proj
 
 Collections (all admin-read-only in firestore.rules, written only by trusted server code):
   trustEvents/{id}       events, written by /api/trust/events (or seed)
-  trustQueue/{uid}       "rescore this student", written next to each event
+  trustQueue/{uid}       "rescore this student", written next to each event, and by the agent when it can't load their chats
   trustSubjects/{uid}    displayName + account createdAt, so scoring needs no Auth lookups
   trustScores/{uid}      rule-based score (score_document)
   trustFindings/{uid}    Claude's finding + the moderator's decision
@@ -39,6 +39,9 @@ class SimStore:
 
     def clear_pending(self, uid: str) -> None:
         self.queue = [u for u in self.queue if u != uid]
+
+    def write_pending(self, uid: str, doc: dict) -> None:
+        self.queue.append(uid)
 
     def subject(self, uid: str) -> dict | None:
         return self.subjects.get(uid)
@@ -101,6 +104,9 @@ class FirestoreStore:
 
     def clear_pending(self, uid: str) -> None:
         self.db.document(f"trustQueue/{uid}").delete()
+
+    def write_pending(self, uid: str, doc: dict) -> None:
+        self.db.document(f"trustQueue/{uid}").set(doc)
 
     def subject(self, uid: str) -> dict | None:
         snap = self.db.document(f"trustSubjects/{uid}").get()

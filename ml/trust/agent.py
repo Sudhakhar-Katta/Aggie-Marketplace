@@ -81,7 +81,16 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
         if limit is not None and index >= limit:
             stats["skipped"] += 1
             continue
-        context = review_context(store, uid, score, events)
+        try:
+            context = review_context(store, uid, score, events)
+        except Exception as error:  # one failed read must not stop the pass
+            stats["errors"] += 1
+            log(f"  ! {uid}: not reviewed, couldn't load their chats: {error}")
+            try:  # this pass already read the queue, so the retry happens next pass
+                store.write_pending(uid, {"queuedAt": now, "demo": bool(subject.get("demo"))})
+            except Exception as queue_error:
+                log(f"  ! {uid}: couldn't be queued again: {queue_error}")
+            continue
         if dry_run or reviewer is None:
             from .reviewer import build_review_messages
             text = "\n".join(b["text"] for b in build_review_messages(context)[0]["content"] if b["type"] == "text")
