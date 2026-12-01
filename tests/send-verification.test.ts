@@ -3,14 +3,16 @@ import { registerHooks } from "node:module";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { FieldValue } from "firebase-admin/firestore";
 
-// Runs the real route handler with stand-ins for Firebase Admin, Firestore and Resend.
+// Runs the real route handlers (sending the email, and a moderator's bypass) with stand-ins for Firebase Admin, Firestore and Resend.
 const stubs: Record<string, string> = {
   "resend": "data:text/javascript,export class Resend { emails = { send: email => globalThis.sendStub(email) } }",
   "@/lib/firebase-admin": "data:text/javascript,export const adminServices = () => globalThis.adminStub",
   "@/lib/domain": new URL("../src/lib/domain.ts", import.meta.url).href,
+  "@/lib/bot-check-bypass": new URL("../src/lib/bot-check-bypass.ts", import.meta.url).href,
 };
 registerHooks({ resolve: (specifier, context, next) => stubs[specifier]?.startsWith("data:") ? { url: stubs[specifier], shortCircuit: true } : next(stubs[specifier] ?? specifier, context) });
 const { POST } = await import("../src/app/api/auth/send-verification/route.ts");
+const { POST: allowStudent } = await import("../src/app/api/admin/bot-check-bypass/route.ts");
 
 type Data = Record<string, unknown>;
 type SendResult = { error: { name: string; message: string; statusCode: number | null } | null };
@@ -24,24 +26,40 @@ let sendResult: () => Promise<SendResult>;
 let appCheckCalls: [string, unknown][];
 let appCheckResult: () => Promise<{ alreadyConsumed?: boolean }>;
 let logs: string[];
+/** Who each moderator-route token belongs to, and the accounts it can find by email. */
+let callers: Record<string, { uid: string; email: string; email_verified: boolean }>;
+let students: Record<string, { uid: string; emailVerified: boolean }>;
 const env = { ...process.env }, log = console.error, info = console.info;
 const refused = (name: string, statusCode: number | null) => async () => ({ error: { name, message: "refused", statusCode } });
 
+type Query = { run: () => { size: number; docs: { get: (field: string) => unknown }[] } };
 function fakeDb() {
+  let nextId = 0;
+  const snapshot = ({ path }: { path: string }) => ({ exists: store.has(path), get: (field: string) => store.get(path)?.[field] });
   const ref = (path: string) => ({
     path,
+    get: async () => snapshot({ path }),
     delete: async () => { store.delete(path); },
-    update: async (value: { count: FieldValue }) => {
-      assert.ok(value.count.isEqual(FieldValue.increment(-1)));
-      store.set(path, { ...store.get(path), count: (store.get(path)!.count as number) - 1 });
+    update: async ({ count, sent }: { count?: FieldValue; sent?: FieldValue }) => {
+      const data = store.get(path)!;
+      if (sent) { assert.ok(sent.isEqual(FieldValue.arrayUnion(uid))); store.set(path, { ...data, sent: [...data.sent as string[], uid] }); return; }
+      assert.ok(count!.isEqual(FieldValue.increment(-1)));
+      store.set(path, { ...data, count: (data.count as number) - 1 });
     },
   });
-  const snapshot = ({ path }: { path: string }) => ({ get: (field: string) => store.get(path)?.[field] });
+  const query = (name: string, filters: [string, unknown][]) => {
+    const run = () => {
+      const docs = [...store.keys()].filter(path => path.startsWith(`${name}/`) && filters.every(([field, value]) => store.get(path)![field] === value)).map(path => snapshot({ path }));
+      return { size: docs.length, docs };
+    };
+    const where = (field: string, operator: string, value: unknown): object => { assert.equal(operator, "=="); return query(name, [...filters, [field, value]]); };
+    return { where, run, get: async () => run() };
+  };
   return {
     doc: ref,
-    collection: (name: string) => ({ doc: (id: string) => ref(`${name}/${id}`) }),
+    collection: (name: string) => ({ doc: (id = `auto-${nextId++}`) => ref(`${name}/${id}`), where: query(name, []).where }),
     runTransaction: (run: (tx: object) => unknown) => run({
-      get: async (target: { path: string }) => snapshot(target),
+      get: async (target: { path: string } | Query) => "run" in target ? target.run() : snapshot(target),
       getAll: async (...targets: { path: string }[]) => targets.map(snapshot),
       set: ({ path }: { path: string }, value: Data) => { store.set(path, value); },
     }),
@@ -54,15 +72,21 @@ beforeEach(() => {
   uid = "u1"; store = new Map(); sent = [];
   sendResult = async () => ({ error: null });
   appCheckCalls = []; appCheckResult = async () => ({}); logs = [];
+  callers = { mod: { uid: "mod", email: "mod@ucdavis.edu", email_verified: true } };
+  students = { "aggie@ucdavis.edu": { uid: "u1", emailVerified: false } };
   Object.assign(globalThis, {
     sendStub: (email: (typeof sent)[number]) => { sent.push(email); return sendResult(); },
     adminStub: {
       auth: {
         verifyIdToken: async (token: string, checkRevoked?: boolean) => {
           if (token === "bad" || (token === "revoked" && checkRevoked)) throw new Error("bad token");
-          return { uid };
+          return callers[token] ?? { uid };
         },
         getUser: async () => account,
+        getUserByEmail: async (email: string) => {
+          if (!students[email]) throw Object.assign(new Error("no user"), { code: "auth/user-not-found" });
+          return students[email];
+        },
         generateEmailVerificationLink: async () => LINK,
       },
       db: fakeDb(),
@@ -71,6 +95,7 @@ beforeEach(() => {
   });
   delete process.env.FIREBASE_AUTH_EMULATOR_HOST;
   delete process.env.APP_CHECK_MODE;
+  delete process.env.BOT_CHECK_CONTACT_EMAIL;
   process.env.RESEND_API_KEY = "test-key"; process.env.RESEND_FROM_EMAIL = "Test <test@example.test>";
   console.error = () => {};
   console.info = (...args: unknown[]) => { logs.push(args.join(" ")); };
@@ -237,4 +262,112 @@ test("bot check: requests refused for another reason don't use up a token", asyn
   delete process.env.RESEND_API_KEY;
   assert.equal((await post("good", "fresh-token")).status, 503);
   assert.equal(appCheckCalls.length, 0);
+});
+
+async function allow(token: string | undefined, body: unknown = { email: "aggie@ucdavis.edu" }) {
+  const response = await allowStudent(new Request("http://localhost/api/admin/bot-check-bypass", { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  return { status: response.status, error: (await response.json()).error as string | undefined };
+}
+const grants = () => [...store].filter(([path]) => path.startsWith("botCheckBypasses/")).map(([, data]) => data);
+
+test("bypass: only verified moderators can allow a student", async () => {
+  store.set("admins/unverified", {}); store.set("admins/gmail", {});
+  callers.member = { uid: "member", email: "member@ucdavis.edu", email_verified: true };
+  callers.unverified = { uid: "unverified", email: "unverified@ucdavis.edu", email_verified: false };
+  callers.gmail = { uid: "gmail", email: "someone@gmail.com", email_verified: true };
+  assert.equal((await allow(undefined)).status, 401);
+  for (const token of ["bad", "revoked"]) assert.equal((await allow(token)).status, 401, token);
+  for (const token of ["member", "unverified", "gmail", "mod"]) assert.equal((await allow(token)).status, 403, token); // mod has no admins document yet
+  assert.equal(grants().length, 0);
+});
+
+test("bypass: needs an unverified account with a UC Davis email, and records who allowed whom, and when", async () => {
+  store.set("admins/mod", {});
+  for (const body of ["not json", "null", {}, { email: 5 }, { email: "someone@gmail.com" }]) assert.equal((await allow("mod", body)).status, 400, JSON.stringify(body));
+  assert.equal((await allow("mod", { email: "nobody@ucdavis.edu" })).status, 404);
+  students["done@ucdavis.edu"] = { uid: "done", emailVerified: true };
+  assert.equal((await allow("mod", { email: "done@ucdavis.edu" })).status, 409);
+  assert.equal(grants().length, 0);
+  assert.equal((await allow("mod", { email: " Aggie@UCDavis.edu " })).status, 200);
+  const now = Date.now();
+  assert.deepEqual(grants(), [{ uid: "u1", grantedBy: "mod", grantedAt: now, expiresAt: now + DAY, day: "2026-12-01" }]);
+});
+
+test("bypass: each moderator can allow 10 students per UTC day", async () => {
+  store.set("admins/mod", {}); store.set("admins/mod2", {});
+  callers.mod2 = { uid: "mod2", email: "mod2@ucdavis.edu", email_verified: true };
+  for (let i = 0; i < 10; i++) assert.equal((await allow("mod")).status, 200, `grant ${i + 1}`);
+  const { status, error } = await allow("mod");
+  assert.equal(status, 429);
+  assert.match(error!, /today \(10\).*tomorrow/);
+  assert.equal(grants().length, 10);
+  assert.equal((await allow("mod2")).status, 200);
+  mock.timers.tick(DAY);
+  assert.equal((await allow("mod")).status, 200);
+});
+
+test("bypass: lets that one account past the bot check for 24 hours, and the email limits still apply", async () => {
+  process.env.APP_CHECK_MODE = "enforce";
+  store.set("admins/mod", {});
+  assert.equal((await allow("mod")).status, 200);
+  uid = "someone-else"; account = { email: "other@ucdavis.edu", emailVerified: false };
+  assert.equal((await post()).status, 403);
+  uid = "u1"; account = { email: "aggie@ucdavis.edu", emailVerified: false };
+  assert.equal((await post()).status, 200);
+  assert.ok(logs.some(line => /app-check missing/.test(line)) && logs.some(line => /moderator bypass/.test(line)));
+  assert.ok(!logs.some(line => /u1|aggie@/.test(line)));
+  assert.equal((await post()).status, 429, "the cooldown still applies");
+  for (let i = 0; i < 4; i++) { mock.timers.tick(MINUTE); assert.equal((await post()).status, 200); }
+  mock.timers.tick(MINUTE);
+  assert.match((await post()).error!, /this address today/);
+  mock.timers.tick(DAY);
+  assert.equal((await post()).status, 403, "it ends after 24 hours");
+});
+
+test("refused students: a contact gets one plain-text email per account and 5 a day, on top of the 90", async () => {
+  process.env.APP_CHECK_MODE = "enforce";
+  process.env.BOT_CHECK_CONTACT_EMAIL = "contact@example.test";
+  const refuse = async (i: number) => { uid = `u${i}`; account = { email: `student${i}@ucdavis.edu`, emailVerified: false }; return post(); };
+  for (let i = 0; i < 5; i++) {
+    const { status, error } = await refuse(i);
+    assert.equal(status, 403);
+    assert.match(error!, /refresh the page.*We've also emailed a site admin/);
+  }
+  assert.equal(sent.length, 5);
+  assert.deepEqual([...new Set(sent.map(email => email.to))], ["contact@example.test"]);
+  assert.ok(sent[0].text.includes("student0@ucdavis.edu") && sent[0].text.includes("/admin") && sent[0].html === undefined);
+  assert.match((await refuse(0)).error!, /We've also emailed/, "the same account isn't emailed about twice, but is still told");
+  assert.match((await refuse(5)).error!, /ask the site admin for help/);
+  assert.equal(sent.length, 5);
+  assert.deepEqual([...store.keys()], ["emailVerifications/refused"], "no cooldown, inbox or site count");
+  mock.timers.tick(DAY);
+  assert.match((await refuse(5)).error!, /We've also emailed/);
+  assert.equal(sent.length, 6);
+});
+
+test("refused students are never told an admin was emailed unless that email was sent", async () => {
+  process.env.APP_CHECK_MODE = "enforce";
+  assert.match((await post()).error!, /ask the site admin for help/, "no contact set");
+  assert.equal(store.size, 0);
+  process.env.BOT_CHECK_CONTACT_EMAIL = "contact@example.test";
+  for (const failure of [refused("application_error", 500), async () => { throw new Error("network"); }]) {
+    sendResult = failure; store.clear(); sent = [];
+    for (let i = 0; i < 2; i++) {
+      const { status, error } = await post();
+      assert.equal(status, 403);
+      assert.match(error!, /ask the site admin for help/);
+    }
+    assert.equal(sent.length, 1, "a failed email isn't retried that day");
+  }
+});
+
+test("report mode and fresh tokens never email the contact or look for a bypass", async () => {
+  process.env.BOT_CHECK_CONTACT_EMAIL = "contact@example.test";
+  process.env.APP_CHECK_MODE = "report";
+  assert.equal((await post()).status, 200);
+  mock.timers.tick(MINUTE);
+  process.env.APP_CHECK_MODE = "enforce";
+  assert.equal((await post("good", "fresh-token")).status, 200);
+  assert.deepEqual(sent.map(email => email.to), ["aggie@ucdavis.edu", "aggie@ucdavis.edu"]);
+  assert.ok(!store.has("emailVerifications/refused") && !logs.some(line => line.includes("bypass")));
 });
