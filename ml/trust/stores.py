@@ -17,9 +17,15 @@ from __future__ import annotations
 
 import hashlib
 import os
+from datetime import timedelta
 from typing import Any
 
 from .sim_context import simulate_context
+
+MESSAGES_PER_PASS = 500
+# A message can be saved slightly after one with the same or a later server time. Waiting gives every message time
+# to appear before the chat monitor moves past it.
+SETTLE_TIME = timedelta(seconds=10)
 
 
 class SimStore:
@@ -135,8 +141,9 @@ class FirestoreStore:
         return sorted(({"id": d.id, **d.to_dict()} for d in query.stream()), key=lambda c: c.get("createdAt", 0), reverse=True)
 
     def messages_for(self, conversation_id: str) -> list[dict]:
-        query = self.db.collection(f"conversations/{conversation_id}/messages").order_by("createdAt")
-        return [{"id": d.id, **d.to_dict()} for d in query.stream()]
+        """Oldest first, in the order the server saved them. createdAt comes from the sender's browser, so it only breaks ties."""
+        docs = self.db.collection(f"conversations/{conversation_id}/messages").stream()
+        return [{"id": d.id, **d.to_dict()} for d in sorted(docs, key=lambda d: (d.create_time, d.get("createdAt")))]
 
     def listing(self, conversation: dict) -> dict | None:
         snap = self.db.document(f"listings/{conversation['listingId']}").get()
@@ -145,25 +152,38 @@ class FirestoreStore:
         return conversation.get("demoListing")  # simulated conversations carry their (fictional) listing inline
 
     # ---- chat monitor ----
-    def chat_cursor(self) -> int | None:
-        snap = self.db.document("trustAgent/state").get()
-        return (snap.to_dict() or {}).get("chatCursor") if snap.exists else None
+    def chat_cursor(self) -> dict | None:
+        """The last message checked: its sentAt and path. The old chatCursor is ignored because it came from students' clocks."""
+        return (self.db.document("trustAgent/state").get().to_dict() or {}).get("chatPosition")
+
+    def start_chat_cursor(self) -> None:
+        self.set_chat_cursor({"sentAt": self._firestore.SERVER_TIMESTAMP, "path": None})
 
     def chat_retries(self) -> dict[str, list[str]]:
         """Unchecked message ids by conversation, for chats whose last check failed."""
         state = self.db.document("trustAgent/state").get().to_dict() or {}
         return {r["conversationId"]: r["messageIds"] for r in state.get("chatRetries", [])}
 
-    def set_chat_cursor(self, value: int, retries: dict[str, list[str]] | None = None) -> None:
+    def set_chat_cursor(self, value: dict, retries: dict[str, list[str]] | None = None) -> None:
         """Saved together, so the cursor never moves past messages that still need checking. The retries are a list
         because merge=True replaces lists, but keeps old keys in maps."""
-        self.db.document("trustAgent/state").set({"chatCursor": value, "chatRetries": [
+        self.db.document("trustAgent/state").set({"chatPosition": value, "chatRetries": [
             {"conversationId": cid, "messageIds": ids} for cid, ids in (retries or {}).items()]}, merge=True)
 
-    def new_messages(self, since: int) -> list[dict]:
-        """Messages created after `since` across all conversations (needs the messages.createdAt collection-group index)."""
-        query = self.db.collection_group("messages").where("createdAt", ">", since).order_by("createdAt").limit(500)
-        return [{"id": d.id, "conversationId": d.reference.parent.parent.id, **d.to_dict()} for d in query.stream()]
+    def new_messages(self, cursor: dict) -> tuple[list[dict], dict]:
+        """The next messages after `cursor` across all conversations, in server order, and the cursor after them
+        (needs the messages.sentAt collection-group index). Messages from before sentAt was added are never included."""
+        settled = self.db.document("trustAgent/state").get().read_time - SETTLE_TIME  # the server's clock, not this computer's
+        # sentAt is in milliseconds, so messages can share one. The path decides their order.
+        after = {"sentAt": cursor["sentAt"]}
+        if cursor["path"]:
+            after["__name__"] = self.db.document(cursor["path"])
+        query = (self.db.collection_group("messages").where("sentAt", "<=", settled)
+                 .order_by("sentAt").order_by("__name__").start_after(after).limit(MESSAGES_PER_PASS))
+        docs = list(query.stream())
+        if docs:
+            cursor = {"sentAt": docs[-1].get("sentAt"), "path": docs[-1].reference.path}
+        return [{"id": d.id, "conversationId": d.reference.parent.parent.id, **d.to_dict()} for d in docs], cursor
 
     def conversation(self, conversation_id: str) -> dict | None:
         snap = self.db.document(f"conversations/{conversation_id}").get()

@@ -133,9 +133,9 @@ def run_chat_pass(store, monitor, now: int | None = None, log=print) -> int:
     now = now or int(time.time() * 1000)
     cursor = store.chat_cursor()
     if cursor is None:
-        store.set_chat_cursor(now)
+        store.start_chat_cursor()
         return 0
-    fresh = store.new_messages(cursor)
+    fresh, cursor = store.new_messages(cursor)
     retries = store.chat_retries()
     unchecked = {cid: set(ids) for cid, ids in retries.items()}
     for m in fresh:
@@ -162,7 +162,7 @@ def run_chat_pass(store, monitor, now: int | None = None, log=print) -> int:
             continue
         total += len(flags)
     if fresh or retries:
-        store.set_chat_cursor(max((m["createdAt"] for m in fresh), default=cursor), failed)
+        store.set_chat_cursor(cursor, failed)
     return total
 
 

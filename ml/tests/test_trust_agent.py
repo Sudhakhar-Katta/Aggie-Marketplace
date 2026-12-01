@@ -1,11 +1,15 @@
 """The agent loop and the Claude layer, with a fake Anthropic client (no network, no API key)."""
 
+import os
+import time
+from datetime import timedelta
+from uuid import uuid4
 import json
 from types import SimpleNamespace
 
 import pytest
 
-from ml.trust import agent
+from ml.trust import agent, stores
 from ml.trust.chat_monitor import ChatMonitor, build_chat_messages
 from ml.trust.reviewer import FINDING_SCHEMA, ReviewError, TrustReviewer, build_review_messages, parse_finding
 from ml.trust.sim_context import simulate_context
@@ -233,7 +237,7 @@ class FakeChats:
     Set `fail` to (method, chat id) to make that step fail for one chat."""
 
     def __init__(self, *chat_ids):
-        self.messages = {cid: [{"id": f"{cid}1", "senderId": "s", "text": "Hi", "createdAt": n}] for n, cid in enumerate(chat_ids, 1)}
+        self.messages = {cid: [{"id": f"{cid}1", "senderId": "s", "text": "Hi", "createdAt": 1, "sentAt": n}] for n, cid in enumerate(chat_ids, 1)}
         self.cursor, self.retries, self.saved, self.checks, self.fail = 0, {}, [], [], None
 
     def step(self, method, cid):
@@ -249,9 +253,9 @@ class FakeChats:
     def set_chat_cursor(self, value, retries=None):
         self.cursor, self.retries = value, retries or {}
 
-    def new_messages(self, since):
-        fresh = [{**m, "conversationId": cid} for cid, messages in self.messages.items() for m in messages if m["createdAt"] > since]
-        return sorted(fresh, key=lambda m: m["createdAt"])
+    def new_messages(self, cursor):
+        fresh = [{**m, "conversationId": cid} for cid, messages in self.messages.items() for m in messages if m["sentAt"] > cursor]
+        return sorted(fresh, key=lambda m: m["sentAt"]), max((m["sentAt"] for m in fresh), default=cursor)
 
     def conversation(self, cid):
         self.step("conversation", cid)
@@ -286,7 +290,7 @@ def test_a_failed_chat_does_not_stop_the_others_and_only_it_is_retried(method):
     assert {cid for cid, _ in chats.checks} <= {"b"} and chats.cursor == 3
     # It works again: the message that failed is checked together with b's new one, once.
     chats.fail = None
-    chats.messages["b"].append({"id": "b2", "senderId": "s", "text": "Hello?", "createdAt": 4})
+    chats.messages["b"].append({"id": "b2", "senderId": "s", "text": "Hello?", "createdAt": 1, "sentAt": 4})
     chats.checks.clear()
     assert agent.run_chat_pass(chats, chats, log=logs.append) == 2
     assert chats.checks == [("b", ["b1", "b2"])] and chats.saved == ["a1", "c1", "b1", "b2"] and chats.cursor == 4
@@ -314,6 +318,84 @@ def test_chat_flag_ids_always_fit_firestores_limit():
     assert saved[:2] == ["c_m1", f"c_{fits}"]  # ids that fit don't change
     assert all(len(flag_id.encode()) <= 1500 for flag_id in saved)
     assert saved[2] == saved[4] and len(set(saved)) == 4  # the same on retries, different for each message
+
+
+@pytest.fixture
+def firestore_store(monkeypatch):
+    """A FirestoreStore on an empty emulator project, with no wait for new messages. Skipped without the emulator."""
+    pytest.importorskip("google.cloud.firestore")
+    if not os.environ.get("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("needs the Firestore emulator")
+    monkeypatch.setattr(stores, "SETTLE_TIME", timedelta(0))
+    return FirestoreStore(env={**os.environ, "GCLOUD_PROJECT": f"demo-trust-test-{uuid4().hex[:8]}"})
+
+
+def send_messages(store, *messages):
+    """Save (chat, message id, createdAt) messages in one commit, so they all get the same server time."""
+    time.sleep(0.01)  # server times are in milliseconds, so this makes them later than the last commit's
+    batch = store.db.batch()
+    for cid, mid, created_at in messages:
+        batch.set(store.db.document(f"conversations/{cid}/messages/{mid}"),
+                  {"senderId": "s", "text": mid, "createdAt": created_at, "sentAt": store._firestore.SERVER_TIMESTAMP})
+    batch.commit()
+
+
+def read_new(store, cursor):
+    messages, cursor = store.new_messages(cursor)
+    return [m["id"] for m in messages], cursor
+
+
+def test_firestore_new_messages_ignore_the_senders_clock(firestore_store):
+    store = firestore_store
+    store.db.document("trustAgent/state").set({"chatCursor": 9_000_000_000_000_000})  # moved by a far-future message in the old version
+    store.db.document("conversations/a/messages/existing").set({"senderId": "s", "text": "Hi", "createdAt": 1})  # from before sentAt
+    assert store.chat_cursor() is None
+    store.start_chat_cursor()
+    cursor = store.chat_cursor()
+    assert read_new(store, cursor) == ([], cursor)
+    send_messages(store, ("a", "future", 9_000_000_000_000_000))
+    ids, cursor = read_new(store, cursor)
+    assert ids == ["future"]
+    store.set_chat_cursor(cursor, {})
+    assert store.chat_cursor() == cursor  # saved exactly, so nothing is repeated or missed
+    send_messages(store, ("b", "ordinary", 1_800_000_000_000))
+    send_messages(store, ("b", "backdated", 1))
+    ids, cursor = read_new(store, store.chat_cursor())
+    assert ids == ["ordinary", "backdated"]
+    assert read_new(store, cursor) == ([], cursor)
+
+
+def test_firestore_new_messages_with_the_same_time_are_all_read_once(firestore_store, monkeypatch):
+    store = firestore_store
+    monkeypatch.setattr(stores, "MESSAGES_PER_PASS", 2)
+    store.start_chat_cursor()
+    send_messages(store, *[(cid, mid, 1) for cid in ("b", "a") for mid in ("m2", "m1")], ("c", "m1", 1))
+    pages, cursor = [], store.chat_cursor()
+    for _ in range(4):
+        messages, cursor = store.new_messages(cursor)
+        pages.append([(m["conversationId"], m["id"]) for m in messages])
+    assert pages == [[("a", "m1"), ("a", "m2")], [("b", "m1"), ("b", "m2")], [("c", "m1")], []]
+
+
+def test_firestore_new_messages_wait_until_earlier_ones_are_saved(firestore_store, monkeypatch):
+    store = firestore_store
+    store.start_chat_cursor()
+    cursor = store.chat_cursor()
+    send_messages(store, ("a", "m1", 1))
+    monkeypatch.setattr(stores, "SETTLE_TIME", timedelta(seconds=30))
+    assert read_new(store, cursor) == ([], cursor)  # too new; the cursor doesn't move past it
+    monkeypatch.setattr(stores, "SETTLE_TIME", timedelta(0))
+    assert read_new(store, cursor)[0] == ["m1"]
+
+
+def test_firestore_chat_history_is_in_server_order(firestore_store):
+    store = firestore_store
+    send_messages(store, *[("a", f"m{n:02d}", n) for n in (3, 1, 2)])  # one commit: createdAt breaks the tie, as in seeded chats
+    send_messages(store, *[("a", f"pinned{n}", 9_000_000_000_000_000) for n in range(40)])
+    send_messages(store, ("a", "backdated", 1))
+    messages = store.messages_for("a")
+    assert [m["id"] for m in messages[:3]] == ["m01", "m02", "m03"] and messages[-1]["id"] == "backdated"
+    assert "[backdated] NEW" in build_chat_messages({"buyerId": "b"}, messages, {"backdated"})[0]["content"]  # within the last 40 sent to Claude
 
 
 def test_offline_chat_demo_puts_risky_conversations_first(sim):
