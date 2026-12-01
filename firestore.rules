@@ -273,7 +273,9 @@ service cloud.firestore {
       match /messages/{messageId} {
         function parent() { return get(/databases/$(database)/documents/conversations/$(id)).data; }
         allow read: if student() && request.auth.uid in parent().participantIds;
-        allow create: if student() && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
+        // Chat flag IDs include the message ID and must fit Firestore's 1,500-byte limit.
+        allow create: if student() && messageId.size() <= 128
+          && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
           && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000

@@ -129,6 +129,13 @@ test("messages are participant-only and cannot forge the sender", async () => {
   await assertFails(getDocs(collection(stranger, "conversations/desk_buyer/messages")));
   await assertSucceeds(getDocs(query(collection(buyer, "conversations"), where("participantIds", "array-contains", "buyer"))));
 });
+test("new message ids are limited to 128 characters", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  const send = id => setDoc(doc(buyer, "conversations/desk_buyer/messages", id), { senderId: "buyer", text: "Hello!", createdAt: 1 });
+  for (const id of [crypto.randomUUID(), "d".repeat(128)]) await assertSucceeds(send(id)); // the app uses UUIDs
+  for (const id of ["d".repeat(129), "d".repeat(1450)]) await assertFails(send(id));
+});
 test("inbox previews must match a new message written in the same batch", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
