@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { reload, type User } from "firebase/auth";
 import { authError, requestVerificationEmail, RESEND_COOLDOWN_SECONDS } from "@/lib/auth-client";
+import { botCheckEnabled } from "@/lib/firebase";
 import { Icon } from "./ui";
 
 const SENT = "We sent your link. Check your inbox and spam folder. It can take a minute.";
@@ -76,5 +77,7 @@ export function CheckInbox({ user, next, actionsClassName = "form-actions" }: {
       <button type="button" className="button" disabled={busy || wait > 0} onClick={() => void send()}>{wait > 0 ? `Resend in ${wait}s` : "Resend email"}</button>
       <button type="button" className="button primary" disabled={busy} onClick={() => void check()}>I’ve verified<Icon name="arrow" size={18} /></button>
     </div>
+    {/* Google requires the first sentence because the reCAPTCHA badge is hidden. */}
+    {botCheckEnabled && <p><small>This site is protected by reCAPTCHA. It sets a cookie to help tell people from bots.</small></p>}
   </>;
 }
