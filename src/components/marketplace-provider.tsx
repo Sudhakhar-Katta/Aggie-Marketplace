@@ -10,6 +10,7 @@ import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseC
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
 import { storageSetupError } from "@/lib/storage-errors";
+import type { TrustEventInput } from "@/lib/trust-events";
 
 const PREVIEW_ID = "preview-student";
 const PREVIEW_REPORTS = "aggie-preview-reports";
@@ -46,6 +47,8 @@ interface MarketplaceContextValue {
   sendMessage: (conversation: Conversation, text: string) => Promise<Message>;
   markRead: (conversation: Conversation) => Promise<void>;
   confirmPurchase: (conversationId: string, action: PurchaseAction) => Promise<void>;
+  /** Sends post-meetup feedback or a report about the other student to the trust agent (via /api/trust/events). */
+  recordTrust: (conversationId: string, input: TrustEventInput) => Promise<void>;
   block: (uid: string) => Promise<void>; report: (listingId: string, reason: string) => Promise<void>;
   /** First-run setup answers for the signed-in member (or the preview visitor); null until first saved. */
   onboarding: Onboarding | null;
@@ -380,7 +383,23 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const next = applyPreviewPurchaseAction(conversation, listing, uid, action);
       setConversations(current => current.map(item => item.id === conversationId ? next.conversation : item));
       setListings(current => current.map(item => item.id === listing.id ? next.listing : item));
-    } else await updatePurchaseConfirmation(conversationId, action);
+    } else {
+      await updatePurchaseConfirmation(conversationId, action);
+      // Completed exchanges and failed meetups feed the trust agent. Never block the exchange on it.
+      void postTrust(conversationId, { kind: "sync" }).catch(() => undefined);
+    }
+  }
+  async function postTrust(conversationId: string, input: TrustEventInput) {
+    if (!user) throw new Error("Sign in with your UC Davis email to continue.");
+    const response = await fetch("/api/trust/events", { method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` },
+      body: JSON.stringify({ conversationId, ...input }) });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? "Unable to save right now. Try again later.");
+  }
+  async function recordTrust(conversationId: string, input: TrustEventInput) {
+    requireMember();
+    if (demo) { notify("Preview: feedback and reports aren't saved. In the real app they go to the moderators' trust agent."); return; }
+    await postTrust(conversationId, input);
   }
   async function block(otherId: string) {
     requireMember(); if (otherId === uid) throw new Error("You cannot block yourself.");
@@ -494,5 +513,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     rotatePreviewUser();
     notify("Preview reset. You're starting fresh as a new visitor.");
   }
-  return <Context.Provider value={{ demo, user, member, unverified, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, unverified, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
 }

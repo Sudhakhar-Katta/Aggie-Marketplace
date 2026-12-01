@@ -1,7 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { priceLabel, REPORTS_TO_HIDE, type Listing } from "@/lib/domain";
+import { getFirebase } from "@/lib/firebase";
+import { behaviorLabels, chatFlagLabels, decisionLabels, previewChatFlags, previewFindings, previewTrustScores, suggestedActionLabels, type ChatFlag, type ModeratorDecision, type TrustFinding, type TrustScoreDoc } from "@/lib/trust";
 import { useMarketplace, type ModerationAction } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
@@ -32,6 +35,116 @@ function ReviewCard({ listing }: { listing: Listing }) {
   </article>;
 }
 
+type TrustRow = Pick<TrustScoreDoc, "uid" | "displayName" | "score" | "behaviors" | "reasons" | "eventCount" | "accountAgeDays" | "demo">;
+const TRUST_PREVIEW_COUNT = 5;
+
+function FindingPanel({ finding, onDecide }: { finding: TrustFinding; onDecide: (decision: ModeratorDecision) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const { notify } = useMarketplace();
+  async function decide(decision: ModeratorDecision) {
+    setBusy(true);
+    try { await onDecide(decision); } catch (error) { notify((error as Error).message); } finally { setBusy(false); }
+  }
+  return <div className="trust-finding" aria-label="Claude's review">
+    <p className="trust-finding-head"><strong>Claude's review</strong> <span className={`review-badge ${finding.suggestedAction === "warn" ? "is-hidden" : ""}`}>Suggests: {suggestedActionLabels[finding.suggestedAction]}</span> <span className="field-help">{finding.confidence} confidence · score {finding.scoreAtReview} when reviewed</span></p>
+    <p>{finding.summary}</p>
+    {finding.evidence.length > 0 && <ul className="review-reasons">{finding.evidence.map((item, index) => <li key={index}>“{item.quote}” <span>· {item.why}</span></li>)}</ul>}
+    {finding.conditionChecks.filter(check => check.assessment !== "cannot-tell").map((check, index) => <p key={index} className="field-help">{check.listing}: listed {check.statedCondition}, {check.assessment === "matches" ? "photos match" : "looks worse than stated"}. {check.note}</p>)}
+    {finding.caveats && <p className="field-help">Caveats: {finding.caveats}</p>}
+    {finding.moderatorDecision ? <p role="status" className="field-help">Decision: <strong>{decisionLabels[finding.moderatorDecision]}</strong>{finding.decidedAt ? ` · ${new Date(finding.decidedAt).toLocaleDateString([], { month: "short", day: "numeric" })}` : ""}</p>
+      : <div className="review-actions">
+        <button className="button danger" disabled={busy} onClick={() => void decide("warned")}>I warned them</button>
+        <button className="button" disabled={busy} onClick={() => void decide("needs-review")}>Needs more review</button>
+        <button className="button" disabled={busy} onClick={() => void decide("no-action")}>No action</button>
+      </div>}
+  </div>;
+}
+
+function TrustCard({ row, finding, onDecide }: { row: TrustRow; finding?: TrustFinding; onDecide: (uid: string, decision: ModeratorDecision) => Promise<void> }) {
+  return <article className="review-card trust-card" aria-label={`Review ${row.displayName}`}>
+    <div className="trust-score" aria-label={`Suspicion score ${row.score} out of 100`}><strong>{row.score}</strong><span>/100</span></div>
+    <div className="review-copy">
+      <div className="review-title"><h3>{row.displayName}</h3>{row.demo && <span className="review-badge">Simulated</span>}{row.behaviors.map(behavior => <span key={behavior} className="review-badge is-hidden">{behaviorLabels[behavior]}</span>)}</div>
+      <p className="field-help">{row.eventCount} trust event{row.eventCount === 1 ? "" : "s"} · account {row.accountAgeDays} day{row.accountAgeDays === 1 ? "" : "s"} old</p>
+      <ul className="review-reasons">{row.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      {finding ? <FindingPanel finding={finding} onDecide={decision => onDecide(row.uid, decision)} />
+        : <p className="field-help">Claude hasn't reviewed this student yet. It runs when the trust agent is running (<code>python -m ml.trust.agent</code>).</p>}
+      <details className="review-help"><summary>How to act</summary><p>Read their conversations and reports before acting. Nothing has been restricted automatically. To stop them signing in, open Authentication → Users in the Firebase console and disable this user ID: <code>{row.uid}</code></p></details>
+    </div>
+  </article>;
+}
+
+/** People the trust agent (Python, ml/trust/) suggests a moderator should look at, with Claude's findings. */
+function TrustReviewSection() {
+  const { demo, admin, uid } = useMarketplace();
+  const [rows, setRows] = useState<TrustRow[] | null>(null);
+  const [findings, setFindings] = useState<Record<string, TrustFinding>>({});
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    if (!admin) return;
+    if (demo) {
+      // Preview: no Firebase, so show what the Python agent exported (ml/trust/export_preview.py).
+      setRows(previewTrustScores);
+      setFindings(Object.fromEntries(previewFindings.map(finding => [finding.uid, finding])));
+      return;
+    }
+    const { db } = getFirebase();
+    const stops = [
+      onSnapshot(query(collection(db, "trustScores"), where("band", "in", ["review", "watch"])),
+        snapshot => setRows(snapshot.docs.map(item => ({ uid: item.id, displayName: item.id, score: 0, behaviors: [], reasons: [], eventCount: 0, accountAgeDays: 0, demo: false, ...item.data() }) as TrustRow).sort((a, b) => b.score - a.score)),
+        () => setRows([])),
+      onSnapshot(collection(db, "trustFindings"), snapshot => setFindings(Object.fromEntries(snapshot.docs.map(item => [item.id, { uid: item.id, ...item.data() } as TrustFinding]))), () => undefined),
+    ];
+    return () => stops.forEach(stop => stop());
+  }, [demo, admin]);
+  async function decide(subject: string, decision: ModeratorDecision) {
+    const patch = { moderatorDecision: decision, decidedBy: uid, decidedAt: Date.now(), status: "decided" as const };
+    if (demo) { setFindings(current => ({ ...current, [subject]: { ...current[subject], ...patch } })); return; }
+    await updateDoc(doc(getFirebase().db, "trustFindings", subject), patch);
+  }
+  const ordered = rows ? [...rows].sort((a, b) => Number(Boolean(findings[b.uid] && !findings[b.uid].moderatorDecision)) - Number(Boolean(findings[a.uid] && !findings[a.uid].moderatorDecision)) || b.score - a.score) : null;
+  const shown = ordered && !showAll ? ordered.slice(0, TRUST_PREVIEW_COUNT) : ordered;
+  const reviewed = rows ? rows.filter(row => findings[row.uid]).length : 0;
+  return <section className="review-section" aria-labelledby="trust-heading"><h2 id="trust-heading">People to review{rows ? ` (${rows.length})` : ""}</h2>
+    <p className="info-note">The trust agent scores no-shows, fake payments, condition overstated by a grade or more, price raised at pickup and unsafe meetups, then Claude reads the flagged person's chats, reports and listing photos and suggests what to do. You decide; no one is blocked automatically.{demo ? " In the preview these are simulated students." : ""}{rows ? ` Claude has reviewed ${reviewed} of ${rows.length}.` : ""}</p>
+    {ordered === null ? <p className="field-help">Loading trust scores…</p> : ordered.length === 0 ? <p className="info-note">No one needs review right now.</p> : <>
+      {shown!.map(row => <TrustCard key={row.uid} row={row} finding={findings[row.uid]} onDecide={decide} />)}
+      {ordered.length > TRUST_PREVIEW_COUNT && <button className="button" onClick={() => setShowAll(value => !value)}>{showAll ? "Show fewer" : `Show all ${ordered.length}`}</button>}
+    </>}
+  </section>;
+}
+
+/** Risky chat messages flagged by the optional chat monitor. Suggestions only: nothing is hidden or blocked. */
+function ChatFlagsSection() {
+  const { demo, admin, notify } = useMarketplace();
+  const [flags, setFlags] = useState<(ChatFlag & { id: string })[] | null>(null);
+  useEffect(() => {
+    if (!admin) return;
+    if (demo) { setFlags(previewChatFlags.map(flag => ({ ...flag, id: `${flag.conversationId}_${flag.messageId}` }))); return; }
+    return onSnapshot(query(collection(getFirebase().db, "chatFlags"), where("status", "==", "open")),
+      snapshot => setFlags(snapshot.docs.map(item => ({ id: item.id, ...item.data() }) as ChatFlag & { id: string })), () => setFlags([]));
+  }, [demo, admin]);
+  async function close(id: string, status: "dismissed" | "handled") {
+    try {
+      if (demo) setFlags(current => current?.filter(flag => flag.id !== id) ?? null);
+      else await updateDoc(doc(getFirebase().db, "chatFlags", id), { status });
+    } catch (error) { notify((error as Error).message); }
+  }
+  const open = flags?.filter(flag => flag.status === "open") ?? [];
+  if (!flags || (!open.length && demo)) return null;
+  return <section className="review-section" aria-labelledby="chat-flags-heading"><h2 id="chat-flags-heading">Risky messages ({open.length})</h2>
+    {open.length === 0 ? <p className="info-note">No risky messages right now.</p> : open.map(flag => <article key={flag.id} className="review-card trust-card" aria-label={`Flagged message in ${flag.conversationId}`}>
+      <div className="trust-score"><strong className="trust-severity">{flag.severity}</strong></div>
+      <div className="review-copy">
+        <div className="review-title"><h3>{chatFlagLabels[flag.category]}</h3>{flag.demo && <span className="review-badge">Simulated</span>}</div>
+        <p>“{flag.text}”</p>
+        <p className="field-help">{flag.explanation} · conversation <code>{flag.conversationId}</code></p>
+        <div className="review-actions"><button className="button" onClick={() => void close(flag.id, "handled")}>Handled</button><button className="button" onClick={() => void close(flag.id, "dismissed")}>Not a problem</button></div>
+      </div>
+    </article>)}
+  </section>;
+}
+
 export function AdminPage() {
   const { demo, admin, listings } = useMarketplace();
   const flagged = listings.filter(item => item.hidden || item.reportCount > 0);
@@ -47,6 +160,8 @@ export function AdminPage() {
         {visible.length ? visible.map(listing => <ReviewCard key={listing.id} listing={listing} />) : <p className="info-note">No other reported listings.</p>}</section>
       {takenDown.length > 0 && <section className="review-section" aria-labelledby="removed-heading"><h2 id="removed-heading">Taken down ({takenDown.length})</h2>
         {takenDown.map(listing => <ReviewCard key={listing.id} listing={listing} />)}</section>}
+      <TrustReviewSection />
+      <ChatFlagsSection />
     </>}</AccessGate>
   </div></Shell>;
 }
