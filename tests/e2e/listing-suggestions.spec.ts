@@ -20,9 +20,9 @@ async function openForm(page: Page, reply: (call: number) => Reply | Promise<Rep
     const { status = 200, body } = await reply(calls.length);
     await route.fulfill({ status, json: body }).catch(() => undefined); // The page may have closed.
   });
-  // Creates an account that's already verified. Signing up would send an email each time, and the site only allows 90 a day.
+  // Creates an account that's already verified. Each sign-up would count toward the site's 90 verification emails a day.
   const account = { email: `seller-${crypto.randomUUID()}@ucdavis.edu`, password: "local-emulator-only-12" };
-  const created = await page.request.post(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099"}/identitytoolkit.googleapis.com/v1/projects/demo-aggie-furniture-plus/accounts`,
+  const created = await page.request.post("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-aggie-furniture-plus/accounts",
     { headers: { Authorization: "Bearer owner" }, data: { ...account, displayName: "Seller", emailVerified: true } });
   expect(created.ok()).toBe(true);
   await page.goto("/welcome?step=2");
@@ -34,7 +34,6 @@ async function openForm(page: Page, reply: (call: number) => Reply | Promise<Rep
   const loaded = page.waitForResponse("**/api/listing-suggestions");
   await page.goto("/sell");
   await loaded;
-  await page.waitForTimeout(500); // The form loads again once while sign-in finishes.
   return calls;
 }
 const photos = (page: Page) => page.getByLabel(/^Photos/);
