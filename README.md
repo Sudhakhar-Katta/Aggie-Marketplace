@@ -171,11 +171,11 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 - **Misleading photos:** these can still work. A record shows that Claude gave the rating, not that the photos show the real item. A seller could use photos of a nicer item, or keep trying until they get a better rating.
 - **Changed ratings:** a record doesn't show which rating the buyer saw. While an item is available (including after a cancelled meetup, or if a request is never accepted), a seller could switch to an older AI rating to avoid points. Changing the rating then can also cost an honest seller this protection. Saving the rating when each chat starts and again when the request is accepted would help, but scoring would still need a rule for changes in between. It also wouldn't show what the buyer saw if they met before the request was accepted, or if it never was.
 
-**Hosting:** create the secret first with `firebase apphosting:secrets:set ANTHROPIC_API_KEY`. Then add these settings under `env:` in `apphosting.yaml` and deploy. Never put the key itself in that file. To turn AI off, remove both settings and deploy again.
+**Hosting:** the key is already saved in Secret Manager as `anthropic-api-key`, so don't create another secret. First, make sure the live site's backend can use it: `firebase apphosting:secrets:grantaccess anthropic-api-key --backend aggie-marketplace --location us-central1 --project aggie-furniture-plus`. Then add these settings under `env:` in `apphosting.yaml` and deploy. Never put the key itself in that file. To turn AI off, remove both settings and deploy again.
 
 ```yaml
   - variable: ANTHROPIC_API_KEY
-    secret: ANTHROPIC_API_KEY
+    secret: anthropic-api-key
     availability:
       - RUNTIME
   # Only add this after the suggestions pass the photo test.
