@@ -29,11 +29,14 @@ export async function POST(request: Request) {
     const data = conversationSnap.data()!;
     const conversation: TrustConversation = {
       id: conversationSnap.id, listingId: data.listingId, buyerId: data.buyerId, sellerId: data.sellerId, participantIds: data.participantIds ?? [],
-      requestStatus: data.requestStatus,
+      startedAtMs: millis(conversationSnap.createTime), requestStatus: data.requestStatus,
       failedMeetup: data.failedMeetup ? { reason: data.failedMeetup.reason, reportedBy: data.failedMeetup.reportedBy, reportedAtMs: millis(data.failedMeetup.reportedAt), resolution: data.failedMeetup.resolution } : null,
     };
     const listingSnap = await db.doc(`listings/${conversation.listingId}`).get();
-    const listing = listingSnap.exists ? toTrustListing(listingSnap.data()!) : null;
+    // Saved by /api/listing-suggestions each time Claude gives a usable rating.
+    const estimates = listingSnap.data()?.conditionSource === 'ai-estimate'
+      ? (await db.collection('aiEstimates').where('listingId', '==', conversation.listingId).get()).docs.map(item => item.data()) : [];
+    const listing = listingSnap.exists ? toTrustListing(listingSnap.data()!, estimates, conversation) : null;
     const now = Date.now();
     const plan = planTrustEvents(conversation, listing, identity.uid, input, now);
 

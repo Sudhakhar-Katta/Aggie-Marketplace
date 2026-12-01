@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseTrustInput, planTrustEvents, toTrustListing, TrustInputError, type TrustConversation } from "../src/lib/trust-events.ts";
 
 const NOW = 1_800_000_000_000;
-const base: TrustConversation = { id: "desk_buyer", listingId: "desk", buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], requestStatus: "accepted", failedMeetup: null };
+const base: TrustConversation = { id: "desk_buyer", listingId: "desk", buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], startedAtMs: 500, requestStatus: "accepted", failedMeetup: null };
 const listing = { price: 400, condition: "Like new" as const };
 const plan = (conversation: Partial<TrustConversation>, caller: string, body: unknown) =>
   planTrustEvents({ ...base, ...conversation }, listing, caller, parseTrustInput(body), NOW);
@@ -83,12 +83,40 @@ test("AI-estimated conditions aren't scored as the seller's rating, but everythi
   }
 });
 
-test("the AI flag on a saved listing reaches the planner", () => {
-  const saved = { title: "Desk", ownerId: "seller", price: 400, condition: "Like new" };
-  assert.deepEqual(toTrustListing(saved), { price: 400, condition: "Like new" });
-  for (const conditionSource of [undefined, null, "", "seller", true]) assert.equal("conditionSource" in toTrustListing({ ...saved, conditionSource }), false);
-  const flagged = toTrustListing({ ...saved, conditionSource: "ai-estimate" });
-  assert.deepEqual(flagged, { price: 400, condition: "Like new", conditionSource: "ai-estimate" });
-  const { events } = planTrustEvents({ ...base, requestStatus: "completed" }, flagged, "buyer", parseTrustInput({ kind: "feedback", feltSafe: true, receivedCondition: "Poor" }), NOW);
-  assert.deepEqual(events.map(e => e.type), ["safety-feedback"]);
+const flaggedDesk = { title: "Desk", ownerId: "seller", price: 400, condition: "Like new", conditionSource: "ai-estimate" };
+const estimate = { listingId: "desk", sellerId: "seller", condition: "Like new", createdAt: 100 };
+const sellerRated = { price: 400, condition: "Like new" }, aiRated = { ...sellerRated, conditionSource: "ai-estimate" };
+
+test("the AI flag on a saved listing only counts if the server saved a matching estimate", () => {
+  assert.deepEqual(toTrustListing(flaggedDesk, [estimate], base), aiRated);
+  // Any saved estimate can match, because the listing may still use an older one.
+  assert.deepEqual(toTrustListing(flaggedDesk, [{ ...estimate, condition: "Fair", createdAt: 200 }, estimate, { ...estimate, condition: "Good", createdAt: 300 }], base), aiRated);
+  // A seller could set the flag without any estimate, or use one that isn't for this listing, seller and rating.
+  for (const estimates of [[], [{ ...estimate, listingId: "lamp" }], [{ ...estimate, sellerId: "buyer" }], [{ ...estimate, condition: "Good" }], [{}],
+    ...[undefined, null, true, "100"].map(createdAt => [{ ...estimate, createdAt }]),
+    [{ ...estimate, listingId: "lamp" }, { ...estimate, sellerId: "buyer" }, { ...estimate, condition: "Good" }]]) {
+    assert.deepEqual(toTrustListing(flaggedDesk, estimates, base), sellerRated, JSON.stringify(estimates));
+  }
+  // If the seller chose their own rating, an estimate doesn't change that.
+  for (const conditionSource of [undefined, null, "", "seller", true]) assert.deepEqual(toTrustListing({ ...flaggedDesk, conditionSource }, [estimate], base), sellerRated);
+});
+
+test("an estimate only counts if it was saved before the buyer started the chat", () => {
+  // The seller controls when a request is accepted, and can get an estimate after a meetup. So the request's status and any failed meetup don't matter.
+  const failedMeetup = { reason: "item-concern", reportedBy: "buyer", reportedAtMs: 1000, resolution: "cancel" };
+  for (const requestStatus of ["none", "pending", "accepted", "declined", "cancelled", "completed"]) for (const meetup of [null, failedMeetup]) {
+    const read = (createdAt: number) => toTrustListing(flaggedDesk, [{ ...estimate, createdAt }], { ...base, requestStatus, failedMeetup: meetup });
+    assert.deepEqual(read(499), aiRated, requestStatus);
+    for (const late of [500, 501, 1001]) assert.deepEqual(read(late), sellerRated, requestStatus);
+  }
+});
+
+test("a faked AI flag is scored as the seller's own rating", () => {
+  const completed = { ...base, requestStatus: "completed" };
+  const on = (estimates: object[], body: unknown) => planTrustEvents(completed, toTrustListing(flaggedDesk, estimates as Record<string, unknown>[], completed), "buyer", parseTrustInput(body), NOW).events;
+  const feedback = { kind: "feedback", feltSafe: true, receivedCondition: "Poor" }, report = { kind: "report", reason: "condition-misrepresented" };
+  assert.deepEqual(on([estimate], feedback).map(e => e.type), ["safety-feedback"]);
+  assert.deepEqual(on([], feedback).map(e => e.type), ["safety-feedback", "condition-feedback"]);
+  assert.equal("conditionSource" in on([estimate], report)[0], true);
+  assert.equal("conditionSource" in on([], report)[0], false);
 });

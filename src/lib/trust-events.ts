@@ -17,13 +17,23 @@ export type TrustEventInput =
 /** The parts of a conversation the planner needs, with timestamps as epoch ms. */
 export interface TrustConversation {
   id: string; listingId: string; buyerId: string; sellerId: string; participantIds: string[];
+  /** When Firestore created the chat. Don't use the chat's own createdAt, because it comes from the buyer's browser. */
+  startedAtMs: number;
   requestStatus: string;
   failedMeetup?: { reason: string; reportedBy: string; reportedAtMs: number; resolution?: string | null } | null;
 }
-export interface TrustListing { price: number; condition: Condition; /** Set when Claude estimated the condition, not the seller. */ conditionSource?: "ai-estimate" }
-/** The parts of a saved listing the planner needs, including where its condition came from. */
-export function toTrustListing(data: Record<string, unknown>): TrustListing {
-  return { price: data.price as number, condition: data.condition as Condition, ...(data.conditionSource === "ai-estimate" ? { conditionSource: "ai-estimate" } : {}) };
+export interface TrustListing { price: number; condition: Condition; /** Only set when the server's records confirm that Claude estimated the condition. */ conditionSource?: "ai-estimate" }
+/**
+ * The parts of a saved listing the planner needs. A seller could set the AI flag themselves, so it only counts if the
+ * server saved the same rating for this listing and seller (aiEstimates) before the buyer started the chat. Don't use a
+ * later time, because the seller controls when a request is accepted and could get a rating after meeting the buyer.
+ * Keep this the same as has_ai_estimate() in ml/trust/events.py.
+ */
+export function toTrustListing(data: Record<string, unknown>, estimates: Record<string, unknown>[], conversation: TrustConversation): TrustListing {
+  const confirmed = data.conditionSource === "ai-estimate" && estimates.some(saved => saved.listingId === conversation.listingId
+    && saved.sellerId === conversation.sellerId && saved.condition === data.condition
+    && typeof saved.createdAt === "number" && saved.createdAt < conversation.startedAtMs);
+  return { price: data.price as number, condition: data.condition as Condition, ...(confirmed ? { conditionSource: "ai-estimate" } : {}) };
 }
 export interface TrustPlan { events: TrustEvent[]; subjects: string[] }
 

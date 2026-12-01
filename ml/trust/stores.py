@@ -11,6 +11,7 @@ Collections (all admin-read-only in firestore.rules, written only by trusted ser
   trustFindings/{uid}    Claude's finding + the moderator's decision
   chatFlags/{id}         risky messages from the chat monitor
   trustAgent/state       chat monitor cursor
+It also reads aiEstimates/{id} (Claude's condition ratings, written by /api/listing-suggestions).
 """
 
 from __future__ import annotations
@@ -66,6 +67,9 @@ class SimStore:
 
     def listing(self, conversation: dict) -> dict | None:
         return self.context["listings"].get(conversation["listingId"])
+
+    def ai_estimates(self, conversation: dict) -> list[dict]:
+        return []  # simulated sellers always choose their own ratings
 
     def write_chat_flags(self, flags: list[dict]) -> None:
         self.flags += flags
@@ -125,7 +129,8 @@ class FirestoreStore:
 
     def conversations_for(self, uid: str) -> list[dict]:
         query = self.db.collection("conversations").where("participantIds", "array_contains", uid)
-        return sorted(({"id": d.id, **d.to_dict()} for d in query.stream()), key=lambda c: c.get("createdAt", 0), reverse=True)
+        # startedAt is when Firestore created the chat. Its own createdAt comes from the buyer's browser.
+        return sorted(({"id": d.id, **d.to_dict(), "startedAt": d.create_time} for d in query.stream()), key=lambda c: c.get("createdAt", 0), reverse=True)
 
     def messages_for(self, conversation_id: str) -> list[dict]:
         query = self.db.collection(f"conversations/{conversation_id}/messages").order_by("createdAt")
@@ -136,6 +141,9 @@ class FirestoreStore:
         if snap.exists:
             return {"id": snap.id, **snap.to_dict()}
         return conversation.get("demoListing")  # simulated conversations carry their (fictional) listing inline
+
+    def ai_estimates(self, conversation: dict) -> list[dict]:
+        return [d.to_dict() for d in self.db.collection("aiEstimates").where("listingId", "==", conversation["listingId"]).stream()]
 
     # ---- chat monitor ----
     def chat_cursor(self) -> int | None:

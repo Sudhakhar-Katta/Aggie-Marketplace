@@ -122,6 +122,21 @@ def validate_trust_event(event: Any) -> str | None:
     return "Unknown event type."
 
 
+def has_ai_estimate(listing: dict, estimates: list[dict], conversation: dict) -> bool:
+    """True if the server's records confirm that Claude estimated this listing's condition.
+
+    A seller could set the AI flag themselves, so it only counts if the server saved the same rating for this listing
+    and seller (aiEstimates) before the buyer started the chat. Don't use a later time, because the seller controls when
+    a request is accepted and could get a rating after meeting the buyer. Keep this the same as toTrustListing() in
+    src/lib/trust-events.ts.
+    """
+    started = conversation["startedAt"].timestamp() * 1000
+    return listing.get("conditionSource") == "ai-estimate" and any(
+        saved.get("listingId") == conversation["listingId"] and saved.get("sellerId") == conversation["sellerId"]
+        and saved.get("condition") == listing["condition"]
+        and _is_number(saved.get("createdAt")) and saved["createdAt"] < started for saved in estimates)
+
+
 def is_ai_condition_report(event: dict) -> bool:
     """A "worse condition" report about a condition Claude estimated. Moderators can see it, but it adds no points."""
     return event["type"] == "user-report" and event["reason"] == "condition-misrepresented" and event.get("conditionSource") == "ai-estimate"

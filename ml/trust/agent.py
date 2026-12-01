@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from string import ascii_uppercase
 
-from .events import BEHAVIOR_LABELS
+from .events import BEHAVIOR_LABELS, has_ai_estimate
 from .scoring import score_document, score_user
 
 REVIEW_BANDS = ("review", "watch")
@@ -43,6 +43,8 @@ def review_context(store, uid: str, score: dict, events: list[dict]) -> dict:
     items = []
     for c in conversations:
         listing = store.listing(c) or {"title": c.get("listingTitle", "")}
+        if "conditionSource" in listing and not has_ai_estimate(listing, store.ai_estimates(c), c):
+            listing = {**listing, "conditionSource": None}
         items.append({
             "label": labels[c["id"]], "conversationId": c["id"],
             "role": "seller" if c.get("sellerId") == uid else "buyer",
