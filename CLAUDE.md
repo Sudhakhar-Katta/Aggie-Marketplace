@@ -37,14 +37,12 @@ firebase emulators:exec --project demo-aggie-furniture-plus --only firestore "np
 - **Styling:** `globals.css` is already a redesign but does NOT use the `--ink:#0A2342 / --accent:#D4FF4F / Manrope` tokens. Reuse the existing classes (`button primary`, `chip`, `profile-panel`, `form-field`, `page-heading`, `inline-error`, `empty-state`, `furniture-grid`). Don't invent a new look.
 
 ## First-run onboarding (feature/onboarding)
-> **Superseded in part:** verification was removed and the flow is now **5 steps** (no "Check your inbox"). See the "No-verification sign-up" section at the end; step numbers below are the original 6-step ones.
-
-Added a 6-step first-run flow at **`/welcome`** (one screen per step, `Step N of 6`, Back on each, "Finish later" everywhere, phone-sticky primary button, focus-to-h1 + `aria-live` on verification status/countdown).
+Added a 6-step first-run flow at **`/welcome`** (one screen per step, `Step N of 6`, Back on each, "Finish later" everywhere, phone-sticky primary button, focus-to-h1 + `aria-live` on verification status).
 
 ### The steps
 1. **Welcome** (signed-out) — value points + Create account / I already have an account.
-2. **Create account / sign in** — first name, UC Davis email (inline domain check), password 12+ with show/hide. Reuses `authError` + `requestVerificationEmail`.
-3. **Check your inbox** — address, open-mail link, spam hint, **Resend** with a 60s countdown matching the server cooldown (handles 429), "Wrong email? Start over" (signs out). Polls `reload(user)` + `getIdToken(true)` every 5s while visible and auto-advances; keeps an "I've verified" button.
+2. **Create account / sign in** — first name, UC Davis email (inline domain check), password 12+ with show/hide. Reuses `authError`.
+3. **Check your inbox** — `CheckInbox`: sends the email, **Resend** with a 60s countdown matching the server cooldown (handles 429), an "I've verified" check, and "Wrong email? Start over" (signs out). Preview mode skips this step (2 → 4).
 4. **What brings you here?** — Buy / Sell / Both + optional move timing. Skippable (recorded).
 5. **Your setup** (all optional, skippable) — categories (≤5), budget, pickup area, lowest condition, then an inline "Teach Discover your taste" mounting the existing `PreferenceDiscovery`.
 6. **Community guidelines** — 5 plain-language points + required "I agree" checkbox, then a finish screen (Buyers get "Your picks" rows + Discover; Sellers get "List your first item"; Both get both).
@@ -61,7 +59,7 @@ Keys: `onboardingVersion` (int, 1) · `intent` (`buy`|`sell`|`both`) · `moveTim
 `users/{uid}` document is now owner `get` / `create` / `update` (validated by `validOnboarding()`), **no list, no delete**. The existing `saved`/`skipped`/`blocks` subcollection rules are untouched (independent nested match). Keep `validOnboarding()` in `firestore.rules` and `validateOnboarding()` in `src/lib/onboarding.ts` in lockstep.
 
 ### Behavior / decisions (worth knowing before changing)
-- **Verification advance uses a full reload** (`window.location.assign`) because the provider recomputes `member` only on `onAuthStateChanged`. This matches today's `/profile` behavior and guarantees correct member state at step 4.
+- **Verification advance uses a full reload** (`window.location.assign`) after `reload(user)` + `getIdToken(true)`, because the provider recomputes `member` only on `onAuthStateChanged`. `/welcome` waits for `loading` before redirecting, or that reload would bounce to step 1.
 - **Auto `/`→`/welcome` redirect** fires only for real verified members with `completedAt === null`, once per session (sessionStorage guard), resuming at the first unfinished step. Never in preview, so Browse stays put for signed-out/e2e.
 - **PreferenceDiscovery is mounted unchanged** (model untouched). "Up to 3 pairs" is soft copy; the hard signal is the checklist's `interactionCount >= 3`.
 - **Getting-started checklist** shows for `demo || member`, hides on completion or dismissal, and derives every item from real state (`saved`, `conversations`, own listings, preference `interactionCount` — read from `localStorage` in preview, one `/api/preferences` fetch for members). Never a stored counter.
@@ -86,7 +84,7 @@ The app is organized around a central routing policy so visitors, half-finished 
 - **`/login`** — real sign-in via the shared `<AuthForm>`; `/signup` redirects to `/welcome` (account creation lives in onboarding). Both `noindex`; `/welcome` and `/profile` are `noindex` too.
 
 ### Routing policy — `src/lib/routing.ts` (unit-tested in `tests/routing.test.ts`)
-Pure resolvers keyed on `AuthView = { demo, signedIn, verified, completed }`: `resolveHome`, `resolveDashboard`, `resolveAuthPage`, and `safeNext` (internal-paths-only, blocks open redirects). The client gates apply them **after** `loading` finishes (no flash of the wrong page) and have no redirect loops — every table row is a test. The `/`→`/welcome` resume for an unfinished member fires **once per session** (sessionStorage), then `/` goes to the dashboard.
+Pure resolvers keyed on `AuthView = { demo, signedIn, unverified, member, completed }`: `resolveHome`, `resolveDashboard`, `resolveAuthPage`, and `safeNext` (internal-paths-only, blocks open redirects). The client gates apply them **after** `loading` finishes (no flash of the wrong page) and have no redirect loops — every table row is a test. The `/`→`/welcome` resume for an unfinished member fires **once per session** (sessionStorage), then `/` goes to the dashboard.
 
 ### Shared AuthForm — `src/components/auth-form.tsx`
 One sign-up/sign-in form reused by welcome step 2 and `/login`. Props: `disabled` (preview: visually identical but inert) + `disabledAction` (the "Continue in preview" button), `leading` (Back), `actionsClassName`, `onSignedUp`/`onSignedIn`. The onboarding step-2 preview shows this form **disabled**, never faking an account.
@@ -95,7 +93,7 @@ One sign-up/sign-in form reused by welcome step 2 and `/login`. Props: `disabled
 `appChrome = member || demo`. App chrome: Home(`/dashboard`)/Browse(`/browse`)/Discover/Saved/Inbox + Sell pill + avatar; logo → `/dashboard`; phone tab bar Home/Browse/Sell/Saved/Inbox (Discover reachable from Home/Browse). Signed-out/unverified: lean header (logo → `/`, "Sign in" → `/login`, "Get started" → `/welcome`). `AccessGate`'s "Sign in" keeps `?next=`. At the 768–1050px tablet range the five-item nav needs the reclaimed width from hiding the brand subtitle and collapsing the Sell button to its icon — don't re-add them there or the header overflows (a real e2e failure).
 
 ### Connected vs preview, and env
-`firebaseConfigured` = all five `NEXT_PUBLIC_FIREBASE_*` set. `npm run check:env` (`scripts/check-env.mjs`) prints which are missing, by name only. To exercise real sign-up locally, use the emulator recipe in README "Run sign-up locally"; `npm run dev:local` runs the app against local emulators; `scripts/verify-emulator-signup.mjs` drives signup → setup (no verification) against them.
+`firebaseConfigured` = all five `NEXT_PUBLIC_FIREBASE_*` set. `npm run check:env` (`scripts/check-env.mjs`) prints which are missing, by name only. To exercise real sign-up locally, use the emulator recipe in README "Run sign-up locally"; `npm run dev:local` runs the app against local emulators; `scripts/verify-emulator-signup.mjs` drives sign-up → verification → setup against them.
 
 ### Metadata (this Next version)
 `metadataBase` is set in the root `app/layout.tsx` (from `NEXT_PUBLIC_SITE_URL`, else localhost) so relative OG images resolve. Per-page `metadata`/`robots` only work in **Server Component** `page.tsx` — keep interactive logic in a `"use client"` child it renders. `robots: { index:false, follow:false }` for auth/welcome/dashboard.
@@ -103,20 +101,24 @@ One sign-up/sign-in form reused by welcome step 2 and `/login`. Props: `disabled
 ### e2e note
 A few heavy flows (in-person exchange, failed-meetup) are timing-sensitive under serial load on the local dev server; `playwright.config.ts` sets `retries: 2`. Every test passes in isolation — if one fails, reproduce it alone before assuming a regression.
 
-## No-verification sign-up, per-user Compare pairs, safe real-project work (prompt 3)
+## Verified sign-up, per-user Compare pairs, safe real-project work (prompt 3)
 Product decisions recorded here so later work doesn't undo them.
 
 ### Ground rules
-- `.env.local` holds the **real** `aggie-furniture-plus` web config + a service account (`FIREBASE_ADMIN_*`). Never print, log or commit any value from it. No Resend keys.
-- Never push, open a PR, or run any `firebase deploy` without asking. Live rules still require `email_verified` until the owner deploys the updated rules.
+- `.env.local` holds the **real** `aggie-furniture-plus` web config + a service account (`FIREBASE_ADMIN_*`). Never print, log or commit any value from it, or any `RESEND_API_KEY` value. (`RESEND_FROM_EMAIL` isn't secret; it goes in `apphosting.yaml`.)
+- Never push, open a PR, or run any `firebase deploy` without asking. Deploy the rules only after Resend works, the app is deployed and every existing account (moderators included) has verified; otherwise they're locked out.
 - Never write sample/seed data to `aggie-furniture-plus` — seeding is emulator-only (`demo-*` project ids).
-- "Done" for this work = **unit tests only** (`npm run typecheck`, `npm test`). No Playwright, emulator rules tests, Python tests, or screenshots were run; e2e specs were updated best-effort but are unverified.
+- "Done" for the prompt 3 work = **unit tests only** (`npm run typecheck`, `npm test`). No Playwright, emulator rules tests, Python tests, or screenshots were run; e2e specs were updated best-effort but are unverified.
 
-### 1. Sign-up without email verification
-- `isStudent(email)` / `isUcDavisEmail(email)` = trimmed, case-insensitive exact `@ucdavis.edu` (no `verified` arg). `member` = signed in with a UC Davis email.
-- `firestore.rules` / `storage.rules` `student()`: `request.auth != null` + lowercased `^[^@]+@ucdavis[.]edu$` (no `email_verified`). `/api/preferences` keeps `verifyIdToken(token, true)` + the domain check.
-- Onboarding is **5 steps**: 1 Welcome · 2 Create account · 3 What brings you here · 4 Your setup · 5 Guidelines. `?edit=1` = steps 3–4. No inbox step, no resend/countdown/"I've verified" anywhere. `/api/auth/send-verification` is kept but unused.
-- Routing table (`src/lib/routing.ts`, `AuthView = { demo, signedIn, member, completed }`): signed-out → landing / dashboard→`/login?next=/dashboard`; signed in but not UC Davis → same as signed out (login renders, no loop); member not done → resume once per session; member done → dashboard.
+### 1. Sign-up with email verification
+Verification was turned off in `af47e4a` and restored in December 2026. The notes below replace that commit's no-verification rules.
+- `isStudent(email, verified)` = verified + `isUcDavisEmail(email)` (trimmed, case-insensitive exact `@ucdavis.edu`). The provider exposes `member` and `unverified` (signed in with a UC Davis email that isn't verified yet).
+- `firestore.rules` / `storage.rules` `student()`: `email_verified == true` + lowercased `^[^@]+@ucdavis[.]edu$`. `/api/preferences` uses `verifyIdToken(token, true)` and checks the `email_verified` claim. Any new route that calls `isStudent` must pass `identity.email_verified === true`.
+- **Stale tokens:** after the link is opened, a page load gives `user.emailVerified === true` while the cached ID token can still say false, so the rules deny every read. The provider refreshes the token before setting `member`. Its `loading` also stays true until the member's saved setup has loaded, or finished accounts look unfinished and get sent to onboarding. Don't compute `member` from `user.emailVerified` directly.
+- `CheckInbox` (`src/components/check-inbox.tsx`, used on `/welcome` step 3 and `/profile`) owns sending. It sends once per tab per account (sessionStorage `aggie-verification-sent-<uid>`) and only says "sent" after the server confirms it. Don't also send from the sign-up forms, or students get two requests.
+- `/api/auth/send-verification`: missing `RESEND_*`, or a 401/403 from Resend → 503 with a clear message. Any other failed send → 502. A failed send keeps the 60s cooldown but gives back its place in the daily limits (5 per inbox, 90 site-wide, per UTC day), kept in `emailVerifications/{sha256 of the address without any +tag}` and `emailVerifications/site`. Only a 200 means an email went out, so a 429 must never be shown as "sent". With the Auth emulator it logs the link. Tested in `tests/send-verification.test.ts`. No continue URL is passed: one on an unauthorized domain makes link creation fail, so no email goes out.
+- Onboarding is **6 steps**: 1 Welcome · 2 Create account · 3 Check your inbox · 4 What brings you here · 5 Your setup · 6 Guidelines. `?edit=1` = steps 4–5.
+- Routing table (`src/lib/routing.ts`, `AuthView = { demo, signedIn, unverified, member, completed }`): signed-out → landing / dashboard→`/login?next=/dashboard`; unverified → `/` shows landing, dashboard/login/signup→`VERIFY_PATH` (`/welcome?step=3`), and `AccessGate` links there. Login, signup and `AccessGate` keep a safe `?next=`. Once verified, a finished account goes to `next` or the dashboard, and an unfinished one continues onboarding; signed in but not UC Davis → same as signed out (login renders, no loop); member not done → resume once per session; member done → dashboard.
 - Kept: trim+lowercase email, inline "Use your @ucdavis.edu email address" before any Firebase call, 12+ char password, neutral forgot-password message.
 
 ### 2. Compare pairs (`pickPair` / `selectPair` in `src/lib/preferences.ts`)
@@ -130,7 +132,7 @@ Product decisions recorded here so later work doesn't undo them.
 - Missing Storage bucket → "Photo uploads aren't set up yet. Ask the site admin to enable Firebase Storage." (`storageSetupMessage` in `src/lib/storage-errors.ts`). Upload rules/limits unchanged.
 - `npm run seed:local` (emulator-only guard: `FIRESTORE_EMULATOR_HOST` set + project id starts with `demo-`) writes 24 fictional listings owned by two seed accounts.
 - `npm run dev:local` starts Auth/Firestore/Storage emulators for `demo-aggie-furniture-plus` and runs `next dev` with demo config, blanking every `.env.local` name so real values are ignored (Next never overrides a var already defined in `process.env`). Needs Java 21 + Firebase CLI.
-- Deploy (owner runs, after review): `firebase deploy --only firestore --project aggie-furniture-plus` (add `,storage` only once a bucket exists).
+- Deploy rules (owner runs, after review): `firebase deploy --only firestore:rules,storage --project aggie-furniture-plus`. Always deploy both: the Storage bucket exists, and its rules check verification too. Index changes: `--only firestore:indexes`. Follow the rollout order in the README's **Accounts** section.
 
 ## User trust scoring (steps 1–3: events, simulator, rules) — Python
 - Lives in **`ml/trust/`** (stdlib Python 3.11+): `events.py` (types, `validate_trust_event`), `scoring.py` (`score_user`/`score_all`, `TrustConfig`, `score_document`), `simulator.py` (mulberry32-seeded), `evaluation.py`, `seed.py` (emulator REST writer), `export_preview.py`. Tests: `ml/tests/test_trust_*.py`.

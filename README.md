@@ -19,22 +19,26 @@ With no Firebase configuration, the application runs a clearly labeled **local p
 
 1. Complete human browser authentication per `SKILL.md`; verify that `firebase.cmd projects:list` includes `aggie-furniture-plus`. Do not replace other accounts or global defaults.
 2. Inspect the existing Firebase web app and enabled services before making cloud changes.
-3. Create `.env.local` with the **existing web app's public configuration** from Firebase project settings (the five `NEXT_PUBLIC_FIREBASE_*` values) and the server service account (`FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY`, used by `/api/preferences`). Do not invent API keys, storage bucket names, or app IDs, and never commit or paste these values anywhere. `npm run check:env` reports which names are missing (names only).
+3. Create `.env.local` with the **existing web app's public configuration** from Firebase project settings (the five `NEXT_PUBLIC_FIREBASE_*` values) and the server service account (`FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY`, used by `/api/preferences` and the verification email). For real sign-ups, also add the Resend values described under **Accounts**. Do not invent API keys, storage bucket names, or app IDs, and never commit or paste these values anywhere. `npm run check:env` reports which names are missing (names only).
 4. Email/Password Authentication must be enabled. See **Accounts** below for what a sign-up requires.
-5. Review the security rules before deploying them. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. Firestore rules and indexes are deployed to `aggie-furniture-plus` (us-west2); redeploy with `firebase deploy --only firestore --project aggie-furniture-plus` whenever they change. Storage rules are not deployed because the project has no Storage bucket yet — add `,storage` only once a bucket exists. **Do not use the live data model under permissive rules.**
+5. Review the security rules before deploying them. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. Both are live on `aggie-furniture-plus`. Deploy them **together** with `firebase deploy --only firestore:rules,storage --project aggie-furniture-plus`, because both check that the email is verified. Deploy index changes separately with `--only firestore:indexes`. Read the deploy order under **Accounts** first. **Do not use the live data model under permissive rules.**
 6. Restart the Next.js server after changing environment values; public configuration is embedded at build time.
 
-All five Firebase environment fields are required to enter connected mode. With configuration present, signed-out users (and non-UC Davis accounts) see the student sign-in gate. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
+All five Firebase environment fields are required to enter connected mode. With configuration present, signed-out users (and non-UC Davis accounts) see the student sign-in gate, and unverified students are asked to verify their email. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
 
 If the project has no Storage bucket, creating a listing with photos shows "Photo uploads aren't set up yet. Ask the site admin to enable Firebase Storage." instead of a raw Firebase error. Upload rules and limits are unchanged.
 
 ## Accounts
 
-- **Email verification is off by product decision.** Anyone with a UC Davis-format address (`something@ucdavis.edu`, exact domain, any case) and a 12+ character password can create an account and use the whole site immediately. There is no "check your inbox" step and no verification email.
-- That means the app does not prove someone controls the address they signed up with. Password reset still goes to the **real** inbox, so the actual owner of an address can always reclaim the account with "Forgot your password?".
-- Enforcement matches everywhere: the client (`isStudent` / `isUcDavisEmail` in `src/lib/domain.ts`), `/api/preferences` (domain check on a revocation-checked ID token), and `student()` in `firestore.rules` / `storage.rules` (`request.auth != null` plus the lowercased `^[^@]+@ucdavis[.]edu$` match). Subdomains such as `@alumni.ucdavis.edu` and look-alikes such as `@ucdavis.edu.evil.com` are rejected.
-- Until the updated rules are deployed, the live rules still require `email_verified`, so a new account can sign in but can't read any data.
-- `POST /api/auth/send-verification` and the `RESEND_*` settings are kept but unused; `npm run check:env` lists `RESEND_*` as optional.
+- **Members verify their email.** Anyone with an exact `something@ucdavis.edu` address (any case) and a 12+ character password can create an account, but they can't read or write any marketplace data until they open the link emailed to that address.
+- Unverified accounts see "check your inbox" at `/welcome` step 3 and on `/profile`. That panel (`src/components/check-inbox.tsx`) sends the first email itself, once per browser tab. It has a resend button (60-second cooldown) and an "I've verified" check.
+- `POST /api/auth/send-verification` checks the ID token, creates the link with the Admin SDK and sends it through **Resend**. The server needs `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. Emails come from `aggiemarketplace.com`, so that exact domain must be verified in Resend. `Aggie Marketplace <verify@aggiemarketplace.com>` is a suggested value; the mailbox name isn't decided, and the code has no default. The domain's DMARC policy is strict (`p=reject; adkim=s; aspf=s`), so the address can't use a subdomain unless Resend signs for that same subdomain. Never prefix either with `NEXT_PUBLIC_`, and never commit the key. Without them, the route returns 503 and the student is told emails aren't set up yet and their account is saved. If Resend rejects the key or the domain (401 or 403), students get that same message. Only a successful send is reported as sent. A failed send keeps the 60-second cooldown but doesn't use up the daily limits. With the Auth emulator, the link is logged by the dev server and nothing is emailed.
+- **Send limits:** each inbox gets at most 5 emails and the whole site at most 90 per UTC day, plus the 60-second cooldown. The 90 stays under Resend's free plan (100 a day, 3,000 a month); change `SITE_DAILY_LIMIT` in the route if the plan changes. Inboxes are counted by address, ignoring any `+tag`, so recreating an account doesn't reset the limit. Someone creating lots of accounts could still use up the day's 90 and block new verifications until midnight UTC. Stopping that needs bot protection on sign-up.
+- After verifying at `/welcome` step 3, an account that finished onboarding goes to the page it came for (`?next=`, internal pages only) or the dashboard. Other accounts continue onboarding. Verifying on `/profile` stays there.
+- The link opens Firebase's own page on `aggie-furniture-plus.firebaseapp.com`. Students then return to the site themselves. To send them back automatically, add the site's domain under Authentication → Settings → Authorized domains **before** passing a continue URL in the route. Otherwise no links can be created.
+- Enforcement matches everywhere: the client (`isStudent(email, verified)` in `src/lib/domain.ts`), `/api/preferences` (the `email_verified` claim on a revocation-checked ID token), and `student()` in `firestore.rules` / `storage.rules` (`email_verified == true` plus the lowercased `^[^@]+@ucdavis[.]edu$` match). Subdomains such as `@alumni.ucdavis.edu` and look-alikes such as `@ucdavis.edu.evil.com` are rejected.
+- The rules read the ID token, which can say "unverified" for up to an hour after the link is opened. The app refreshes it before treating anyone as a member.
+- **Deploy order:** set up Resend (domain, key, hosting config), deploy the app, have every existing account verify (moderators too), and deploy the rules last. Deploying the app before Resend works asks every unverified account to verify with no email coming. Deploying the rules before accounts verify locks them out.
 
 ## Run locally against emulators (`npm run dev:local`)
 
@@ -54,7 +58,7 @@ $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOS
 
 `seed:local` writes 24 clearly fictional listings (at least four per category, using `public/images`) owned by two seed accounts (`seed.seller.a@ucdavis.edu`, `seed.seller.b@ucdavis.edu`, password `seed-password-12`, emulator only). It exits with an error unless `FIRESTORE_EMULATOR_HOST` is set and the project id starts with `demo-`, so it can never write to the real project.
 
-Then open http://127.0.0.1:3000/welcome, choose **Create account**, and sign up with any `@ucdavis.edu` address and a 12-character password; you go straight to "What brings you here?" (step 3 of 5).
+Then open http://127.0.0.1:3000/welcome, choose **Create account**, and sign up with any `@ucdavis.edu` address and a 12-character password. Copy the verification link from the dev server's output (`send-verification: emulator link for …`), open it, then choose **I've verified**. `node scripts/verify-emulator-signup.mjs` runs that whole path, including the checks that an unverified account is refused.
 
 ## Architecture
 
@@ -77,12 +81,13 @@ Then open http://127.0.0.1:3000/welcome, choose **Create account**, and sign up 
 
 Firestore collections:
 
-- `listings/{id}`: furniture data and general pickup areas. Signed-in UC Davis students can read; owners manage listings. No personal emails or exact addresses are stored in listings.
+- `listings/{id}`: furniture data and general pickup areas. Verified UC Davis students can read; owners manage listings. No personal emails or exact addresses are stored in listings.
 - `users/{uid}/saved`, `/skipped`, `/blocks`: private preferences; readable/writable only by that student.
 - `conversations/{listingId_buyerId}`: fixed buyer/seller membership and purchase status. Participant-constrained queries use `array-contains`.
 - Inbox fields on each conversation: `lastMessageId/Text/At`, `lastSenderId` (written in the same batch as a new message; the rules check they copy that message exactly) and `buyerReadAt`/`sellerReadAt` (each participant can only move their own). These power the last-message preview, newest-first sorting and the unread badge on Inbox.
 - `conversations/{id}/messages`: immutable, sender-attributed messages; only participants can read. Blocking in either direction prevents sending and new request transitions.
 - `reports/{listingId_uid}`: one report per student per listing, never on your own listing. Written in the same batch that adds 1 to the listing's `reportCount`; the third open report must set `hidden: true`. Students cannot read reports; admins can read them and close them as `dismissed` or `actioned`.
+- `emailVerifications/{hash}` and `emailVerifications/site`: verification email cooldowns and daily counts (the ID is a hash of the address). Server only; clients can't read or write them.
 - `admins/{uid}`: marks a moderator. Create it by hand in the Firebase console (any field, e.g. `createdAt`); nobody can write it from the app.
 - `listings.hidden` / `listings.reportCount`: hidden listings are readable only by their owner and admins, so browse queries filter `hidden == false` (composite index in `firestore.indexes.json`).
 - Storage `listings/{ownerId}/{listingId}/{imageId}`: student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
@@ -102,7 +107,7 @@ Listings are hidden automatically after 3 reports from different students. Admin
 - **Take down**: archive it (marked sold, stays hidden), closing its reports.
 - **Hide all from seller**: hide every other listing from that seller. To stop someone from signing in, disable their account in Firebase console → Authentication (the page shows their user ID).
 
-To make someone an admin: they sign in once, then in Firebase console → Firestore create a document `admins/<their uid>` (the uid is in Authentication → Users). In the local preview, everyone can open `/admin` and reports stay in the browser.
+To make someone an admin: they sign up and verify their email, then in Firebase console → Firestore create a document `admins/<their uid>` (the uid is in Authentication → Users). In the local preview, everyone can open `/admin` and reports stay in the browser.
 
 Other safety rule: chat messages asking to ship, mail or deliver an item are rejected both in the app and by `firestore.rules`.
 
@@ -151,7 +156,7 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
 - The simulator also writes fake chats (`ml/trust/sim_context.py`) so the Claude layer can be tested offline. They don't change the simulated events or the evaluation numbers.
 - Privacy: no names, emails or ids are sent to Claude. Students appear as THEM/OTHER and conversations as letters. Student text is fenced and escaped so a message can't give Claude instructions. Because Claude reads student chats, say so in the community guidelines before turning `--chats` or reviews on for real users.
 - The model is `claude-opus-5-5` by default (set `TRUST_AGENT_MODEL` to change it).
-- Deploy needed (owner): `firebase deploy --only firestore --project aggie-furniture-plus` pushes the new rules and the `messages.createdAt` index the chat monitor queries.
+- Deploy needed (owner): the new rules are deployed together with the Storage rules, as the last step of the deploy order under **Accounts**. Don't use `--only firestore`: it also turns on the email verification check, which locks out accounts that haven't verified. Deploy the `messages.createdAt` index the chat monitor queries with `firebase deploy --only firestore:indexes --project aggie-furniture-plus`.
 
 ## Verification
 
@@ -177,7 +182,7 @@ $env:FIREBASE_EMULATORS_PATH = Join-Path (Get-Location) '.local\emulators'
 firebase.cmd emulators:exec --project demo-aggie-furniture-plus --only firestore,storage "npm.cmd run test:rules"
 ```
 
-The `demo-` project is isolated from production. The 17 emulator-backed security tests cover anonymous/non-UC Davis denial (unverified UC Davis accounts are allowed), ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
+The `demo-` project is isolated from production. The 26 emulator-backed security tests cover anonymous, unverified and non-UC Davis denial, ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
 
 To manually use the emulator-backed UI, run `npm run dev:local` (see "Run locally against emulators" above). No real university email is sent.
 

@@ -5,7 +5,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isStudent, isUcDavisEmail, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
@@ -23,6 +23,8 @@ function newPreviewUserId() { return `preview-${crypto.randomUUID().replace(/-/g
 export type ModerationAction = "restore" | "hide" | "remove";
 interface MarketplaceContextValue {
   demo: boolean; user: User | null; member: boolean; uid: string; loading: boolean;
+  /** Signed in with a UC Davis email that hasn't been verified yet, so not a member. */
+  unverified: boolean;
   /** Who Compare/preference state belongs to: the signed-in uid, or the preview visitor's random id ("" until restored). */
   preferenceUid: string;
   /** Preview only: wipe all local preview state and start as a brand-new visitor (new preference id). */
@@ -73,6 +75,7 @@ async function previewImage(file: File): Promise<string> {
 export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
   const demo = !firebaseConfigured;
   const [user, setUser] = useState<User | null>(null);
+  const [verified, setVerified] = useState(false);
   const [loading, setLoading] = useState(!demo);
   const [listings, setListings] = useState<Listing[]>(demo ? sampleListings : []);
   const [ownListings, setOwnListings] = useState<Listing[]>([]);
@@ -84,12 +87,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [blocked, setBlocked] = useState<string[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [onboarding, setOnboarding] = useState<Onboarding | null>(null);
+  // Whose saved setup has loaded. Until it's this member's, `onboarding` can't tell "not finished" from "not loaded".
+  const [onboardingUid, setOnboardingUid] = useState("");
   const onboardingRef = useRef<Onboarding | null>(null);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
   const [previewUserId, setPreviewUserId] = useState("");
-  // Verification is off by product decision: any signed-in UC Davis-format email is a member.
-  const member = isStudent(user?.email);
+  const member = isStudent(user?.email, verified);
+  const unverified = !member && isUcDavisEmail(user?.email);
   const uid = demo ? PREVIEW_ID : user?.uid ?? "";
   const preferenceUid = demo ? previewUserId : user?.uid ?? "";
   const admin = demo || (member && isAdmin);
@@ -153,11 +158,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (demo) return;
-    return onAuthStateChanged(getFirebase().auth, next => {
-      setUser(next); setLoading(false);
-      if (!isStudent(next?.email)) {
+    const { auth } = getFirebase();
+    return onAuthStateChanged(auth, async next => {
+      if (next?.emailVerified) {
+        // The rules read the ID token, and a cached one can say "unverified" for up to an hour after the link is opened.
+        try { if ((await next.getIdTokenResult()).claims.email_verified !== true) await next.getIdToken(true); }
+        catch { /* offline: the data listeners below report the connection problem */ }
+        if (auth.currentUser !== next) return; // signed out or switched accounts meanwhile
+      }
+      const nextVerified = next?.emailVerified === true;
+      setUser(next); setVerified(nextVerified); setLoading(false);
+      if (!isStudent(next?.email, nextVerified)) {
         setListings([]); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]);
-        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null);
+        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null); setOnboardingUid("");
       }
     }, () => { setLoading(false); notify("Unable to connect to student sign-in. Please try again."); });
   }, [demo, notify]);
@@ -176,7 +189,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setOwnListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
       }, fail),
       onSnapshot(doc(db, "admins", user.uid), snapshot => setIsAdmin(snapshot.exists()), () => setIsAdmin(false)),
-      onSnapshot(doc(db, "users", user.uid), snapshot => setOnboarding(snapshot.exists() ? normalizeOnboarding(snapshot.data()) : null), fail),
+      onSnapshot(doc(db, "users", user.uid), snapshot => { setOnboarding(snapshot.exists() ? normalizeOnboarding(snapshot.data()) : null); setOnboardingUid(user.uid); }, () => { setOnboardingUid(user.uid); fail(); }),
       onSnapshot(collection(db, "users", user.uid, "saved"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSaved(snapshot.docs.slice().sort((a, b) => (a.data().createdAt ?? 0) - (b.data().createdAt ?? 0) || a.id.localeCompare(b.id)).map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "skipped"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSkipped(snapshot.docs.map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "blocks"), snapshot => setBlocked(snapshot.docs.map(item => item.id)), fail),
@@ -202,7 +215,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [demo, member, isAdmin, notify]);
 
-  function requireMember() { if (!demo && !member) throw new Error("Sign in with your UC Davis email to continue."); }
+  function requireMember() { if (!demo && !member) throw new Error("Sign in and verify your UC Davis email to continue."); }
   // Commit preview storage before exposing a successful decision.
   function persistDecision(nextSaved: string[], nextSkipped: string[]) {
     localStorage.setItem("aggie-preview-v1", JSON.stringify({ listings, saved: nextSaved, skipped: nextSkipped, conversations, blocked }));
@@ -466,7 +479,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return count;
   }
   const saveOnboarding = useCallback(async (partial: Partial<Onboarding>) => {
-    if (!demo && !member) throw new Error("Sign in with your UC Davis email to continue.");
+    if (!demo && !member) throw new Error("Sign in and verify your UC Davis email to continue.");
     const next = normalizeOnboarding({ ...(onboardingRef.current ?? defaultOnboarding), ...partial, updatedAt: Date.now() });
     onboardingRef.current = next;
     setOnboarding(next);
@@ -500,5 +513,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     rotatePreviewUser();
     notify("Preview reset. You're starting fresh as a new visitor.");
   }
-  return <Context.Provider value={{ demo, user, member, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, unverified, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
 }

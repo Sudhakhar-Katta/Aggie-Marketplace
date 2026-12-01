@@ -3,8 +3,8 @@ import { areas, categories, conditions, type ShoppingFilters } from "./domain.ts
 /** Bump only with an explicit migration; firestore.rules pins onboardingVersion to this value. */
 export const ONBOARDING_VERSION = 1;
 
-/** One screen per step; progress reads "Step N of 5". Email verification is off, so there's no inbox step. */
-export const onboardingSteps = ["welcome", "account", "intent", "setup", "guidelines"] as const;
+/** One screen per step; progress reads "Step N of 6". Preview mode skips "verify" (no account, no email). */
+export const onboardingSteps = ["welcome", "account", "verify", "intent", "setup", "guidelines"] as const;
 export type OnboardingStepId = (typeof onboardingSteps)[number];
 export const STEP_COUNT = onboardingSteps.length;
 /** 1-based step number for a step id. */
@@ -16,7 +16,7 @@ export type Intent = (typeof intents)[number];
 export const moveTimings = ["this-quarter", "next-quarter", "browsing"] as const;
 export type MoveTiming = (typeof moveTimings)[number];
 
-/** Steps 3 (intent) and 4 (setup) may be skipped; the id is recorded in skippedSteps. */
+/** Steps 4 (intent) and 5 (setup) may be skipped; the id is recorded in skippedSteps. */
 export const skippableSteps = ["intent", "setup"] as const;
 export type SkippableStep = (typeof skippableSteps)[number];
 
@@ -156,8 +156,8 @@ export function isSetupTouched(onboarding: Onboarding): boolean {
 }
 
 /**
- * Resume point for a member who hasn't finished. Steps 1–2 are welcome/account and are complete
- * once a UC Davis account is signed in; the later steps are inferred from saved data.
+ * Resume point for a member who hasn't finished. Steps 1–3 are welcome/account/verify and are complete
+ * once a verified UC Davis account is signed in; the later steps are inferred from saved data.
  */
 export function firstUnfinishedStep(onboarding: Onboarding, context: { signedIn: boolean; member: boolean }): number {
   if (!context.signedIn) return stepNumber("welcome");

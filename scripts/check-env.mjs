@@ -1,7 +1,7 @@
 // Reports which environment values are missing so you can see why the app is in local preview mode.
 // Prints NAMES ONLY — never values — and never fails the shell.
 import { readFileSync } from "node:fs";
-import { CLIENT, EMULATOR, OPTIONAL, SERVER, missingNames, parseEnvFile } from "./lib/env.mjs";
+import { CLIENT, EMAIL, EMULATOR, SERVER, missingNames, parseEnvFile } from "./lib/env.mjs";
 
 // Merge process.env with .env.local (names with a non-empty value), so `npm run check:env` works without a loaded dev server.
 let fileEnv = {};
@@ -17,8 +17,8 @@ const report = (label, names) => {
 
 console.log("Environment check (names only, values never printed)");
 const clientMissing = report("Connected mode (required to leave preview)", CLIENT);
-report("Server service account for Discover learning (server-only)", SERVER);
-report("Optional: verification-email route (unused — verification is off)", OPTIONAL);
+report("Server service account for Discover learning and verification emails (server-only)", SERVER);
+report("Verification email, required for sign-up (server-only; not needed with emulators)", EMAIL);
 report("Emulator hosts (only when NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true)", EMULATOR);
 console.log(`\nUSE_FIREBASE_EMULATORS: ${env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true" ? "true" : "(unset)"}`);
 console.log(clientMissing === 0 ? "\n→ Connected mode: all five client values are set." : `\n→ Preview mode: ${clientMissing} client value(s) missing above.`);

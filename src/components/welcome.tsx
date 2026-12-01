@@ -8,9 +8,11 @@ import type { User } from "firebase/auth";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
 import { comparisonConstraints, noConstraints } from "@/lib/preferences";
 import { budgetOptions, moveTimingLabels, moveTimings, onboardingCategories, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding } from "@/lib/onboarding";
+import { safeNext } from "@/lib/routing";
 import { useMarketplace } from "./marketplace-provider";
 import { AuthForm } from "./auth-form";
-import { FurnitureGrid, Icon } from "./ui";
+import { CheckInbox } from "./check-inbox";
+import { FurnitureGrid, Icon, LoadingState } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
 
 const GUIDELINES = [
@@ -41,11 +43,12 @@ function OnboardingShell({ step, edit, children }: { step: number; edit: boolean
 export function WelcomeFlow() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { demo, user, member, onboarding, saveOnboarding, listings, blocked, notify } = useMarketplace();
+  const { demo, user, member, unverified, loading, onboarding, saveOnboarding, listings, blocked, notify, logOut } = useMarketplace();
 
-  // 1 Welcome · 2 Create account · 3 What brings you here · 4 Your setup · 5 Guidelines. Edit mode = steps 3–4.
-  const INTENT = stepNumber("intent"), SETUP = stepNumber("setup"), GUIDELINES_STEP = stepNumber("guidelines");
+  // 1 Welcome · 2 Create account · 3 Check your inbox · 4 What brings you here · 5 Your setup · 6 Guidelines. Edit mode = steps 4–5.
+  const VERIFY = stepNumber("verify"), INTENT = stepNumber("intent"), SETUP = stepNumber("setup"), GUIDELINES_STEP = stepNumber("guidelines");
   const edit = searchParams.get("edit") === "1";
+  const next = searchParams.get("next");
   const rawStep = Number(searchParams.get("step"));
   const step = edit ? Math.min(SETUP, Math.max(INTENT, rawStep || INTENT)) : Math.min(STEP_COUNT, Math.max(1, rawStep || 1));
 
@@ -53,20 +56,24 @@ export function WelcomeFlow() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const buildHref = (n: number) => `/welcome?step=${n}${edit ? "&edit=1" : ""}`;
+  const buildHref = (n: number) => `/welcome?step=${n}${edit ? "&edit=1" : ""}${next ? `&next=${encodeURIComponent(next)}` : ""}`;
   const goStep = (n: number, replace = false) => (replace ? router.replace(buildHref(n)) : router.push(buildHref(n)));
   const withSkip = (id: string) => [...new Set([...(onboarding?.skippedSteps ?? []), id])];
 
   // Move focus to the step heading whenever the step changes.
   useEffect(() => { headingRef.current?.focus(); setError(""); }, [step]);
 
-  // Never trap a signed-out visitor on a post-account step; a signed-in member skips the account step.
+  // Never trap a signed-out visitor on a post-account step. An unverified account stays on the inbox step,
+  // a member skips the account and inbox steps (a finished one goes to `next` or the dashboard), and preview has
+  // no email to check.
   useEffect(() => {
-    if (demo) return;
+    if (demo) { if (step === VERIFY) router.replace(buildHref(INTENT)); return; }
+    if (loading) return; // the inbox step reloads the page, so wait for the account and its saved setup
     if (edit && !member) { router.replace("/profile"); return; }
-    if (!edit && step > 2 && !member) router.replace(user ? buildHref(2) : buildHref(1));
-    if (!edit && step === 2 && member) router.replace(buildHref(INTENT));
-  }, [demo, edit, step, user, member]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!edit && unverified && step !== VERIFY) { router.replace(buildHref(VERIFY)); return; }
+    if (!edit && step > 2 && !member && !unverified) router.replace(user ? buildHref(2) : buildHref(1));
+    if (!edit && (step === 2 || step === VERIFY) && member) router.replace(onboarding?.completedAt != null ? safeNext(next) : buildHref(INTENT));
+  }, [demo, loading, edit, step, user, member, unverified]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = (n: number, label = "Back") => (
     <button type="button" className="button" onClick={() => goStep(n)}>{label}</button>
@@ -80,7 +87,7 @@ export function WelcomeFlow() {
         <p>Set up your account and tell us what you&rsquo;re after. It takes about a minute.</p>
         <div className="onboarding-photo"><Image src="/images/hero.png" alt="" fill sizes="(max-width: 767px) 100vw, 720px" style={{ objectFit: "cover" }} priority /></div>
         <ul className="onboarding-values">
-          <li><Icon name="shield" size={20} /><span><strong>UC Davis emails only</strong><span>Everyone signs up with an @ucdavis.edu address.</span></span></li>
+          <li><Icon name="shield" size={20} /><span><strong>UC Davis emails only</strong><span>Everyone verifies their @ucdavis.edu address.</span></span></li>
           <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby — no shipping, no couriers.</span></span></li>
           <li><Icon name="sparkles" size={20} /><span><strong>Discover learns your taste</strong><span>Compare a few pieces and your picks get better.</span></span></li>
         </ul>
@@ -92,12 +99,21 @@ export function WelcomeFlow() {
     );
   }
 
-  // Step 2 — Create account / sign in. No verification email: an @ucdavis.edu account goes straight on.
+  // Step 2 — Create account / sign in
   if (step === 2) {
-    return <OnboardingShell step={step} edit={edit}><AuthStep demo={demo} onSignedUp={() => goStep(INTENT, true)} onSignedIn={() => goStep(INTENT, true)} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
+    return <OnboardingShell step={step} edit={edit}><AuthStep demo={demo} onSignedUp={() => goStep(VERIFY, true)} onSignedIn={account => { if (!account.emailVerified) goStep(VERIFY, true); /* members: the effect above decides */ }} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
   }
 
-  // Step 3 — What brings you here?
+  // Step 3 — Check your inbox
+  if (step === VERIFY) {
+    return <OnboardingShell step={step} edit={edit}>{user && unverified ? <>
+      <h1 ref={headingRef} tabIndex={-1}>Verify your email</h1>
+      <CheckInbox key={user.uid} user={user} next={buildHref(VERIFY)} actionsClassName="onboarding-actions" />
+      <button type="button" className="text-button" onClick={() => logOut().catch(e => notify((e as Error).message))}>Wrong email? Start over</button>
+    </> : <LoadingState label="Loading" count={2} />}</OnboardingShell>;
+  }
+
+  // Step 4 — What brings you here?
   if (step === INTENT) {
     return <OnboardingShell step={step} edit={edit}><IntentStep onboarding={onboarding} busy={busy} setBusy={setBusy} setError={setError}
       onContinue={async (intent, moveTiming) => { setBusy(true); try { const partial: Partial<Onboarding> = { intent }; if (moveTiming) partial.moveTiming = moveTiming; await saveOnboarding(partial); edit ? router.push("/profile") : goStep(SETUP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
@@ -105,7 +121,7 @@ export function WelcomeFlow() {
       error={error} back={edit ? <Link href="/profile" className="button">Back</Link> : back(2)} headingRef={headingRef} /></OnboardingShell>;
   }
 
-  // Step 4 — Your setup
+  // Step 5 — Your setup
   if (step === SETUP) {
     return <OnboardingShell step={step} edit={edit}><SetupStep onboarding={onboarding} busy={busy} setError={setError} error={error}
       onContinue={async setup => { setBusy(true); try { await saveOnboarding(setup); edit ? router.push("/profile") : goStep(GUIDELINES_STEP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
@@ -113,7 +129,7 @@ export function WelcomeFlow() {
       back={back(INTENT)} headingRef={headingRef} /></OnboardingShell>;
   }
 
-  // Step 5 — Community guidelines + finish
+  // Step 6 — Community guidelines + finish
   return <OnboardingShell step={step} edit={edit}><GuidelinesStep onboarding={onboarding} listings={listings} blocked={blocked} busy={busy} error={error} setError={setError}
     onFinish={async () => { setBusy(true); try { const now = Date.now(); await saveOnboarding({ guidelinesAcceptedAt: now, completedAt: now }); notify("You're all set. Welcome to Aggie Furniture Plus."); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;

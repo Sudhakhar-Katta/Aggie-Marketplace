@@ -9,10 +9,10 @@ export const CLIENT = [
   "NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET",
   "NEXT_PUBLIC_FIREBASE_APP_ID",
 ];
-/** Server-only service account used by /api/preferences (Discover learning). */
+/** Server-only service account used by /api/preferences (Discover learning) and the verification email. */
 export const SERVER = ["FIREBASE_ADMIN_CLIENT_EMAIL", "FIREBASE_ADMIN_PRIVATE_KEY"];
-/** Optional: only the unused verification-email route reads these (verification is off). */
-export const OPTIONAL = ["RESEND_API_KEY", "RESEND_FROM_EMAIL"];
+/** Needed for real sign-ups (verification emails). Against the emulators the link is logged instead. */
+export const EMAIL = ["RESEND_API_KEY", "RESEND_FROM_EMAIL"];
 /** Only required when pointing the browser/route at local emulators. */
 export const EMULATOR = ["FIREBASE_AUTH_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST"];
 
