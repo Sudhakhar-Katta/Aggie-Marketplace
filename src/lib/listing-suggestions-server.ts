@@ -194,7 +194,7 @@ export async function readSuggestionRequest(request: Request): Promise<RequestRe
 
 // ---- Daily limits (UTC days) ----
 const STUDENT_LIMIT = 10;
-// Email verification is off, so one person could use several accounts. This limits the total cost.
+// The student limit doesn't cap the total across accounts, so this limits the total cost.
 const SITE_LIMIT = 100;
 export type UsageResult = "ok" | "student-limit" | "site-limit";
 const limitMessages = {
@@ -235,7 +235,7 @@ export const noStore = { "Cache-Control": "private, no-store" };
 export interface SuggestionDeps {
   features: SuggestionFeatures;
   /** Throws if the token isn't valid. Returns null if it can't be checked, such as when Firebase Admin isn't set up. */
-  verifyToken(token: string): Promise<{ uid: string; email?: string } | null>;
+  verifyToken(token: string): Promise<{ uid: string; email?: string; email_verified?: boolean } | null>;
   claimUsage(uid: string): Promise<UsageResult>;
   callClaude(photos: string[]): Promise<ClaudeReply>;
   saveEstimate(uid: string, listingId: string, condition: Condition): Promise<void>;
@@ -252,7 +252,7 @@ export async function handleSuggestionRequest(request: Request, deps: Suggestion
   let identity;
   try { identity = await deps.verifyToken(token); } catch { return fail("Sign in again to continue.", 401); }
   if (!identity) return fail(SUGGESTIONS_UNAVAILABLE, 503);
-  if (!isStudent(identity.email)) return fail("Sign in with your UC Davis email.", 403);
+  if (!isStudent(identity.email, identity.email_verified === true)) return fail("Verify your UC Davis email.", 403);
   if (!deps.features.details && !deps.features.condition) return fail(SUGGESTIONS_UNAVAILABLE, 503);
   try {
     const input = await readSuggestionRequest(request);

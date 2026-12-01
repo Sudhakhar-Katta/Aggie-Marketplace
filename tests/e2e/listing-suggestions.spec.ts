@@ -9,7 +9,7 @@ type Reply = { status?: number; body: unknown };
 const suggestion = (rating: string, reasons = ["Light scratches on the top"], details: object = { title: "Brown desk with two drawers", category: "Desks & tables", description: "Brown desk with two drawers and light scratches on the top." }): Reply =>
   ({ body: { photoProblem: "none", details, condition: { rating, reasons } } });
 
-/** Signs up a new student, fakes the AI route and opens the form. `calls` holds each request's body. */
+/** Signs in a new student, fakes the AI route and opens the form. `calls` holds each request's body. */
 async function openForm(page: Page, reply: (call: number) => Reply | Promise<Reply>, features = { details: true, condition: true }) {
   const calls: { listingId: string; photos: string[] }[] = [];
   await page.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
@@ -20,11 +20,15 @@ async function openForm(page: Page, reply: (call: number) => Reply | Promise<Rep
     const { status = 200, body } = await reply(calls.length);
     await route.fulfill({ status, json: body }).catch(() => undefined); // The page may have closed.
   });
-  await page.goto("/welcome");
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await page.getByLabel("First name").fill("Seller");
-  await page.getByLabel("UC Davis email").fill(`seller-${crypto.randomUUID()}@ucdavis.edu`);
-  await page.locator(".password-field input").fill("local-emulator-only-12");
+  // Creates an account that's already verified. Signing up would send an email each time, and the site only allows 90 a day.
+  const account = { email: `seller-${crypto.randomUUID()}@ucdavis.edu`, password: "local-emulator-only-12" };
+  const created = await page.request.post(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099"}/identitytoolkit.googleapis.com/v1/projects/demo-aggie-furniture-plus/accounts`,
+    { headers: { Authorization: "Bearer owner" }, data: { ...account, displayName: "Seller", emailVerified: true } });
+  expect(created.ok()).toBe(true);
+  await page.goto("/welcome?step=2");
+  await page.getByRole("button", { name: "I have an account", exact: true }).click();
+  await page.getByLabel("UC Davis email").fill(account.email);
+  await page.locator(".password-field input").fill(account.password);
   await page.locator(".auth-form button[type=submit]").click();
   await expect(page.getByRole("heading", { name: "What brings you here?" })).toBeVisible({ timeout: 20_000 });
   const loaded = page.waitForResponse("**/api/listing-suggestions");

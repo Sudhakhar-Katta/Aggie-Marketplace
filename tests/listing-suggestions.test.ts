@@ -446,7 +446,7 @@ const signedIn = { authorization: 'Bearer good-token' };
 /** Runs the handler with fakes that record each call. Each response must have the right headers. */
 async function run(over: Partial<SuggestionDeps> = {}, request = post(JSON.stringify({ listingId, photos: [photo] }), signedIn), testedModels?: string[]) {
   const calls: unknown[] = [];
-  const deps: SuggestionDeps = { features: bothOn, verifyToken: async () => ({ uid: 'amy', email: 'amy@ucdavis.edu' }), claimUsage: async () => 'ok', callClaude: async () => message(goodReply), saveEstimate: async () => {}, ...over };
+  const deps: SuggestionDeps = { features: bothOn, verifyToken: async () => ({ uid: 'amy', email: 'amy@ucdavis.edu', email_verified: true }), claimUsage: async () => 'ok', callClaude: async () => message(goodReply), saveEstimate: async () => {}, ...over };
   const response = await handleSuggestionRequest(request, {
     features: deps.features,
     verifyToken: token => { calls.push(['verify', token]); return deps.verifyToken(token); },
@@ -494,8 +494,10 @@ test('sign-in and feature checks run before anything reads the photos', async ()
     [{ verifyToken: async () => { throw new Error('expired'); } }, signedIn, 401, 'Sign in again to continue.', [verified]],
     [{ verifyToken: () => { throw new Error('expired'); } }, signedIn, 401, 'Sign in again to continue.', [verified]],
     [{ verifyToken: async () => null }, signedIn, 503, SUGGESTIONS_UNAVAILABLE, [verified]],
-    [{ verifyToken: async () => ({ uid: 'amy' }) }, signedIn, 403, 'Sign in with your UC Davis email.', [verified]],
-    [{ verifyToken: async () => ({ uid: 'amy', email: 'amy@gmail.com' }) }, signedIn, 403, 'Sign in with your UC Davis email.', [verified]],
+    [{ verifyToken: async () => ({ uid: 'amy', email_verified: true }) }, signedIn, 403, 'Verify your UC Davis email.', [verified]],
+    [{ verifyToken: async () => ({ uid: 'amy', email: 'amy@gmail.com', email_verified: true }) }, signedIn, 403, 'Verify your UC Davis email.', [verified]],
+    [{ verifyToken: async () => ({ uid: 'amy', email: 'amy@ucdavis.edu', email_verified: false }) }, signedIn, 403, 'Verify your UC Davis email.', [verified]],
+    [{ verifyToken: async () => ({ uid: 'amy', email: 'amy@ucdavis.edu' }) }, signedIn, 403, 'Verify your UC Davis email.', [verified]],
     [{ features: featuresOff }, signedIn, 503, SUGGESTIONS_UNAVAILABLE, [verified]],
   ];
   for (const [over, headers, expected, error, calls] of cases) {
@@ -506,14 +508,14 @@ test('sign-in and feature checks run before anything reads the photos', async ()
   }
   // When features are off, other sign-in problems are still reported first.
   assert.equal((await run({ features: featuresOff }, post('{}'))).status, 401);
-  assert.equal((await run({ features: featuresOff, verifyToken: async () => ({ uid: 'amy', email: 'amy@gmail.com' }) })).status, 403);
+  assert.equal((await run({ features: featuresOff, verifyToken: async () => ({ uid: 'amy', email: 'amy@gmail.com', email_verified: true }) })).status, 403);
 });
 
 test("if the seller skips or leaves before the count, it doesn't use up a call", async () => {
   const controller = new AbortController();
   const request = new Request(post(JSON.stringify({ listingId, photos: [photo] }), signedIn), { signal: controller.signal });
   // The seller leaves after signing in is checked, but before the call is counted.
-  const result = await run({ verifyToken: async () => { controller.abort(); return { uid: 'student', email: 'student@ucdavis.edu' }; } }, request);
+  const result = await run({ verifyToken: async () => { controller.abort(); return { uid: 'student', email: 'student@ucdavis.edu', email_verified: true }; } }, request);
   assert.deepEqual(result, { ...unavailable, calls: [verified] }); // Nothing counted, and Claude not called.
 });
 
