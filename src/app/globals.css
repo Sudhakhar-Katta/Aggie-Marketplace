@@ -660,8 +660,8 @@ h2 { font-size:24px; font-weight:700; }
 .discovery-filter-trigger,.close-filters,.filter-backdrop { display:none; }
 .mockup-discovery .comparison-workspace .preference-pair { gap:32px; margin:0; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
 .furniture-card,.furniture-card.preference-card { min-width:0; padding:0; overflow:hidden; border:1px solid var(--gold); border-radius:var(--radius-card); background:white; box-shadow:none; display:flex; flex-direction:column; animation:none; }
-.furniture-card-photo { position:relative; aspect-ratio:16/9; overflow:hidden; flex-shrink:0; }
-.furniture-card-photo>img { display:block; width:100%; height:100%; object-fit:cover; }
+.furniture-card-photo { position:relative; aspect-ratio:16/9; overflow:hidden; flex-shrink:0; background:var(--surface); }
+.furniture-card-photo>img { display:block; width:100%; height:100%; object-fit:contain; }
 .condition-badge { position:absolute; top:12px; left:12px; background:var(--success); color:white; border-radius:var(--radius-control); padding:4px 12px; font-size:12px; }
 .furniture-card .save-button { top:12px; right:12px; color:var(--navy); }
 .furniture-photo-controls { position:absolute; bottom:8px; left:8px; right:8px; display:flex; justify-content:space-between; align-items:center; }
@@ -735,7 +735,7 @@ h2 { font-size:24px; font-weight:700; }
 
 /* Carousel photos fade in after loading, without moving their fixed frame. */
 .furniture-carousel-image { width:100%; height:100%; }
-.furniture-carousel-image img { display:block; width:100%; height:100%; object-fit:cover; opacity:0; }
+.furniture-carousel-image img { display:block; width:100%; height:100%; object-fit:contain; opacity:0; }
 .furniture-carousel-image.is-loaded img { opacity:1; animation:carousel-photo-reveal 160ms ease-out; }
 @keyframes carousel-photo-reveal { from { opacity:0; } to { opacity:1; } }
 @media(prefers-reduced-motion:reduce) { .furniture-carousel-image.is-loaded img { animation:none; } }

@@ -195,3 +195,5 @@ To manually use the emulator-backed UI, run `npm run dev:local` (see "Run locall
 ## Imagery
 
 The hero and eight sample furniture images were generated using the built-in imagegen tool and saved under `public/images/`. They illustrate fictional fixtures and are never seeded into Firebase. The complete file list and prompt set are in `public/images/README.md`. If an image fails, a local accessible fallback is shown. Real listings require students to upload their own accurate photos.
+
+**2026-12-01: Discover shows whole photos.** Swipe and Compare used to crop photos to fill the photo area, which could hide flaws near the edges. They now fit the whole photo (`object-fit:contain`) on the `--surface` background. The trade-off is that photos look smaller, with light grey bars beside them. The photo area is the same size as before. Compare keeps its 200px height on short desktop screens, so for listings with one photo, **Neither** still fits at 1440x780 and 1366x768.
