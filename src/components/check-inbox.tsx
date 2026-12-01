@@ -6,7 +6,6 @@ import { authError, requestVerificationEmail, RESEND_COOLDOWN_SECONDS } from "@/
 import { Icon } from "./ui";
 
 const SENT = "We sent your link. Check your inbox and spam folder. It can take a minute.";
-const RECENT = "We sent your link in the last minute. Check your inbox and spam folder before asking for another.";
 
 /**
  * Shown to a signed-in UC Davis account that isn't verified yet (onboarding step 3 and /profile).
@@ -15,7 +14,7 @@ const RECENT = "We sent your link in the last minute. Check your inbox and spam 
  */
 export function CheckInbox({ user, next, actionsClassName = "form-actions" }: {
   user: User;
-  /** Where to go once the email is verified. */
+  /** Page to load once the email is verified. It can be the current page, which then sees a member. */
   next: string;
   actionsClassName?: string;
 }) {
@@ -26,19 +25,15 @@ export function CheckInbox({ user, next, actionsClassName = "form-actions" }: {
   const [error, setError] = useState("");
   const started = useRef(false);
 
-  function showSent(sentAt: number, message: string) {
-    setWait(Math.max(0, RESEND_COOLDOWN_SECONDS - Math.floor((Date.now() - sentAt) / 1000)));
-    setStatus(message);
-  }
-
   async function send() {
     setBusy(true); setError(""); setStatus("Sending your verification email…");
     try {
-      const result = await requestVerificationEmail(user);
-      if (result === "verified") { await finish(); return; }
-      const now = Date.now();
-      sessionStorage.setItem(sentKey, String(now));
-      showSent(now, result === "sent" ? SENT : RECENT);
+      const { status: code, message } = await requestVerificationEmail(user);
+      if (code === 409) { await finish(); return; } // already verified
+      if (code === 200) { sessionStorage.setItem(sentKey, String(Date.now())); setStatus(SENT); }
+      else if (code === 429) setStatus(message); // a cooldown or daily limit: never claim an email went out
+      else { setStatus(""); setError(message); }
+      setWait(RESEND_COOLDOWN_SECONDS);
     } catch (e) { setStatus(""); setError(authError(e)); }
     finally { setBusy(false); }
   }
@@ -62,7 +57,8 @@ export function CheckInbox({ user, next, actionsClassName = "form-actions" }: {
     started.current = true;
     const sentAt = Number(sessionStorage.getItem(sentKey));
     if (!sentAt) { void send(); return; }
-    showSent(sentAt, SENT);
+    setWait(Math.max(0, RESEND_COOLDOWN_SECONDS - Math.floor((Date.now() - sentAt) / 1000)));
+    setStatus(SENT);
     setBusy(false);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

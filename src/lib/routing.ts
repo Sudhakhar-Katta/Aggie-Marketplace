@@ -10,6 +10,11 @@ import { stepNumber } from "./onboarding.ts";
 
 /** The "check your inbox" step. */
 export const VERIFY_PATH = `/welcome?step=${stepNumber("verify")}`;
+/** VERIFY_PATH, keeping the page a finished account should go to once it's verified. */
+export function verifyPath(next: string | null | undefined): string {
+  const to = safeNext(next, "");
+  return to ? `${VERIFY_PATH}&next=${encodeURIComponent(to)}` : VERIFY_PATH;
+}
 
 export interface AuthView {
   /** Local preview mode (no Firebase config). */
@@ -57,7 +62,7 @@ export function resolveDashboard(v: AuthView): PageResolution {
 /** Where a visit to `/login` or `/signup` goes (the page renders a sign-in form when returned "render"). */
 export function resolveAuthPage(v: AuthView, next?: string | null): PageResolution {
   if (v.demo) return { kind: "render" };
-  if (v.unverified) return { kind: "redirect", to: VERIFY_PATH };
+  if (v.unverified) return { kind: "redirect", to: verifyPath(next) };
   // A non-UC Davis account renders the form too, so it can sign in with the right email (no loop).
   if (!v.signedIn || !v.member) return { kind: "render" };
   return { kind: "redirect", to: safeNext(next, v.completed ? "/dashboard" : "/welcome") };

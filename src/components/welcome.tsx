@@ -8,6 +8,7 @@ import type { User } from "firebase/auth";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
 import { comparisonConstraints, noConstraints } from "@/lib/preferences";
 import { budgetOptions, moveTimingLabels, moveTimings, onboardingCategories, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding } from "@/lib/onboarding";
+import { safeNext } from "@/lib/routing";
 import { useMarketplace } from "./marketplace-provider";
 import { AuthForm } from "./auth-form";
 import { CheckInbox } from "./check-inbox";
@@ -47,6 +48,7 @@ export function WelcomeFlow() {
   // 1 Welcome · 2 Create account · 3 Check your inbox · 4 What brings you here · 5 Your setup · 6 Guidelines. Edit mode = steps 4–5.
   const VERIFY = stepNumber("verify"), INTENT = stepNumber("intent"), SETUP = stepNumber("setup"), GUIDELINES_STEP = stepNumber("guidelines");
   const edit = searchParams.get("edit") === "1";
+  const next = searchParams.get("next");
   const rawStep = Number(searchParams.get("step"));
   const step = edit ? Math.min(SETUP, Math.max(INTENT, rawStep || INTENT)) : Math.min(STEP_COUNT, Math.max(1, rawStep || 1));
 
@@ -54,7 +56,7 @@ export function WelcomeFlow() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const buildHref = (n: number) => `/welcome?step=${n}${edit ? "&edit=1" : ""}`;
+  const buildHref = (n: number) => `/welcome?step=${n}${edit ? "&edit=1" : ""}${next ? `&next=${encodeURIComponent(next)}` : ""}`;
   const goStep = (n: number, replace = false) => (replace ? router.replace(buildHref(n)) : router.push(buildHref(n)));
   const withSkip = (id: string) => [...new Set([...(onboarding?.skippedSteps ?? []), id])];
 
@@ -62,14 +64,15 @@ export function WelcomeFlow() {
   useEffect(() => { headingRef.current?.focus(); setError(""); }, [step]);
 
   // Never trap a signed-out visitor on a post-account step. An unverified account stays on the inbox step,
-  // a member skips the account and inbox steps, and preview has no email to check.
+  // a member skips the account and inbox steps (a finished one goes to `next` or the dashboard), and preview has
+  // no email to check.
   useEffect(() => {
     if (demo) { if (step === VERIFY) router.replace(buildHref(INTENT)); return; }
-    if (loading) return; // the inbox step reloads the page, so wait for the account before deciding
+    if (loading) return; // the inbox step reloads the page, so wait for the account and its saved setup
     if (edit && !member) { router.replace("/profile"); return; }
     if (!edit && unverified && step !== VERIFY) { router.replace(buildHref(VERIFY)); return; }
     if (!edit && step > 2 && !member && !unverified) router.replace(user ? buildHref(2) : buildHref(1));
-    if (!edit && (step === 2 || step === VERIFY) && member) router.replace(buildHref(INTENT));
+    if (!edit && (step === 2 || step === VERIFY) && member) router.replace(onboarding?.completedAt != null ? safeNext(next) : buildHref(INTENT));
   }, [demo, loading, edit, step, user, member, unverified]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = (n: number, label = "Back") => (
@@ -98,14 +101,14 @@ export function WelcomeFlow() {
 
   // Step 2 — Create account / sign in
   if (step === 2) {
-    return <OnboardingShell step={step} edit={edit}><AuthStep demo={demo} onSignedUp={() => goStep(VERIFY, true)} onSignedIn={account => goStep(account.emailVerified ? INTENT : VERIFY, true)} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
+    return <OnboardingShell step={step} edit={edit}><AuthStep demo={demo} onSignedUp={() => goStep(VERIFY, true)} onSignedIn={account => { if (!account.emailVerified) goStep(VERIFY, true); /* members: the effect above decides */ }} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 3 — Check your inbox
   if (step === VERIFY) {
     return <OnboardingShell step={step} edit={edit}>{user && unverified ? <>
       <h1 ref={headingRef} tabIndex={-1}>Verify your email</h1>
-      <CheckInbox key={user.uid} user={user} next={buildHref(INTENT)} actionsClassName="onboarding-actions" />
+      <CheckInbox key={user.uid} user={user} next={buildHref(VERIFY)} actionsClassName="onboarding-actions" />
       <button type="button" className="text-button" onClick={() => logOut().catch(e => notify((e as Error).message))}>Wrong email? Start over</button>
     </> : <LoadingState label="Loading" count={2} />}</OnboardingShell>;
   }

@@ -15,16 +15,13 @@ export function authError(error: unknown): string {
 export const RESEND_COOLDOWN_SECONDS = 60;
 
 /**
- * Asks the server to email this account its verification link. "recent" means one already went out in the
- * last minute (429). Anything else throws a message to show: never report an email the server didn't send.
+ * Asks the server to email this account its verification link. Only a 200 means an email went out; for anything
+ * else, `message` is the server's explanation. Throws if the server can't be reached.
  */
-export async function requestVerificationEmail(user: User): Promise<"sent" | "recent" | "verified"> {
+export async function requestVerificationEmail(user: User): Promise<{ status: number; message: string }> {
   const headers = { Authorization: `Bearer ${await user.getIdToken()}` };
   const response = await fetch("/api/auth/send-verification", { method: "POST", headers })
     .catch(() => { throw new Error("Unable to connect. Check your internet connection and try again."); });
-  if (response.ok) return "sent";
-  if (response.status === 429) return "recent";
-  if (response.status === 409) return "verified";
   const body = await response.json().catch(() => ({}));
-  throw new Error(body.error ?? "We couldn't send the verification email. Please try again shortly.");
+  return { status: response.status, message: body.error ?? "We couldn't send the verification email. Wait a minute and try again." };
 }

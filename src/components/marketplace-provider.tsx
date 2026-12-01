@@ -84,6 +84,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [blocked, setBlocked] = useState<string[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [onboarding, setOnboarding] = useState<Onboarding | null>(null);
+  // Whose saved setup has loaded. Until it's this member's, `onboarding` can't tell "not finished" from "not loaded".
+  const [onboardingUid, setOnboardingUid] = useState("");
   const onboardingRef = useRef<Onboarding | null>(null);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
@@ -165,7 +167,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setUser(next); setVerified(nextVerified); setLoading(false);
       if (!isStudent(next?.email, nextVerified)) {
         setListings([]); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]);
-        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null);
+        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null); setOnboardingUid("");
       }
     }, () => { setLoading(false); notify("Unable to connect to student sign-in. Please try again."); });
   }, [demo, notify]);
@@ -184,7 +186,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setOwnListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
       }, fail),
       onSnapshot(doc(db, "admins", user.uid), snapshot => setIsAdmin(snapshot.exists()), () => setIsAdmin(false)),
-      onSnapshot(doc(db, "users", user.uid), snapshot => setOnboarding(snapshot.exists() ? normalizeOnboarding(snapshot.data()) : null), fail),
+      onSnapshot(doc(db, "users", user.uid), snapshot => { setOnboarding(snapshot.exists() ? normalizeOnboarding(snapshot.data()) : null); setOnboardingUid(user.uid); }, () => { setOnboardingUid(user.uid); fail(); }),
       onSnapshot(collection(db, "users", user.uid, "saved"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSaved(snapshot.docs.slice().sort((a, b) => (a.data().createdAt ?? 0) - (b.data().createdAt ?? 0) || a.id.localeCompare(b.id)).map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "skipped"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSkipped(snapshot.docs.map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "blocks"), snapshot => setBlocked(snapshot.docs.map(item => item.id)), fail),
@@ -492,5 +494,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     rotatePreviewUser();
     notify("Preview reset. You're starting fresh as a new visitor.");
   }
-  return <Context.Provider value={{ demo, user, member, unverified, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, unverified, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
 }

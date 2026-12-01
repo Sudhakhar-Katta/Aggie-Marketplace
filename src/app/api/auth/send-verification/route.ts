@@ -1,10 +1,19 @@
+import { createHash } from "node:crypto";
+import { FieldValue, type DocumentSnapshot } from "firebase-admin/firestore";
 import { Resend } from "resend";
 import { isUcDavisEmail } from "@/lib/domain";
 import { adminServices } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
 const COOLDOWN_MS = 60_000;
-const SEND_FAILED = "We couldn't send the verification email. Please try again shortly.";
+// Emails per UTC day. Sign-up is open, so these stop it being used to flood someone's inbox or use up the Resend
+// quota (free plan: 100 a day, 3,000 a month).
+const ADDRESS_DAILY_LIMIT = 5;
+const SITE_DAILY_LIMIT = 90;
+const COOLING_DOWN = "A link was requested in the last minute. Check your inbox and spam folder. If it isn't there, wait a minute and try again.";
+const ADDRESS_LIMITED = `We've emailed the most links we can to this address today (${ADDRESS_DAILY_LIMIT}). Check your inbox and spam folder, or try again tomorrow.`;
+const SITE_LIMITED = "We can't send any more verification emails today. Your account is saved. Please try again tomorrow.";
+const SEND_FAILED = "We couldn't send the verification email. Wait a minute and try again. If it keeps failing, ask the site admin for help.";
 const NOT_SET_UP = "Verification emails aren't set up yet, so we couldn't send yours. Your account is saved. Ask the site admin to finish setting up email, then come back and try again.";
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
@@ -15,7 +24,7 @@ export async function POST(request: Request) {
   try { admin = adminServices(); } catch (error) { console.error("send-verification:", (error as Error).message); return fail(500, SEND_FAILED); }
   const { auth, db } = admin;
   let uid: string;
-  try { uid = (await auth.verifyIdToken(idToken)).uid; } catch { return fail(401, "Please sign in again."); }
+  try { uid = (await auth.verifyIdToken(idToken, true)).uid; } catch { return fail(401, "Please sign in again."); }
   try {
     const user = await auth.getUser(uid);
     if (!user.email || !isUcDavisEmail(user.email)) return fail(403, "Use your @ucdavis.edu email address.");
@@ -26,15 +35,25 @@ export async function POST(request: Request) {
       console.error("send-verification: RESEND_API_KEY and RESEND_FROM_EMAIL must be set on the server.");
       return fail(503, NOT_SET_UP);
     }
-    const ref = db.doc(`emailVerifications/${uid}`);
-    const allowed = await db.runTransaction(async tx => {
-      const now = Date.now();
-      const lastSentAt = (await tx.get(ref)).get("lastSentAt");
-      if (typeof lastSentAt === "number" && now - lastSentAt < COOLDOWN_MS) return false;
-      tx.set(ref, { lastSentAt: now });
-      return true;
+    // Keyed by inbox, not uid: an account can be deleted and recreated, and a+1@ and a+2@ usually share an inbox.
+    // Hashed so the records don't list addresses.
+    const inbox = user.email.toLowerCase().replace(/\+[^@]*@/, "@");
+    const records = db.collection("emailVerifications");
+    const addressRef = records.doc(createHash("sha256").update(inbox).digest("hex"));
+    const siteRef = records.doc("site");
+    const limited = await db.runTransaction(async tx => {
+      const now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
+      const countToday = (record: DocumentSnapshot): number => record.get("day") === day ? record.get("count") : 0;
+      const [address, site] = await tx.getAll(addressRef, siteRef);
+      if (now - (address.get("lastAttemptAt") ?? 0) < COOLDOWN_MS) return COOLING_DOWN;
+      if (countToday(address) >= ADDRESS_DAILY_LIMIT) return ADDRESS_LIMITED;
+      if (countToday(site) >= SITE_DAILY_LIMIT) return SITE_LIMITED;
+      tx.set(addressRef, { lastAttemptAt: now, day, count: countToday(address) + 1 });
+      tx.set(siteRef, { day, count: countToday(site) + 1 });
+      return null;
     });
-    if (!allowed) return fail(429, "Please wait a minute before requesting another email.");
+    if (limited) return fail(429, limited);
+    let failure = { status: 502, message: SEND_FAILED };
     try {
       const link = await auth.generateEmailVerificationLink(user.email);
       if (emulator) { console.info(`send-verification: emulator link for ${user.email}: ${link}`); return Response.json({ ok: true }); }
@@ -44,12 +63,17 @@ export async function POST(request: Request) {
         html: `<p>Confirm your UC Davis email to start using Aggie Marketplace:</p><p><a href="${href}">Verify my email</a></p><p>If you didn't create an account, you can ignore this email.</p>`,
         text: `Confirm your UC Davis email to start using Aggie Marketplace:\n\n${link}\n\nIf you didn't create an account, you can ignore this email.`,
       });
-      if (error) throw new Error(`Resend rejected the email: ${error.name} ${error.message}`);
+      if (error) {
+        // 401/403: the key or the sending domain isn't set up (or was turned off), so trying again won't help.
+        if (error.statusCode === 401 || error.statusCode === 403) failure = { status: 503, message: NOT_SET_UP };
+        throw new Error(`Resend rejected the email: ${error.name} ${error.message}`);
+      }
       return Response.json({ ok: true });
     } catch (error) {
-      console.error("send-verification: nothing was sent:", (error as Error).message);
-      await ref.delete(); // nothing went out, so a retry shouldn't hit the cooldown
-      return fail(502, SEND_FAILED);
+      console.error("send-verification: send failed:", (error as Error).message);
+      // Give back the day's allowance but keep the cooldown, so a failing send can't be retried in a loop.
+      await Promise.all([addressRef, siteRef].map(ref => ref.update({ count: FieldValue.increment(-1) })));
+      return fail(failure.status, failure.message);
     }
   } catch (error) {
     console.error("send-verification: unexpected error:", (error as Error).message);
