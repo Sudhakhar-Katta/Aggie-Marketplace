@@ -21,6 +21,10 @@ export interface TrustConversation {
   failedMeetup?: { reason: string; reportedBy: string; reportedAtMs: number; resolution?: string | null } | null;
 }
 export interface TrustListing { price: number; condition: Condition; /** Set when Claude estimated the condition, not the seller. */ conditionSource?: "ai-estimate" }
+/** The parts of a saved listing the planner needs, including where its condition came from. */
+export function toTrustListing(data: Record<string, unknown>): TrustListing {
+  return { price: data.price as number, condition: data.condition as Condition, ...(data.conditionSource === "ai-estimate" ? { conditionSource: "ai-estimate" } : {}) };
+}
 export interface TrustPlan { events: TrustEvent[]; subjects: string[] }
 
 export class TrustInputError extends Error {}

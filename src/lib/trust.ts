@@ -43,6 +43,9 @@ export type TrustEvent = {
   | { type: "user-report"; reason: UserReportReason; note?: string; conditionSource?: "ai-estimate" }
 );
 
+/** A "worse condition" report about an AI-estimated condition. It adds no points, so /admin always lists it separately. */
+export type AiConditionReport = Extract<TrustEvent, { type: "user-report" }>;
+
 export type TrustBand = "ok" | "watch" | "review";
 /** A trustScores/{uid} document, written by score_document() in ml/trust/scoring.py. Never contains ground truth. */
 export interface TrustScoreDoc {

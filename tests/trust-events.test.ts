@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseTrustInput, planTrustEvents, TrustInputError, type TrustConversation } from "../src/lib/trust-events.ts";
+import { parseTrustInput, planTrustEvents, toTrustListing, TrustInputError, type TrustConversation } from "../src/lib/trust-events.ts";
 
 const NOW = 1_800_000_000_000;
 const base: TrustConversation = { id: "desk_buyer", listingId: "desk", buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], requestStatus: "accepted", failedMeetup: null };
@@ -81,4 +81,14 @@ test("AI-estimated conditions aren't scored as the seller's rating, but everythi
   for (const event of [source(undefined, "buyer", "condition-misrepresented"), source("ai-estimate", "buyer", "aggressive"), source("ai-estimate", "seller", "condition-misrepresented")]) {
     assert.equal("conditionSource" in event, false);
   }
+});
+
+test("the AI flag on a saved listing reaches the planner", () => {
+  const saved = { title: "Desk", ownerId: "seller", price: 400, condition: "Like new" };
+  assert.deepEqual(toTrustListing(saved), { price: 400, condition: "Like new" });
+  for (const conditionSource of [undefined, null, "", "seller", true]) assert.equal("conditionSource" in toTrustListing({ ...saved, conditionSource }), false);
+  const flagged = toTrustListing({ ...saved, conditionSource: "ai-estimate" });
+  assert.deepEqual(flagged, { price: 400, condition: "Like new", conditionSource: "ai-estimate" });
+  const { events } = planTrustEvents({ ...base, requestStatus: "completed" }, flagged, "buyer", parseTrustInput({ kind: "feedback", feltSafe: true, receivedCondition: "Poor" }), NOW);
+  assert.deepEqual(events.map(e => e.type), ["safety-feedback"]);
 });

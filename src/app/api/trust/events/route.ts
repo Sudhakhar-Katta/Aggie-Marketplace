@@ -1,6 +1,6 @@
 import { adminServices } from '@/lib/firebase-admin';
 import { isStudent } from '@/lib/domain';
-import { parseTrustInput, planTrustEvents, TrustInputError, type TrustConversation, type TrustListing } from '@/lib/trust-events';
+import { parseTrustInput, planTrustEvents, toTrustListing, TrustInputError, type TrustConversation } from '@/lib/trust-events';
 
 // Records trust events for the Python trust agent (ml/trust/agent.py), which rescores the students in trustQueue
 // and has Claude review flagged ones. Clients can't write trust collections directly (firestore.rules).
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       failedMeetup: data.failedMeetup ? { reason: data.failedMeetup.reason, reportedBy: data.failedMeetup.reportedBy, reportedAtMs: millis(data.failedMeetup.reportedAt), resolution: data.failedMeetup.resolution } : null,
     };
     const listingSnap = await db.doc(`listings/${conversation.listingId}`).get();
-    const listing = listingSnap.exists ? { price: listingSnap.data()!.price, condition: listingSnap.data()!.condition, conditionSource: listingSnap.data()!.conditionSource } as TrustListing : null;
+    const listing = listingSnap.exists ? toTrustListing(listingSnap.data()!) : null;
     const now = Date.now();
     const plan = planTrustEvents(conversation, listing, identity.uid, input, now);
 
