@@ -222,8 +222,14 @@ test("an untested model's rating isn't used, but its details are", () => {
 
 // ---- Photos ----
 const MAX_BODY = 6_000_000, MAX_PHOTO = 1_048_576, CHUNK = 65_536;
-const jpeg = (size: number) => { const bytes = Buffer.alloc(size); bytes.set([0xff, 0xd8, 0xff]); bytes.set([0xff, 0xd9], size - 2); return bytes; };
-const photo = jpeg(10).toString('base64');
+/** A JPEG with only the parts the server checks: the start, the size and the end. */
+const jpeg = (size: number, width = 1200, height = 900, frame = 0xc0) => {
+  const bytes = Buffer.alloc(size);
+  bytes.set([0xff, 0xd8, 0xff, frame, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3]);
+  bytes.set([0xff, 0xd9], size - 2);
+  return bytes;
+};
+const photo = jpeg(40).toString('base64');
 const post = (body: BodyInit | null, headers: Record<string, string> = {}) => new Request('http://localhost/api/listing-suggestions', { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
 const readBody = (body: unknown, headers = {}) => readPhotos(post(typeof body === 'string' ? body : JSON.stringify(body), headers));
 const status = async (result: ReturnType<typeof readPhotos>) => { const value = await result; return 'error' in value ? value.status : 200; };
@@ -258,11 +264,33 @@ test('rejects anything except complete JPEGs in strict base64', async () => {
   for (const bytes of [noEnd, cutOff, png, Buffer.from([0xff, 0xd8, 0, 0xff, 0xd9]), Buffer.from('<svg></svg>')]) assert.equal(await status(readBody({ photos: [bytes.toString('base64')] })), 400);
   assert.match(photo, /^\/9j\/.*Q==$/);
   const notCanonical = photo.replace(/Q==$/, 'R==');
-  assert.deepEqual(Buffer.from(notCanonical, 'base64'), jpeg(10)); // The same bytes, written a different way.
+  assert.deepEqual(Buffer.from(notCanonical, 'base64'), jpeg(40)); // The same bytes, written a different way.
   for (const value of [
     notCanonical, photo.slice(0, -2), `${photo}=`, `${photo}\n`, ` ${photo}`, photo.replaceAll('/', '_'), `${photo.slice(0, 4)}!${photo.slice(4)}`, '', 'not base64',
     `data:image/jpeg;base64,${photo}`, 'https://example.com/photo.jpg', null, 5, true, {}, [photo],
   ]) assert.equal(await status(readBody({ photos: [photo, value] })), 400, JSON.stringify(value));
+});
+
+test('photos can be up to 1,200 pixels on each side, and must say their size before the image data', async () => {
+  const check = (bytes: Buffer) => status(readBody({ photos: [photo, bytes.toString('base64')] }));
+  for (const [width, height] of [[1200, 1200], [1, 1], [1200, 1]]) assert.equal(await check(jpeg(40, width, height)), 200, `${width}x${height}`);
+  for (const [width, height] of [[1201, 900], [900, 1201], [8000, 8000], [0, 900], [900, 0]]) assert.equal(await check(jpeg(40, width, height)), 400, `${width}x${height}`);
+  // Progressive JPEGs (C2) work. C4, C8 and CC aren't sizes.
+  assert.equal(await check(jpeg(40, 1200, 1200, 0xc2)), 200);
+  for (const marker of [0xc4, 0xc8, 0xcc]) assert.equal(await check(jpeg(40, 100, 100, marker)), 400, marker.toString(16));
+  // Other sections can come first, so their contents aren't mistaken for the size.
+  const first = (marker: number, data: number[]) => Buffer.from([0xff, marker, 0, data.length + 2, ...data]);
+  const fake = [0xff, 0xc0, 0, 17, 8, 0, 1, 0, 1, 3];
+  const after = (before: Buffer, side: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), before, jpeg(40, side, side).subarray(2)]);
+  for (const marker of [0xe0, 0xe1, 0xdb, 0xc4]) {
+    assert.equal(await check(after(first(marker, fake), 1200)), 200, marker.toString(16));
+    assert.equal(await check(after(first(marker, fake), 1201)), 400, marker.toString(16));
+  }
+  // No size, a size after the image data starts, a section that runs past the end, and one that's too short.
+  assert.equal(await check(Buffer.from([0xff, 0xd8, 0xff, ...new Array(30).fill(0), 0xff, 0xd9])), 400);
+  assert.equal(await check(after(first(0xda, [0, 0]), 100)), 400);
+  assert.equal(await check(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xff]), jpeg(40).subarray(2)])), 400);
+  assert.equal(await check(Buffer.from([0xff, 0xd8, 0xff, 0xd9])), 400);
 });
 
 test('rejects the wrong body shape without repeating it back', async () => {
@@ -441,6 +469,14 @@ test('sign-in and feature checks run before anything reads the photos', async ()
   // When features are off, other sign-in problems are still reported first.
   assert.equal((await run({ features: featuresOff }, post('{}'))).status, 401);
   assert.equal((await run({ features: featuresOff, verifyToken: async () => ({ uid: 'amy', email: 'amy@gmail.com' }) })).status, 403);
+});
+
+test("if the seller skips or leaves before the count, it doesn't use up a call", async () => {
+  const controller = new AbortController();
+  const request = new Request(post(JSON.stringify({ photos: [photo] }), signedIn), { signal: controller.signal });
+  // The seller leaves after signing in is checked, but before the call is counted.
+  const result = await run({ verifyToken: async () => { controller.abort(); return { uid: 'student', email: 'student@ucdavis.edu' }; } }, request);
+  assert.deepEqual(result, { ...unavailable, calls: [verified] }); // Nothing counted, and Claude not called.
 });
 
 test("bad photos don't use any quota or call Claude", async () => {

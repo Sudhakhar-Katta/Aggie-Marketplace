@@ -136,9 +136,23 @@ export function readClaudeReply(message: ClaudeReply, features: SuggestionFeatur
 // ---- Photos ----
 const MAX_REQUEST_BYTES = 6_000_000;
 const MAX_PHOTO_BYTES = 1_048_576;
+// The form never sends larger photos. More pixels cost more, and the photo test doesn't cover them.
+const MAX_PHOTO_SIDE = 1200;
 type PhotosResult = { photos: string[] } | { error: string; status: 400 | 413 };
 const tooLarge: PhotosResult = { error: "These photos are too large. Use up to 4 photos, 1 MB each.", status: 413 };
 const invalidRequest: PhotosResult = { error: "Invalid photo request.", status: 400 };
+
+/** Reads a JPEG's size without decoding it. Returns null if there's no size before the image data. */
+function jpegSize(bytes: Buffer): { width: number; height: number } | null {
+  for (let i = 2; i + 8 < bytes.length && bytes[i] === 0xff;) {
+    const marker = bytes[i + 1];
+    // Markers C0-CF give the size, except C4, C8 and CC.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: bytes.readUInt16BE(i + 5), width: bytes.readUInt16BE(i + 7) };
+    if (marker === 0xda) return null; // The image data starts here.
+    i += 2 + bytes.readUInt16BE(i + 2);
+  }
+  return null;
+}
 
 /** Reads a body of { photos: string[] }, with 1-4 base64 JPEGs. Stops as soon as the body is too large. */
 export async function readPhotos(request: Request): Promise<PhotosResult> {
@@ -170,6 +184,8 @@ export async function readPhotos(request: Request): Promise<PhotosResult> {
     if (bytes.length > MAX_PHOTO_BYTES) return tooLarge;
     const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
     if (!isJpeg) return { error: "Photos must be complete JPEG files.", status: 400 };
+    const size = jpegSize(bytes);
+    if (!size || Math.min(size.width, size.height) < 1 || Math.max(size.width, size.height) > MAX_PHOTO_SIDE) return { error: "Photos must be 1,200 pixels or less on each side.", status: 400 };
   }
   return { photos: photos as string[] };
 }
@@ -225,6 +241,8 @@ export async function handleSuggestionRequest(request: Request, deps: Suggestion
   try {
     const input = await readPhotos(request);
     if ("error" in input) return fail(input.error, input.status);
+    // If the seller skipped or left, don't use up a call.
+    if (request.signal.aborted) return fail(SUGGESTIONS_UNAVAILABLE, 503);
     const usage = await deps.claimUsage(identity.uid);
     if (usage !== "ok") return fail(limitMessages[usage], 429);
     const suggestions = readClaudeReply(await deps.callClaude(input.photos), deps.features);

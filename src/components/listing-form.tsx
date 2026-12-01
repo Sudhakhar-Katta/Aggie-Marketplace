@@ -18,7 +18,9 @@ const CHECK_WAIT_MS = 15_000;
 
 async function requestSuggestions(files: File[], getToken: () => Promise<string>, signal: AbortSignal): Promise<Answer> {
   try {
-    const photos = await Promise.all(files.map(claudePhoto));
+    // One at a time, because full-size photos use a lot of memory.
+    const photos: string[] = [];
+    for (const file of files) photos.push(await claudePhoto(file));
     const token = await getToken();
     // Nothing has been sent yet. If the seller skipped, left or changed photos, fetch stops here without sending anything.
     const response = await fetch("/api/listing-suggestions", { method: "POST", cache: "no-store", signal,

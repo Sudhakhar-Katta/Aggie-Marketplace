@@ -24,7 +24,8 @@ export async function POST(request: Request) {
     },
     claimUsage: async uid => claimUsage(adminServices().db, uid, Date.now()),
     callClaude: async photos => new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: CLAUDE_TIMEOUT_MS, logLevel: 'off' })
-      // The SDK timeout only covers the start of a reply, so the signal also stops one that stalls partway through.
-      .beta.messages.create(buildClaudeRequest(photos), { signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS) }),
+      // The SDK timeout only covers the start of a reply, so this signal also stops one that stalls partway through.
+      // It also stops when the seller skips or leaves. A call that's already been sent may still be charged.
+      .beta.messages.create(buildClaudeRequest(photos), { signal: AbortSignal.any([request.signal, AbortSignal.timeout(CLAUDE_TIMEOUT_MS)]) }),
   });
 }
