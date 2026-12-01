@@ -276,7 +276,9 @@ service cloud.firestore {
         // Chat flag IDs include the message ID and must fit Firestore's 1,500-byte limit.
         allow create: if student() && messageId.size() <= 128
           && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
-          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt', 'sentAt'])
+          // The chat monitor uses sentAt to find new messages. createdAt comes from the sender's browser, so it can be wrong or faked.
+          && request.resource.data.sentAt == request.time
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
           // Pickup only: no shipping/delivery requests. Must match shippingRulesPattern in src/lib/domain.ts.
