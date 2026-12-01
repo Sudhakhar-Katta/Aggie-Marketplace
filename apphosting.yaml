@@ -30,7 +30,7 @@ env:
       - BUILD
       - RUNTIME
   - variable: NEXT_PUBLIC_SITE_URL
-    value: "https://aggie-marketplace--aggie-furniture-plus.us-central1.hosted.app"
+    value: "https://aggiemarketplace.com"
     availability:
       - BUILD
       - RUNTIME
