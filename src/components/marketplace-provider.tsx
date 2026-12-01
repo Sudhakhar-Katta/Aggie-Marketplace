@@ -36,7 +36,8 @@ interface MarketplaceContextValue {
   listings: Listing[]; saved: string[]; skipped: string[]; blocked: string[]; conversations: Conversation[];
   notice: string; notify: (message: string) => void;
   toggleSave: (id: string) => Promise<void>; skip: (id: string) => Promise<void>; resetSkipped: () => Promise<void>; unskip: (id: string) => Promise<void>;
-  saveListing: (input: ListingInput, files: File[], existing?: Listing) => Promise<string>;
+  /** The form chooses a new listing's ID, so an AI estimate can be linked to it before it's saved. */
+  saveListing: (id: string, input: ListingInput, files: File[], existing?: Listing) => Promise<string>;
   deleteListing: (listing: Listing) => Promise<void>;
   startConversation: (listing: Listing) => Promise<string>;
   transitionRequest: (conversation: Conversation, next: RequestStatus) => Promise<void>;
@@ -239,12 +240,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (demo) { persistDecision(saved, []); setSkipped([]); }
     else { await Promise.all(skipped.map(id => deleteDoc(doc(getFirebase().db, "users", uid, "skipped", id)))); setSkipped(current => current.filter(id => !skipped.includes(id))); }
   }
-  async function saveListing(input: ListingInput, files: File[], existing?: Listing) {
+  async function saveListing(id: string, input: ListingInput, files: File[], existing?: Listing) {
     requireMember();
     const error = validateListing(input); if (error) throw new Error(error);
     if (existing && existing.ownerId !== uid) throw new Error("You can only edit your own listings.");
     const photoError = validatePhotos(files, Boolean(existing?.imageUrls.length)); if (photoError) throw new Error(photoError);
-    const id = existing?.id ?? crypto.randomUUID();
     let imageUrls = existing?.imageUrls ?? [];
     const uploaded: ReturnType<typeof ref>[] = [];
     try {

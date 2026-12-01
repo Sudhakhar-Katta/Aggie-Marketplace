@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { categories, conditions, type Category, type Condition, type Listing } from '../src/lib/domain.ts';
 import { SUGGESTIONS_UNAVAILABLE, compareRating, featuresOff, fillEmpty, type PhotoRating } from '../src/lib/listing-suggestions.ts';
-import { CLAUDE_MODEL, CONDITION_TESTED_MODELS, buildClaudeRequest, claimUsage, handleSuggestionRequest, readClaudeReply, readPhotos, suggestionFeatures, type SuggestionDeps } from '../src/lib/listing-suggestions-server.ts';
+import { CLAUDE_MODEL, CONDITION_TESTED_MODELS, buildClaudeRequest, claimUsage, handleSuggestionRequest, readClaudeReply, readSuggestionRequest, saveEstimate, suggestionFeatures, type SuggestionDeps } from '../src/lib/listing-suggestions-server.ts';
 import { encode } from '../src/lib/preferences.ts';
 
 type Reply = Parameters<typeof readClaudeReply>[0];
@@ -220,7 +220,7 @@ test("an untested model's rating isn't used, but its details are", () => {
   assert.deepEqual(answered({ model: other, ...sticky }, [CLAUDE_MODEL, other]), used);
 });
 
-// ---- Photos ----
+// ---- Request ----
 const MAX_BODY = 6_000_000, MAX_PHOTO = 1_048_576, CHUNK = 65_536;
 /** A JPEG with only the parts the server checks: the start, the size and the end. */
 const jpeg = (size: number, width = 1200, height = 900, frame = 0xc0) => {
@@ -229,10 +229,10 @@ const jpeg = (size: number, width = 1200, height = 900, frame = 0xc0) => {
   bytes.set([0xff, 0xd9], size - 2);
   return bytes;
 };
-const photo = jpeg(40).toString('base64');
+const photo = jpeg(40).toString('base64'), listingId = 'desk-1';
 const post = (body: BodyInit | null, headers: Record<string, string> = {}) => new Request('http://localhost/api/listing-suggestions', { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
-const readBody = (body: unknown, headers = {}) => readPhotos(post(typeof body === 'string' ? body : JSON.stringify(body), headers));
-const status = async (result: ReturnType<typeof readPhotos>) => { const value = await result; return 'error' in value ? value.status : 200; };
+const readBody = (body: unknown, headers = {}) => readSuggestionRequest(post(typeof body === 'string' ? body : JSON.stringify(body), headers));
+const status = async (result: ReturnType<typeof readSuggestionRequest>) => { const value = await result; return 'error' in value ? value.status : 200; };
 /** Sends `total` bytes in chunks, but only when asked, so the test can tell how much was read. */
 function tracked(total: number) {
   const seen = { pulls: 0, cancelled: false };
@@ -247,32 +247,32 @@ function tracked(total: number) {
 }
 
 test('accepts 1 to 4 JPEGs, up to 1 MiB each', async () => {
-  for (const count of [1, 4]) assert.deepEqual(await readBody({ photos: Array(count).fill(photo) }), { photos: Array(count).fill(photo) });
-  for (const count of [0, 5]) assert.equal(await status(readBody({ photos: Array(count).fill(photo) })), 400);
+  for (const count of [1, 4]) assert.deepEqual(await readBody({ listingId, photos: Array(count).fill(photo) }), { listingId, photos: Array(count).fill(photo) });
+  for (const count of [0, 5]) assert.equal(await status(readBody({ listingId, photos: Array(count).fill(photo) })), 400);
   // Four of the largest photos fit in one request.
   const largest = jpeg(MAX_PHOTO).toString('base64');
-  const body = JSON.stringify({ photos: Array(4).fill(largest) });
+  const body = JSON.stringify({ listingId, photos: Array(4).fill(largest) });
   assert.ok(body.length < MAX_BODY, String(body.length));
   assert.equal(await status(readBody(body, { 'content-length': String(body.length) })), 200);
-  assert.equal(await status(readBody({ photos: [photo, jpeg(MAX_PHOTO + 1).toString('base64')] })), 413);
+  assert.equal(await status(readBody({ listingId, photos: [photo, jpeg(MAX_PHOTO + 1).toString('base64')] })), 413);
 });
 
 test('rejects anything except complete JPEGs in strict base64', async () => {
   const noEnd = jpeg(30); noEnd.set([0, 0], 28);
   const cutOff = jpeg(30).subarray(0, 29);
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xd9]);
-  for (const bytes of [noEnd, cutOff, png, Buffer.from([0xff, 0xd8, 0, 0xff, 0xd9]), Buffer.from('<svg></svg>')]) assert.equal(await status(readBody({ photos: [bytes.toString('base64')] })), 400);
+  for (const bytes of [noEnd, cutOff, png, Buffer.from([0xff, 0xd8, 0, 0xff, 0xd9]), Buffer.from('<svg></svg>')]) assert.equal(await status(readBody({ listingId, photos: [bytes.toString('base64')] })), 400);
   assert.match(photo, /^\/9j\/.*Q==$/);
   const notCanonical = photo.replace(/Q==$/, 'R==');
   assert.deepEqual(Buffer.from(notCanonical, 'base64'), jpeg(40)); // The same bytes, written a different way.
   for (const value of [
     notCanonical, photo.slice(0, -2), `${photo}=`, `${photo}\n`, ` ${photo}`, photo.replaceAll('/', '_'), `${photo.slice(0, 4)}!${photo.slice(4)}`, '', 'not base64',
     `data:image/jpeg;base64,${photo}`, 'https://example.com/photo.jpg', null, 5, true, {}, [photo],
-  ]) assert.equal(await status(readBody({ photos: [photo, value] })), 400, JSON.stringify(value));
+  ]) assert.equal(await status(readBody({ listingId, photos: [photo, value] })), 400, JSON.stringify(value));
 });
 
 test('photos can be up to 1,200 pixels on each side, and must say their size before the image data', async () => {
-  const check = (bytes: Buffer) => status(readBody({ photos: [photo, bytes.toString('base64')] }));
+  const check = (bytes: Buffer) => status(readBody({ listingId, photos: [photo, bytes.toString('base64')] }));
   for (const [width, height] of [[1200, 1200], [1, 1], [1200, 1]]) assert.equal(await check(jpeg(40, width, height)), 200, `${width}x${height}`);
   for (const [width, height] of [[1201, 900], [900, 1201], [8000, 8000], [0, 900], [900, 0]]) assert.equal(await check(jpeg(40, width, height)), 400, `${width}x${height}`);
   // Progressive JPEGs (C2) work. C4, C8 and CC aren't sizes.
@@ -294,34 +294,42 @@ test('photos can be up to 1,200 pixels on each side, and must say their size bef
 });
 
 test('rejects the wrong body shape without repeating it back', async () => {
-  for (const body of [{ photos: [photo], title: 'secret title' }, { photos: photo }, { photos: { 0: photo, length: 1 } }, { photos: null }, { images: [photo] }, {}, [], [photo], 'null', '"secret"', '{"photos":["secret', '', ' ']) {
+  for (const body of [{ listingId, photos: [photo], title: 'secret title' }, { listingId, photos: photo }, { listingId, photos: { 0: photo, length: 1 } }, { listingId, photos: null }, { listingId, images: [photo] }, {}, [], [photo], 'null', '"secret"', '{"photos":["secret', '', ' ']) {
     const result = await readBody(body);
     assert.ok('error' in result && result.status === 400, JSON.stringify(body));
     assert.doesNotMatch(result.error, /secret|\/9j\//);
   }
-  assert.equal(await status(readPhotos(post(null))), 400);
+  assert.equal(await status(readSuggestionRequest(post(null))), 400);
+});
+
+test('the listing ID is required, and can be up to 128 characters', async () => {
+  for (const id of ['seed-01', '6f1b2c3d-0a4e-4b7f-9c1d-2e3f4a5b6c7d', 'x'.repeat(128)]) assert.deepEqual(await readBody({ listingId: id, photos: [photo] }), { listingId: id, photos: [photo] });
+  for (const id of [undefined, null, 1, true, {}, ['desk-1'], '', 'x'.repeat(129)]) {
+    // `extra` keeps two keys in the body when the ID is missing.
+    assert.equal(await status(readBody({ ...(id === undefined ? { extra: 1 } : { listingId: id }), photos: [photo] })), 400, JSON.stringify(id));
+  }
 });
 
 test('a declared size over the limit is rejected before the body is read', async () => {
   const { stream, seen } = tracked(CHUNK);
   const request = post(stream, { 'content-length': String(MAX_BODY + 1) });
   assert.equal(request.headers.get('content-length'), '6000001');
-  assert.equal(await status(readPhotos(request)), 413);
+  assert.equal(await status(readSuggestionRequest(request)), 413);
   assert.equal(seen.pulls, 0);
   assert.equal(request.bodyUsed, false);
   // A declared size at the limit isn't rejected.
-  assert.equal(await status(readBody({ photos: [photo] }, { 'content-length': String(MAX_BODY) })), 200);
+  assert.equal(await status(readBody({ listingId, photos: [photo] }, { 'content-length': String(MAX_BODY) })), 200);
 });
 
 test('real bytes are counted whatever Content-Length says, and reading stops at the limit', { timeout: 10_000 }, async () => {
   for (const length of [undefined, '0', '10', '-1', 'abc', '10, 10']) {
     const { stream, seen } = tracked(Infinity);
-    assert.equal(await status(readPhotos(post(stream, length === undefined ? {} : { 'content-length': length }))), 413, length);
+    assert.equal(await status(readSuggestionRequest(post(stream, length === undefined ? {} : { 'content-length': length }))), 413, length);
     assert.equal(seen.pulls, Math.floor(MAX_BODY / CHUNK) + 1);
     assert.equal(seen.cancelled, true);
   }
   // Exactly at the limit is fine. One more byte isn't. Bytes are counted, not characters.
-  const json = JSON.stringify({ photos: [photo] });
+  const json = JSON.stringify({ listingId, photos: [photo] });
   assert.equal(await status(readBody(json.padEnd(MAX_BODY))), 200);
   assert.equal(await status(readBody(json.padEnd(MAX_BODY + 1))), 413);
   assert.equal(await status(readBody('é'.repeat(MAX_BODY / 2 + 1))), 413);
@@ -330,7 +338,7 @@ test('real bytes are counted whatever Content-Length says, and reading stops at 
 test("a problem while cancelling doesn't change the response", { timeout: 10_000 }, async () => {
   for (const cancel of [() => Promise.reject(new Error('cancel failed')), () => new Promise<void>(() => {})]) {
     const stream = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(CHUNK)); }, cancel });
-    assert.equal(await status(readPhotos(post(stream))), 413);
+    assert.equal(await status(readSuggestionRequest(post(stream))), 413);
   }
 });
 
@@ -340,7 +348,9 @@ test("a problem while cancelling doesn't change the response", { timeout: 10_000
  * This checks our logic. It doesn't check how real Firestore handles transactions running at the same time.
  */
 function fakeDb(records: Record<string, unknown> = {}) {
-  const reference = (path: string): object => ({ path, collection: (name: string) => reference(`${path}/${name}`), doc: (id: string) => reference(`${path}/${id}`) });
+  let added = 0;
+  const reference = (path: string): object => ({ path, collection: (name: string) => reference(`${path}/${name}`), doc: (id: string) => reference(`${path}/${id}`),
+    add: async (data: unknown) => { records[`${path}/new-${++added}`] = data; } });
   let last: Promise<unknown> = Promise.resolve();
   const db = {
     collection: reference,
@@ -420,18 +430,30 @@ test('simultaneous calls never go over either limit', async () => {
   assert.equal(Object.values(students).reduce<number>((sum, saved) => sum + (saved as { count: number }).count, 0), 100);
 });
 
+// ---- Saved estimates ----
+test('each estimate is saved on its own', async () => {
+  const { db, records } = fakeDb();
+  await saveEstimate(db, 'amy', 'desk-1', 'Good', noon);
+  await saveEstimate(db, 'amy', 'desk-1', 'Fair', noon + 1); // Doesn't replace the last one, because the listing may still use it.
+  assert.deepEqual(records, {
+    'aiEstimates/new-1': { listingId: 'desk-1', sellerId: 'amy', condition: 'Good', createdAt: noon },
+    'aiEstimates/new-2': { listingId: 'desk-1', sellerId: 'amy', condition: 'Fair', createdAt: noon + 1 },
+  });
+});
+
 // ---- Request handler ----
 const signedIn = { authorization: 'Bearer good-token' };
 /** Runs the handler with fakes that record each call. Each response must have the right headers. */
-async function run(over: Partial<SuggestionDeps> = {}, request = post(JSON.stringify({ photos: [photo] }), signedIn)) {
+async function run(over: Partial<SuggestionDeps> = {}, request = post(JSON.stringify({ listingId, photos: [photo] }), signedIn), testedModels?: string[]) {
   const calls: unknown[] = [];
-  const deps: SuggestionDeps = { features: bothOn, verifyToken: async () => ({ uid: 'amy', email: 'amy@ucdavis.edu' }), claimUsage: async () => 'ok', callClaude: async () => message(goodReply), ...over };
+  const deps: SuggestionDeps = { features: bothOn, verifyToken: async () => ({ uid: 'amy', email: 'amy@ucdavis.edu' }), claimUsage: async () => 'ok', callClaude: async () => message(goodReply), saveEstimate: async () => {}, ...over };
   const response = await handleSuggestionRequest(request, {
     features: deps.features,
     verifyToken: token => { calls.push(['verify', token]); return deps.verifyToken(token); },
     claimUsage: uid => { calls.push(['usage', uid]); return deps.claimUsage(uid); },
     callClaude: photos => { calls.push(['claude', photos]); return deps.callClaude(photos); },
-  });
+    saveEstimate: (...estimate) => { calls.push(['save', ...estimate]); return deps.saveEstimate(...estimate); },
+  }, testedModels);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.match(response.headers.get('content-type')!, /^application\/json/);
   return { status: response.status, body: await response.json(), calls };
@@ -447,6 +469,22 @@ test('a valid request runs each step once, in order', async () => {
   });
   assert.deepEqual((await run({ features: { details: true, condition: false } })).body, { photoProblem: 'none', details: goodDetails, condition: null });
   assert.equal((await run({ features: { details: false, condition: true } })).status, 200);
+});
+
+test('a rating the seller can use is saved before they see it', async () => {
+  const askedClaude = [verified, counted, ['claude', [photo]]];
+  const rate = (rating: string, over: Partial<SuggestionDeps> = {}) =>
+    run({ callClaude: async () => message({ ...goodReply, condition: { rating, reasons: [] } }), ...over }, undefined, tested);
+  for (const rating of conditions) {
+    const result = await rate(rating);
+    assert.deepEqual(result.calls, [...askedClaude, ['save', 'amy', listingId, rating]]);
+    assert.deepEqual([result.status, result.body.condition.rating], [200, rating]);
+  }
+  // Sellers can't use these as estimates, so there's nothing to save.
+  for (const rating of ['worse-than-fair', 'cannot-tell']) assert.deepEqual((await rate(rating)).calls, askedClaude);
+  assert.deepEqual((await rate('Good', { features: { details: true, condition: false } })).calls, askedClaude);
+  // If it can't be saved, the seller never sees the rating.
+  assert.deepEqual(await rate('Good', { saveEstimate: async () => { throw new Error('Firestore is down'); } }), { ...unavailable, calls: [...askedClaude, ['save', 'amy', listingId, 'Good']] });
 });
 
 test('sign-in and feature checks run before anything reads the photos', async () => {
@@ -473,17 +511,18 @@ test('sign-in and feature checks run before anything reads the photos', async ()
 
 test("if the seller skips or leaves before the count, it doesn't use up a call", async () => {
   const controller = new AbortController();
-  const request = new Request(post(JSON.stringify({ photos: [photo] }), signedIn), { signal: controller.signal });
+  const request = new Request(post(JSON.stringify({ listingId, photos: [photo] }), signedIn), { signal: controller.signal });
   // The seller leaves after signing in is checked, but before the call is counted.
   const result = await run({ verifyToken: async () => { controller.abort(); return { uid: 'student', email: 'student@ucdavis.edu' }; } }, request);
   assert.deepEqual(result, { ...unavailable, calls: [verified] }); // Nothing counted, and Claude not called.
 });
 
-test("bad photos don't use any quota or call Claude", async () => {
+test("a bad request doesn't use any quota or call Claude", async () => {
   const requests: [Request, number][] = [
     [post('not JSON', signedIn), 400],
-    [post(JSON.stringify({ photos: ['https://example.com/photo.jpg'] }), signedIn), 400],
-    [post(JSON.stringify({ photos: [jpeg(MAX_PHOTO + 1).toString('base64')] }), signedIn), 413],
+    [post(JSON.stringify({ photos: [photo] }), signedIn), 400],
+    [post(JSON.stringify({ listingId, photos: ['https://example.com/photo.jpg'] }), signedIn), 400],
+    [post(JSON.stringify({ listingId, photos: [jpeg(MAX_PHOTO + 1).toString('base64')] }), signedIn), 413],
     [post(tracked(Infinity).stream, signedIn), 413],
   ];
   for (const [request, expected] of requests) {
@@ -532,8 +571,8 @@ test('error text is never returned or logged', async t => {
   const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(name => t.mock.method(console, name, () => {}));
   const secret = 'sk-ant-test-secret';
   const boom = async () => { throw Object.assign(new Error(`${secret} Bearer good-token ${photo}`), { status: 401, headers: { 'x-api-key': secret } }); };
-  for (const [name, expected] of [['verifyToken', 401], ['claimUsage', 503], ['callClaude', 503]] as const) {
-    const { status, body } = await run({ [name]: boom });
+  for (const [name, expected] of [['verifyToken', 401], ['claimUsage', 503], ['callClaude', 503], ['saveEstimate', 503]] as const) {
+    const { status, body } = await run({ [name]: boom }, undefined, tested);
     assert.equal(status, expected);
     assert.deepEqual(Object.keys(body), ['error']);
     for (const text of ['sk-ant', 'good-token', photo]) assert.equal(JSON.stringify(body).includes(text), false, text);

@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { connection } from 'next/server';
 import { adminServices } from '@/lib/firebase-admin';
-import { buildClaudeRequest, claimUsage, handleSuggestionRequest, noStore, suggestionFeatures } from '@/lib/listing-suggestions-server';
+import { buildClaudeRequest, claimUsage, handleSuggestionRequest, noStore, saveEstimate, suggestionFeatures } from '@/lib/listing-suggestions-server';
 
 export const runtime = 'nodejs';
 const CLAUDE_TIMEOUT_MS = 45_000;
@@ -23,6 +23,7 @@ export async function POST(request: Request) {
       }
     },
     claimUsage: async uid => claimUsage(adminServices().db, uid, Date.now()),
+    saveEstimate: async (uid, listingId, condition) => saveEstimate(adminServices().db, uid, listingId, condition, Date.now()),
     callClaude: async photos => new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: CLAUDE_TIMEOUT_MS, logLevel: 'off' })
       // The SDK timeout only covers the start of a reply, so this signal also stops one that stalls partway through.
       // It also stops when the seller skips or leaves. A call that's already been sent may still be charged.

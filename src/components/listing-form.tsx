@@ -16,7 +16,7 @@ type Answer = { result: Suggestions } | { error: string };
 /** How long publishing waits for the photo check. */
 const CHECK_WAIT_MS = 15_000;
 
-async function requestSuggestions(files: File[], getToken: () => Promise<string>, signal: AbortSignal): Promise<Answer> {
+async function requestSuggestions(listingId: string, files: File[], getToken: () => Promise<string>, signal: AbortSignal): Promise<Answer> {
   try {
     // One at a time, because full-size photos use a lot of memory.
     const photos: string[] = [];
@@ -24,7 +24,7 @@ async function requestSuggestions(files: File[], getToken: () => Promise<string>
     const token = await getToken();
     // Nothing has been sent yet. If the seller skipped, left or changed photos, fetch stops here without sending anything.
     const response = await fetch("/api/listing-suggestions", { method: "POST", cache: "no-store", signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ photos }) });
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ listingId, photos }) });
     const body = await response.json();
     return response.ok ? { result: body } : { error: body.error ?? SUGGESTIONS_UNAVAILABLE };
   } catch { return { error: SUGGESTIONS_UNAVAILABLE }; }
@@ -55,6 +55,8 @@ function SuggestionResult({ result, draft, onUse }: { result: Suggestions; draft
 
 function ListingEditor({ existing }: { existing?: Listing }) {
   const { demo, user, saveListing } = useMarketplace();
+  /** AI estimates are saved for this ID, so a new listing needs one before it's published. */
+  const [listingId] = useState(() => existing?.id ?? crypto.randomUUID());
   const [input, setInput] = useState<Draft>(() => existing ? { title: existing.title, description: existing.description, price: existing.price, category: existing.category, area: existing.area, dimensions: existing.dimensions } : initial);
   const savedChoice: ConditionChoice = existing ? existing.conditionSource ?? existing.condition : "";
   const [choice, setChoice] = useState<ConditionChoice>(savedChoice);
@@ -125,7 +127,7 @@ function ListingEditor({ existing }: { existing?: Listing }) {
   function ask(again = false) {
     if (call.current && !(again && call.current.done)) return call.current;
     const controller = new AbortController();
-    const current = { answer: requestSuggestions(files, () => user!.getIdToken(), controller.signal), controller, done: false };
+    const current = { answer: requestSuggestions(listingId, files, () => user!.getIdToken(), controller.signal), controller, done: false };
     call.current = current;
     checkDone.current = false;
     setAsking(true); setAskError("");
@@ -177,7 +179,7 @@ function ListingEditor({ existing }: { existing?: Listing }) {
         return;
       }
       setPhase("saving");
-      const id = await saveListing(listing, files, latest.current);
+      const id = await saveListing(listingId, listing, files, latest.current);
       router.push(`/listings/${id}`);
     } catch (error) { setError((error as Error).message); }
     finally { submitting.current = false; setPhase("editing"); }
@@ -188,7 +190,7 @@ function ListingEditor({ existing }: { existing?: Listing }) {
       <label className="form-field full">Photos <small>Use your own accurate photos. Up to 4 JPG, PNG, or WebP images, 5 MB each.</small><div className="upload-zone"><input type="file" accept="image/jpeg,image/png,image/webp" multiple required={!existing} disabled={locked && flagged} onChange={event => choosePhotos(Array.from(event.target.files ?? []))} /><p className="upload-feedback" role="status">{files.length ? `${files.length} photo${files.length === 1 ? "" : "s"} selected` : existing ? "Your current photos" : "No photos selected yet"}</p><div className="upload-preview">{(previews.length ? previews : existing?.imageUrls ?? []).map((url, i) => <FurniturePhoto key={url} src={url} title={`Furniture photo ${i + 1}`} />)}</div></div></label>
       {canAsk && <div className="form-field full">
         <div><button type="button" className="button" disabled={asking} onClick={() => void suggest()}>{asking ? "Looking at your photos…" : result || askError ? "Suggest again" : features.details ? "Suggest details" : "Get AI estimate"}</button></div>
-        <small>This sends copies of these photos to Claude, Anthropic’s AI. You can change or ignore anything it suggests.</small>
+        <small>This sends copies of these photos to Claude, Anthropic’s AI. You can change or ignore anything it suggests.{features.condition && " We save its condition rating, but only to confirm AI estimates."}</small>
         <div role="status">{asking ? <p>Claude is looking at your photos…</p> : askError && <p>{askError}{result && " The last result is still shown below."}</p>}{!asking && result && <SuggestionResult result={result} draft={input} onUse={details => { if (details.category) categoryChosen.current = true; update(details); }} />}</div>
       </div>}
       <div className="form-section-heading"><h2>A few thoughtful details.</h2><p>The essentials for a confident secondhand find.</p></div><label className="form-field full">Listing title<input required minLength={5} maxLength={100} value={input.title} onChange={event => update({ title: event.target.value })} placeholder="e.g. Solid wood study desk" /></label>
@@ -199,7 +201,7 @@ function ListingEditor({ existing }: { existing?: Listing }) {
       <label className="form-field full">Dimensions<input required maxLength={100} value={input.dimensions} onChange={event => update({ dimensions: event.target.value })} placeholder="Width × depth × height, including units" /><small>Help another student know if it fits.</small></label>
       <label className="form-field full">Tell us about it<textarea required minLength={20} maxLength={2000} rows={5} value={input.description} onChange={event => update({ description: event.target.value })} placeholder="Materials, wear, and anything a buyer should know…" /></label>
     </fieldset>
-    {canAsk && features.condition && !result && !asking && !askError && <div className="info-note"><p>When you publish or save, copies of these photos are sent to Claude, Anthropic’s AI, to check the condition. Only you see the result.</p>
+    {canAsk && features.condition && !result && !asking && !askError && <div className="info-note"><p>When you publish or save, copies of these photos are sent to Claude, Anthropic’s AI, to check the condition. Other students can’t see the result. We save the rating, but only to confirm AI estimates.</p>
       <label className="onboarding-agree"><input type="checkbox" disabled={phase !== "editing"} checked={skipCheck} onChange={event => setSkipCheck(event.target.checked)} />Skip photo check</label></div>}
     {looksWorse && <div className="info-note" role="alert" tabIndex={-1} ref={warning}><p><strong>Only you can see this.</strong> You chose “{choice}”, but the photos look {rating === "worse-than-fair" ? "worse than Fair" : `more like “${rating}”`}{reasonText(result?.condition?.reasons ?? [])}.</p><p>You can change the condition, or publish with your rating.</p></div>}
     {!locked && rating === "worse-than-fair" && <label className="onboarding-agree"><input type="checkbox" required disabled={phase !== "editing"} checked={damageDescribed} onChange={event => setDamageDescribed(event.target.checked)} />I’ve described all the damage in my listing.</label>}

@@ -1,8 +1,8 @@
-// Server only: the Claude prompt and request, photo and reply checks, daily limits and the request handler.
+// Server only: the Claude prompt and request, photo and reply checks, daily limits, saved estimates and the request handler.
 // The route creates the Claude client, so tests can use a fake one. Never log photos, prompts, replies, tokens or errors.
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Firestore } from "firebase-admin/firestore";
-import { categories, conditions, isStudent, type Category } from "./domain.ts";
+import { categories, conditions, isStudent, type Category, type Condition } from "./domain.ts";
 import { SUGGESTIONS_UNAVAILABLE, type PhotoRating, type SuggestionFeatures, type Suggestions } from "./listing-suggestions.ts";
 
 type ClaudeRequest = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -133,14 +133,14 @@ export function readClaudeReply(message: ClaudeReply, features: SuggestionFeatur
   };
 }
 
-// ---- Photos ----
+// ---- Photos and listing ID ----
 const MAX_REQUEST_BYTES = 6_000_000;
 const MAX_PHOTO_BYTES = 1_048_576;
 // The form never sends larger photos. More pixels cost more, and the photo test doesn't cover them.
 const MAX_PHOTO_SIDE = 1200;
-type PhotosResult = { photos: string[] } | { error: string; status: 400 | 413 };
-const tooLarge: PhotosResult = { error: "These photos are too large. Use up to 4 photos, 1 MB each.", status: 413 };
-const invalidRequest: PhotosResult = { error: "Invalid photo request.", status: 400 };
+type RequestResult = { listingId: string; photos: string[] } | { error: string; status: 400 | 413 };
+const tooLarge: RequestResult = { error: "These photos are too large. Use up to 4 photos, 1 MB each.", status: 413 };
+const invalidRequest: RequestResult = { error: "Invalid photo request.", status: 400 };
 
 /** Reads a JPEG's size without decoding it. Returns null if there's no size before the image data. */
 function jpegSize(bytes: Buffer): { width: number; height: number } | null {
@@ -154,8 +154,8 @@ function jpegSize(bytes: Buffer): { width: number; height: number } | null {
   return null;
 }
 
-/** Reads a body of { photos: string[] }, with 1-4 base64 JPEGs. Stops as soon as the body is too large. */
-export async function readPhotos(request: Request): Promise<PhotosResult> {
+/** Reads a body of { listingId: string, photos: string[] }, with 1-4 base64 JPEGs. Stops as soon as the body is too large. */
+export async function readSuggestionRequest(request: Request): Promise<RequestResult> {
   // This header can be missing or wrong, so it can only reject a request early. The real bytes are counted below.
   if (Number(request.headers.get("content-length")) > MAX_REQUEST_BYTES) return tooLarge;
   if (!request.body) return invalidRequest;
@@ -173,7 +173,9 @@ export async function readPhotos(request: Request): Promise<PhotosResult> {
   }
   let body: unknown;
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return invalidRequest; }
-  if (!isObject(body) || Object.keys(body).length !== 1 || !Array.isArray(body.photos)) return invalidRequest;
+  if (!isObject(body) || Object.keys(body).length !== 2 || !Array.isArray(body.photos)) return invalidRequest;
+  const { listingId } = body;
+  if (typeof listingId !== "string" || !listingId || listingId.length > 128) return invalidRequest;
   const photos: unknown[] = body.photos;
   if (photos.length < 1 || photos.length > 4) return { error: "Send 1 to 4 photos.", status: 400 };
   for (const photo of photos) {
@@ -187,7 +189,7 @@ export async function readPhotos(request: Request): Promise<PhotosResult> {
     const size = jpegSize(bytes);
     if (!size || Math.min(size.width, size.height) < 1 || Math.max(size.width, size.height) > MAX_PHOTO_SIDE) return { error: "Photos must be 1,200 pixels or less on each side.", status: 400 };
   }
-  return { photos: photos as string[] };
+  return { listingId, photos: photos as string[] };
 }
 
 // ---- Daily limits (UTC days) ----
@@ -218,6 +220,16 @@ export async function claimUsage(db: Firestore, uid: string, now: number): Promi
   });
 }
 
+// ---- Saved estimates ----
+/**
+ * Saves a rating so trust scoring can check that a listing's AI flag is real. A rating only counts for that seller, and for
+ * chats that start after it's saved. Otherwise, a seller could fake the flag, then get a matching rating after a complaint.
+ * Each rating is kept, because the listing may still use an older one.
+ */
+export async function saveEstimate(db: Firestore, uid: string, listingId: string, condition: Condition, now: number): Promise<void> {
+  await db.collection("aiEstimates").add({ listingId, sellerId: uid, condition, createdAt: now });
+}
+
 // ---- Request handler ----
 export const noStore = { "Cache-Control": "private, no-store" };
 export interface SuggestionDeps {
@@ -226,10 +238,14 @@ export interface SuggestionDeps {
   verifyToken(token: string): Promise<{ uid: string; email?: string } | null>;
   claimUsage(uid: string): Promise<UsageResult>;
   callClaude(photos: string[]): Promise<ClaudeReply>;
+  saveEstimate(uid: string, listingId: string, condition: Condition): Promise<void>;
 }
 
-/** The order matters: check sign-in before reading photos, and count usage only for valid photos and before calling Claude. */
-export async function handleSuggestionRequest(request: Request, deps: SuggestionDeps): Promise<Response> {
+/**
+ * The order matters: check sign-in before reading photos, count usage only for valid photos and before calling Claude,
+ * and save the rating before the seller sees it.
+ */
+export async function handleSuggestionRequest(request: Request, deps: SuggestionDeps, testedModels = CONDITION_TESTED_MODELS): Promise<Response> {
   const fail = (error: string, status: number) => Response.json({ error }, { status, headers: noStore });
   const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
   if (!token) return fail("Student sign-in required.", 401);
@@ -239,14 +255,18 @@ export async function handleSuggestionRequest(request: Request, deps: Suggestion
   if (!isStudent(identity.email)) return fail("Sign in with your UC Davis email.", 403);
   if (!deps.features.details && !deps.features.condition) return fail(SUGGESTIONS_UNAVAILABLE, 503);
   try {
-    const input = await readPhotos(request);
+    const input = await readSuggestionRequest(request);
     if ("error" in input) return fail(input.error, input.status);
     // If the seller skipped or left, don't use up a call.
     if (request.signal.aborted) return fail(SUGGESTIONS_UNAVAILABLE, 503);
     const usage = await deps.claimUsage(identity.uid);
     if (usage !== "ok") return fail(limitMessages[usage], 429);
-    const suggestions = readClaudeReply(await deps.callClaude(input.photos), deps.features);
-    return suggestions ? Response.json(suggestions, { headers: noStore }) : fail(SUGGESTIONS_UNAVAILABLE, 503);
+    const suggestions = readClaudeReply(await deps.callClaude(input.photos), deps.features, testedModels);
+    if (!suggestions) return fail(SUGGESTIONS_UNAVAILABLE, 503);
+    // Like new, Good and Fair can be used as an AI estimate. If one can't be saved, the request fails, so nobody uses a rating we can't confirm later.
+    const estimate = conditions.find(condition => condition === suggestions.condition?.rating);
+    if (estimate) await deps.saveEstimate(identity.uid, input.listingId, estimate);
+    return Response.json(suggestions, { headers: noStore });
   } catch {
     // Don't log or return the error, because it could include photos, the prompt or account details.
     return fail(SUGGESTIONS_UNAVAILABLE, 503);

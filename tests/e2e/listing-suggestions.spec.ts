@@ -9,9 +9,9 @@ type Reply = { status?: number; body: unknown };
 const suggestion = (rating: string, reasons = ["Light scratches on the top"], details: object = { title: "Brown desk with two drawers", category: "Desks & tables", description: "Brown desk with two drawers and light scratches on the top." }): Reply =>
   ({ body: { photoProblem: "none", details, condition: { rating, reasons } } });
 
-/** Signs up a new student, fakes the AI route and opens the form. `calls` holds each request's photos. */
+/** Signs up a new student, fakes the AI route and opens the form. `calls` holds each request's body. */
 async function openForm(page: Page, reply: (call: number) => Reply | Promise<Reply>, features = { details: true, condition: true }) {
-  const calls: { photos: string[] }[] = [];
+  const calls: { listingId: string; photos: string[] }[] = [];
   await page.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort());
   await page.route("**/api/listing-suggestions", async route => {
     if (route.request().method() === "GET") return route.fulfill({ json: features });
@@ -65,7 +65,7 @@ test("suggestions only fill empty fields, and a double tap makes one call with s
   await expect(page.getByLabel("Listing title")).toHaveValue("Brown desk with two drawers");
   await page.waitForTimeout(300);
   expect(calls).toHaveLength(1);
-  expect(Object.keys(calls[0])).toEqual(["photos"]);
+  expect(Object.keys(calls[0])).toEqual(["listingId", "photos"]);
   const size = await page.evaluate(async data => {
     const image = new Image(); image.src = `data:image/jpeg;base64,${data}`; await image.decode();
     return [image.naturalWidth, image.naturalHeight, atob(data).length];
@@ -97,6 +97,37 @@ test("choosing the AI estimate labels the listing, and new photos clear it", asy
   await condition(page).selectOption("Good");
   await submit(page).click();
   await expect(page.locator(".detail-facts")).not.toContainText(buyerNote);
+});
+
+test("estimates are always requested for the listing that gets saved", async ({ page }) => {
+  const calls = await openForm(page, () => suggestion("Good"));
+  const suggest = page.getByRole("button", { name: /^Suggest (details|again)$/ });
+  await addPhoto(page);
+  await fillDetails(page);
+  await suggest.click();
+  await expect(suggest).toHaveText("Suggest again");
+  // A failed save keeps the same ID, so the estimate still matches when the seller tries again.
+  await page.route("**/v0/b/**", route => route.fulfill({ status: 403, json: { error: { code: 403, message: "Test" } } }));
+  await condition(page).selectOption("ai-estimate");
+  await submit(page).click();
+  await expect(page.locator(".inline-error")).toBeVisible();
+  await page.unroute("**/v0/b/**");
+  await submit(page).click();
+  await published(page);
+  const id = new URL(page.url()).pathname.split("/").pop();
+  expect(calls.map(call => call.listingId)).toEqual([id]);
+  // Editing uses the saved listing's ID.
+  await page.getByRole("link", { name: "Edit listing", exact: true }).click();
+  await addPhoto(page, "chair");
+  await suggest.click();
+  await expect.poll(() => calls.map(call => call.listingId)).toEqual([id, id]);
+  // Each new listing gets its own ID, even without reloading the page.
+  await page.getByRole("link", { name: "Sell furniture" }).click();
+  await expect(page.getByRole("heading", { name: "Make room for something new." })).toBeVisible();
+  await addPhoto(page);
+  await suggest.click();
+  await expect.poll(() => calls.length).toBe(3);
+  expect(calls[2].listingId).not.toBe(id);
 });
 
 test("changing photos cancels the old request, and a late reply is ignored", async ({ page }) => {

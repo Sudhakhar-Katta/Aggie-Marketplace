@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getBytes, deleteObject } from "firebase/storage";
 import { commitPurchaseAction } from "../src/lib/purchase-confirmation.ts";
 
@@ -149,10 +149,11 @@ test("AI-flagged listings can be reported and moderated, but only with their usu
   await assertSucceeds(updateDoc(moderated, { hidden: false, reportCount: 0 }));
   await assertSucceeds(updateDoc(moderated, { hidden: true, status: "sold" }));
 });
-test("clients can't read or change AI usage counts", async () => {
+test("clients can't read or change AI usage counts or saved estimates", async () => {
   await env.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), "aiUsage/2026-12-01"), { count: 1 });
     await setDoc(doc(context.firestore(), "aiUsage/2026-12-01/students/seller"), { count: 1 });
+    await setDoc(doc(context.firestore(), "aiEstimates/one"), { listingId: "desk", sellerId: "seller", condition: "Good", createdAt: 1 });
   });
   const db = student("seller").firestore();
   for (const path of ["aiUsage/2026-12-01", "aiUsage/2026-12-01/students/seller"]) {
@@ -161,6 +162,12 @@ test("clients can't read or change AI usage counts", async () => {
   }
   await assertFails(getDocs(collection(db, "aiUsage")));
   await assertFails(getDocs(collection(db, "aiUsage/2026-12-01/students")));
+  // A seller who could write one of these could fake the AI flag.
+  await assertFails(getDoc(doc(db, "aiEstimates/one")));
+  await assertFails(getDocs(query(collection(db, "aiEstimates"), where("sellerId", "==", "seller"))));
+  await assertFails(setDoc(doc(db, "aiEstimates/two"), { listingId: "desk", sellerId: "seller", condition: "Like new", createdAt: 1 }));
+  await assertFails(updateDoc(doc(db, "aiEstimates/one"), { condition: "Like new" }));
+  await assertFails(deleteDoc(doc(db, "aiEstimates/one")));
 });
 test("saved items and block lists remain private", async () => {
   const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
