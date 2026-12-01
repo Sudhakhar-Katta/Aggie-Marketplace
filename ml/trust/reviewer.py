@@ -24,7 +24,7 @@ MAX_IMAGES = 4
 SYSTEM_PROMPT = f"""You review students on Aggie Furniture Plus, a UC Davis student-to-student used furniture marketplace with in-person pickup only. An automatic rule-based score flagged the student called THEM. A human moderator will read your finding and decide what to do; you only advise.
 
 Look for these behaviors and decide whether the evidence actually supports them:
-- overgrading (soft scam): the listing's condition was stated a grade or more better than what the buyer received. Compare listing photos with the stated condition when photos are provided. Grades, best to worst: Like new, Good, Fair, Poor.
+- overgrading (soft scam): the listing's condition was stated a grade or more better than what the buyer received. Compare listing photos with the stated condition when photos are provided. If condition_source is "ai-estimate", Claude chose that condition from the photos, not THEM. A mismatch with that rating, or a report about it, isn't overgrading by THEM. Only use what THEM said about the condition in the chat or description. Use this guide, from best to worst: Like new = no visible wear or damage; Good = light wear, works fully; Fair = obvious wear or damage, but still safe and usable, with problems described; Poor = broken, unsafe or hard to use.
 - no-show (hard scam): agreed to meet and didn't come.
 - fake-payment (hard scam): claimed to pay with a payment that never arrived or was reversed.
 - pickup-price-change (bad behavior): agreed a price in chat, then demanded more at pickup.
@@ -75,17 +75,19 @@ def build_review_messages(context: dict) -> list[dict]:
         f"Reports filed against THEM ({len(context['reports'])}):",
     ]
     for report in context["reports"]:
-        lines.append(f'<report reason="{report["reason"]}" conversation="{report.get("conversation", "")}">{_escape(report.get("note") or "")}</report>')
+        source = ' condition_source="ai-estimate"' if report.get("conditionSource") == "ai-estimate" else ""
+        lines.append(f'<report reason="{report["reason"]}" conversation="{report.get("conversation", "")}"{source}>{_escape(report.get("note") or "")}</report>')
     content: list[dict] = []
     images = 0
     for convo in context["conversations"][:MAX_CONVERSATIONS]:
         listing = convo.get("listing") or {}
+        source = "ai-estimate" if listing.get("conditionSource") == "ai-estimate" else "seller"
         lines += ["", f'Conversation {convo["label"]}: THEM was the {convo["role"]}. Outcome: {convo.get("outcome", "unknown")}.',
-                  f'<listing title="{_escape(listing.get("title", ""))}" stated_condition="{listing.get("condition", "unknown")}" price="{listing.get("price", "")}">{_escape(listing.get("description", ""))}</listing>']
+                  f'<listing title="{_escape(listing.get("title", ""))}" stated_condition="{listing.get("condition", "unknown")}" condition_source="{source}" price="{listing.get("price", "")}">{_escape(listing.get("description", ""))}</listing>']
         photos = [url for url in listing.get("imageUrls", []) if isinstance(url, str) and url.startswith("https://")]
         if photos and images < MAX_IMAGES:
             content.append({"type": "text", "text": "\n".join(lines)})
-            lines = [f'Photos for the listing in conversation {convo["label"]} (stated condition: {listing.get("condition", "unknown")}):']
+            lines = [f'Photos for the listing in conversation {convo["label"]} (stated condition: {listing.get("condition", "unknown")}, from: {source}):']
             content.append({"type": "text", "text": lines[0]})
             lines = []
             for url in photos[:MAX_IMAGES - images]:

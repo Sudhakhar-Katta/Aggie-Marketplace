@@ -4,7 +4,7 @@ import Link from "next/link";
 import { collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { priceLabel, REPORTS_TO_HIDE, type Listing } from "@/lib/domain";
 import { botCheckEnabled, getFirebase } from "@/lib/firebase";
-import { behaviorLabels, chatFlagLabels, decisionLabels, previewChatFlags, previewFindings, previewTrustScores, suggestedActionLabels, type ChatFlag, type ModeratorDecision, type TrustFinding, type TrustScoreDoc } from "@/lib/trust";
+import { behaviorLabels, chatFlagLabels, decisionLabels, previewChatFlags, previewFindings, previewTrustScores, suggestedActionLabels, type AiConditionReport, type ChatFlag, type ModeratorDecision, type TrustFinding, type TrustScoreDoc } from "@/lib/trust";
 import { useMarketplace, type ModerationAction } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
@@ -114,6 +114,32 @@ function TrustReviewSection() {
   </section>;
 }
 
+/** These reports add no points, so without this section, moderators might never see them. */
+function AiConditionReportsSection() {
+  const { demo, admin, listings, notify } = useMarketplace();
+  const [reports, setReports] = useState<AiConditionReport[]>([]);
+  useEffect(() => {
+    if (demo || !admin) return;
+    return onSnapshot(query(collection(getFirebase().db, "trustEvents"), where("conditionSource", "==", "ai-estimate")),
+      snapshot => setReports(snapshot.docs.map(item => item.data() as AiConditionReport).sort((a, b) => b.createdAt - a.createdAt)),
+      () => notify("Unable to load reports about AI-estimated conditions."));
+  }, [demo, admin, notify]);
+  if (!reports.length) return null;
+  return <section className="review-section" aria-labelledby="ai-condition-heading"><h2 id="ai-condition-heading">Reports about AI-estimated conditions ({reports.length})</h2>
+    <p className="info-note">These buyers said the item was worse than its AI-estimated condition. These reports don't add to the seller's score, so check whether the same seller has several.</p>
+    {reports.map(report => {
+      const listing = listings.find(item => item.id === report.listingId);
+      return <article key={report.id} className="review-card" style={{ gridTemplateColumns: "1fr" }} aria-label={`Report about ${listing?.title ?? "a listing"}`}>
+        <div className="review-copy">
+          <div className="review-title"><h3><Link href={`/listings/${report.listingId}`}>{listing?.title ?? "Listing"}</Link></h3></div>
+          <p>{report.note ? `“${report.note}”` : "No note."}</p>
+          <p className="field-help">{new Date(report.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })} · seller {listing ? `${listing.ownerName} ` : ""}<code>{report.subjectId}</code></p>
+        </div>
+      </article>;
+    })}
+  </section>;
+}
+
 /** Risky chat messages flagged by the optional chat monitor. Suggestions only: nothing is hidden or blocked. */
 function ChatFlagsSection() {
   const { demo, admin, notify } = useMarketplace();
@@ -192,6 +218,7 @@ export function AdminPage() {
       {takenDown.length > 0 && <section className="review-section" aria-labelledby="removed-heading"><h2 id="removed-heading">Taken down ({takenDown.length})</h2>
         {takenDown.map(listing => <ReviewCard key={listing.id} listing={listing} />)}</section>}
       <TrustReviewSection />
+      <AiConditionReportsSection />
       <ChatFlagsSection />
       {!demo && botCheckEnabled && <BotCheckSection />}
     </>}</AccessGate>

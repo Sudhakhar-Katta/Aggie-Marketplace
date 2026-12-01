@@ -17,10 +17,24 @@ export type TrustEventInput =
 /** The parts of a conversation the planner needs, with timestamps as epoch ms. */
 export interface TrustConversation {
   id: string; listingId: string; buyerId: string; sellerId: string; participantIds: string[];
+  /** When Firestore created the chat. Don't use the chat's own createdAt, because it comes from the buyer's browser. */
+  startedAtMs: number;
   requestStatus: string;
   failedMeetup?: { reason: string; reportedBy: string; reportedAtMs: number; resolution?: string | null } | null;
 }
-export interface TrustListing { price: number; condition: Condition }
+export interface TrustListing { price: number; condition: Condition; /** Only set when the server's records confirm that Claude estimated the condition. */ conditionSource?: "ai-estimate" }
+/**
+ * The parts of a saved listing the planner needs. A seller could set the AI flag themselves, so it only counts if the
+ * server saved the same rating for this listing and seller (aiEstimates) before the buyer started the chat. Don't use a
+ * later time, because the seller controls when a request is accepted and could get a rating after meeting the buyer.
+ * Keep this the same as has_ai_estimate() in ml/trust/events.py.
+ */
+export function toTrustListing(data: Record<string, unknown>, estimates: Record<string, unknown>[], conversation: TrustConversation): TrustListing {
+  const confirmed = data.conditionSource === "ai-estimate" && estimates.some(saved => saved.listingId === conversation.listingId
+    && saved.sellerId === conversation.sellerId && saved.condition === data.condition
+    && typeof saved.createdAt === "number" && saved.createdAt < conversation.startedAtMs);
+  return { price: data.price as number, condition: data.condition as Condition, ...(confirmed ? { conditionSource: "ai-estimate" } : {}) };
+}
 export interface TrustPlan { events: TrustEvent[]; subjects: string[] }
 
 export class TrustInputError extends Error {}
@@ -88,14 +102,17 @@ export function planTrustEvents(conversation: TrustConversation, listing: TrustL
     events.push({ id: `${cid}_safety_${callerId}`, type: "safety-feedback", feltSafe: input.feltSafe, ...base(other, callerId) });
     if (buyer && input.receivedCondition) {
       if (!listing) throw new TrustInputError("This listing is no longer available to compare.");
-      events.push({ id: `${cid}_condition_${callerId}`, type: "condition-feedback", listedCondition: listing.condition, receivedCondition: input.receivedCondition, ...base(sellerId, callerId) });
+      // The seller didn't choose an AI-estimated condition, so a mismatch isn't scored against them.
+      if (listing.conditionSource !== "ai-estimate") events.push({ id: `${cid}_condition_${callerId}`, type: "condition-feedback", listedCondition: listing.condition, receivedCondition: input.receivedCondition, ...base(sellerId, callerId) });
     }
     if (buyer && input.demandedPrice != null) {
       if (input.demandedPrice <= agreedPrice) throw new TrustInputError(`That's not more than the listed price of $${agreedPrice}.`);
       events.push({ id: `${cid}_price_${callerId}`, type: "price-change-at-pickup", agreedPrice, demandedPrice: input.demandedPrice, ...base(sellerId, callerId) });
     }
   } else {
-    events.push({ id: `${cid}_report_${input.reason}_${callerId}`, type: "user-report", reason: input.reason, ...(input.note ? { note: input.note } : {}), ...base(other, callerId) });
+    events.push({ id: `${cid}_report_${input.reason}_${callerId}`, type: "user-report", reason: input.reason, ...(input.note ? { note: input.note } : {}),
+      ...(input.reason === "condition-misrepresented" && other === sellerId && listing?.conditionSource === "ai-estimate" ? { conditionSource: "ai-estimate" as const } : {}),
+      ...base(other, callerId) });
   }
   return { events, subjects: [...new Set(events.map(event => event.subjectId))] };
 }

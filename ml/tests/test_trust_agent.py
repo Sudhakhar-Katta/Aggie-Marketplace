@@ -1,16 +1,18 @@
 """The agent loop and the Claude layer, with a fake Anthropic client (no network, no API key)."""
 
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from ml.trust import agent
 from ml.trust.chat_monitor import ChatMonitor, build_chat_messages
-from ml.trust.reviewer import FINDING_SCHEMA, ReviewError, TrustReviewer, build_review_messages, parse_finding
+from ml.trust.events import has_ai_estimate
+from ml.trust.reviewer import FINDING_SCHEMA, SYSTEM_PROMPT, ReviewError, TrustReviewer, build_review_messages, parse_finding
 from ml.trust.sim_context import simulate_context
 from ml.trust.simulator import SIM_EPOCH, simulate
-from ml.trust.stores import SimStore
+from ml.trust.stores import FirestoreStore, SimStore
 
 
 def response(payload, stop_reason="end_turn"):
@@ -65,6 +67,77 @@ def test_review_prompt_is_pseudonymous_and_fenced(sim):
     assert "<chat>" in text and "THEM:" in text and "<report" in text
     # Conversations with evidence come first.
     assert context["conversations"][0]["conversationId"] in {e.get("conversationId") for e in events if e["type"] != "exchange-completed"}
+
+
+def test_ai_flag_needs_a_matching_saved_estimate():
+    # Same cases as tests/trust-events.test.ts.
+    listing = {"condition": "Like new", "conditionSource": "ai-estimate"}
+    conversation = {"listingId": "desk", "sellerId": "seller", "startedAt": datetime.fromtimestamp(0.5, timezone.utc)}
+    estimate = {"listingId": "desk", "sellerId": "seller", "condition": "Like new", "createdAt": 100}
+    assert has_ai_estimate(listing, [estimate], conversation)
+    assert has_ai_estimate(listing, [{**estimate, "condition": "Fair", "createdAt": 200}, estimate, {**estimate, "condition": "Good", "createdAt": 300}], conversation)
+    others = [{**estimate, "listingId": "lamp"}, {**estimate, "sellerId": "buyer"}, {**estimate, "condition": "Good"}]
+    others += [{k: v for k, v in estimate.items() if k != "createdAt"}, {**estimate, "createdAt": None}, {**estimate, "createdAt": True}, {**estimate, "createdAt": "100"}]
+    for estimates in ([], *([other] for other in others), [{}], others):
+        assert not has_ai_estimate(listing, estimates, conversation), estimates
+    for source in (None, "", "seller", True):
+        assert not has_ai_estimate({**listing, "conditionSource": source}, [estimate], conversation)
+    assert not has_ai_estimate({"condition": "Like new"}, [estimate], conversation)
+    # It must be saved before the buyer started the chat, so a seller can't get one after a complaint.
+    for created_at, counts in ((499, True), (500, False), (501, False)):
+        assert has_ai_estimate(listing, [{**estimate, "createdAt": created_at}], conversation) is counts, created_at
+
+
+def test_firestore_store_uses_saved_estimates_and_firestores_chat_time():
+    created = datetime.fromtimestamp(0.5, timezone.utc)
+    # The buyer's browser sets createdAt. The rules don't allow startedAt, but it still can't replace Firestore's time.
+    saved = {("conversations", "participantIds", "array_contains", "s"): {"createdAt": 9_000_000_000_000, "startedAt": 9_000_000_000_000},
+             ("aiEstimates", "listingId", "==", "desk"): {"condition": "Good"}}
+
+    class Collection:
+        def __init__(self, name):
+            self.name = name
+
+        def where(self, *query):
+            doc = SimpleNamespace(id="c1", create_time=created, to_dict=lambda: dict(saved[(self.name, *query)]))
+            return SimpleNamespace(stream=lambda: [doc])
+
+    store = FirestoreStore.__new__(FirestoreStore)  # skips connecting to Firestore
+    store.db = SimpleNamespace(collection=Collection)
+    assert store.conversations_for("s") == [{"id": "c1", "createdAt": 9_000_000_000_000, "startedAt": created}]
+    assert store.ai_estimates({"listingId": "desk"}) == [{"condition": "Good"}]
+
+
+def test_reviewer_sees_where_each_rating_came_from():
+    class Store:
+        def conversations_for(self, uid):
+            return [{"id": f"c{n}", "listingId": f"l{n}", "sellerId": uid, "requestStatus": "completed",
+                     "startedAt": datetime.fromtimestamp(1, timezone.utc)} for n in (1, 2, 3)]
+
+        def listing(self, conversation):
+            extra = {} if conversation["id"] == "c2" else {"conditionSource": "ai-estimate"}
+            return {"title": {"c1": "Real estimate", "c2": "Own rating", "c3": "Faked flag"}[conversation["id"]],
+                    "condition": "Like new", "imageUrls": ["https://example.com/a.jpg"], **extra}
+
+        def ai_estimates(self, conversation):
+            return [{"listingId": "l1", "sellerId": "s", "condition": "Like new", "createdAt": 1}]
+
+        def messages_for(self, conversation_id):
+            return []
+
+        def subject(self, uid):
+            return {"uid": uid, "createdAt": 1}
+
+    report = {"type": "user-report", "reason": "condition-misrepresented", "conversationId": "c1", "conditionSource": "ai-estimate"}
+    score = {"score": 60, "band": "review", "reasons": []}
+    text = "\n".join(b["text"] for b in build_review_messages(agent.review_context(Store(), "s", score, [report]))[0]["content"] if b["type"] == "text")
+    assert '<listing title="Real estimate" stated_condition="Like new" condition_source="ai-estimate"' in text
+    assert '<listing title="Own rating" stated_condition="Like new" condition_source="seller"' in text
+    assert '<listing title="Faked flag" stated_condition="Like new" condition_source="seller"' in text
+    assert 'conversation="A" condition_source="ai-estimate"' in text
+    assert "(stated condition: Like new, from: ai-estimate)" in text
+    assert "isn't overgrading by THEM" in SYSTEM_PROMPT
+    assert "Poor = broken, unsafe or hard to use" in SYSTEM_PROMPT
 
 
 def test_student_text_cannot_close_tags():

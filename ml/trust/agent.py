@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from string import ascii_uppercase
 
-from .events import BEHAVIOR_LABELS
+from .events import BEHAVIOR_LABELS, has_ai_estimate
 from .scoring import score_document, score_user
 
 REVIEW_BANDS = ("review", "watch")
@@ -37,16 +37,19 @@ def review_context(store, uid: str, score: dict, events: list[dict]) -> dict:
                not (e["type"] == "safety-feedback" and e.get("feltSafe")) and not (e["type"] == "condition-feedback" and e.get("listedCondition") == e.get("receivedCondition"))}
     conversations = sorted(store.conversations_for(uid), key=lambda c: (c["id"] not in flagged, -c.get("createdAt", 0)))[:8]
     labels = {c["id"]: ascii_uppercase[i] for i, c in enumerate(conversations)}
-    reports = [{"reason": e["reason"], "note": e.get("note", ""), "conversation": labels.get(e.get("conversationId"), "")}
+    reports = [{"reason": e["reason"], "note": e.get("note", ""), "conversation": labels.get(e.get("conversationId"), ""),
+                "conditionSource": e.get("conditionSource", "")}
                for e in events if e["type"] == "user-report"]
     items = []
     for c in conversations:
         listing = store.listing(c) or {"title": c.get("listingTitle", "")}
+        if "conditionSource" in listing and not has_ai_estimate(listing, store.ai_estimates(c), c):
+            listing = {**listing, "conditionSource": None}
         items.append({
             "label": labels[c["id"]], "conversationId": c["id"],
             "role": "seller" if c.get("sellerId") == uid else "buyer",
             "outcome": OUTCOMES.get(c.get("requestStatus"), c.get("requestStatus", "unknown")),
-            "listing": {k: listing.get(k) for k in ("title", "condition", "price", "description", "imageUrls") if listing.get(k) is not None},
+            "listing": {k: listing.get(k) for k in ("title", "condition", "conditionSource", "price", "description", "imageUrls") if listing.get(k) is not None},
             "messages": [{"from": "THEM" if m["senderId"] == uid else "OTHER", "text": m["text"]} for m in store.messages_for(c["id"])],
         })
     subject = store.subject(uid) or {}

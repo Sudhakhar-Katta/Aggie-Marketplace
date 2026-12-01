@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from .events import BEHAVIOR_CATEGORY, BEHAVIORS, REPORT_BEHAVIOR, condition_gap
+from .events import BEHAVIOR_CATEGORY, BEHAVIORS, REPORT_BEHAVIOR, condition_gap, is_ai_condition_report
 
 DAY_MS = 86_400_000
 
@@ -77,6 +77,8 @@ def _evidence(event: dict, config: TrustConfig) -> tuple[str, float, bool] | Non
         return ("overgrading", gap * p.condition_per_grade, False) if gap > 0 else None
     if kind == "safety-feedback":
         return None if event["feltSafe"] else ("aggressive", p.unsafe, False)
+    if is_ai_condition_report(event):
+        return None
     if kind == "user-report":
         return REPORT_BEHAVIOR[event["reason"]], p.report, True
     return None
@@ -203,6 +205,9 @@ def _explain(signals: list[dict], events: list[dict], exchanges: dict, age_days:
         reasons.append(f"New account ({_plural(math.floor(age_days), 'day')} old), so each issue counts more.")
     if reasons and exchanges["clean"]:
         reasons.append(f"{_plural(exchanges['clean'], 'exchange')} went smoothly.")
+    ai_reports = sum(1 for e in events if is_ai_condition_report(e))
+    if ai_reports:
+        reasons.append(f"{_plural(ai_reports, 'report')} that an item with an AI-estimated condition was worse than listed. Not counted in this score.")
     return reasons
 
 

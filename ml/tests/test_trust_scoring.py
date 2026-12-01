@@ -150,3 +150,41 @@ def test_score_all_sorts_most_suspicious_first():
     events = [event("no-show", subjectId="b"), event("no-show", subjectId="b")]
     subjects = [{"uid": "a", "createdAt": VETERAN["createdAt"]}, {"uid": "b", "createdAt": VETERAN["createdAt"]}]
     assert [s["uid"] for s in score_all(subjects, events, NOW)] == ["b", "a"]
+
+
+def ai_report(**fields):
+    return event("user-report", reason="condition-misrepresented", conditionSource="ai-estimate", **fields)
+
+
+def test_condition_source_is_only_valid_on_condition_reports_about_the_seller():
+    assert validate_trust_event(ai_report()) is None
+    assert "conditionSource" in EVENT_KEYS
+    for bad in (
+        {**ai_report(), "conditionSource": "seller"},
+        {**ai_report(), "reason": "aggressive"},
+        {**ai_report(), "role": "buyer"},
+        event("condition-feedback", listedCondition="Good", receivedCondition="Fair", conditionSource="ai-estimate"),
+    ):
+        assert "conditionSource is only for" in validate_trust_event(bad)
+
+
+def test_ai_condition_reports_add_no_points_but_moderators_can_see_them():
+    reports = [ai_report() for _ in range(5)]
+    result = score(reports)
+    assert (result["score"], result["band"], result["behaviors"], result["signals"]) == (0, "ok", [], [])
+    assert result["eventCount"] == 5
+    assert result["reasons"] == ["5 reports that an item with an AI-estimated condition was worse than listed. Not counted in this score."]
+    # The same reports still count when the seller chose the rating.
+    seller_rated = score([event("user-report", reason="condition-misrepresented") for _ in range(5)])
+    assert seller_rated["score"] > 0
+    assert not any("AI-estimated" in reason for reason in seller_rated["reasons"])
+
+
+def test_ai_condition_reports_dont_change_other_points_or_credit():
+    others = [event("no-show", conversationId="n"), event("user-report", reason="aggressive", conversationId="a")]
+    trades = [event("exchange-completed", agreedPrice=50, finalPrice=50, conversationId="t")]
+    without, with_report = score(others + trades), score(others + trades + [ai_report(conversationId="t")])
+    for key in ("score", "band", "behaviors", "signals", "raw"):
+        assert with_report[key] == without[key]
+    assert with_report["exchanges"]["clean"] == 1
+

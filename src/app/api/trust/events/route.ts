@@ -1,6 +1,6 @@
 import { adminServices } from '@/lib/firebase-admin';
 import { isStudent } from '@/lib/domain';
-import { parseTrustInput, planTrustEvents, TrustInputError, type TrustConversation, type TrustListing } from '@/lib/trust-events';
+import { parseTrustInput, planTrustEvents, toTrustListing, TrustInputError, type TrustConversation } from '@/lib/trust-events';
 
 // Records trust events for the Python trust agent (ml/trust/agent.py), which rescores the students in trustQueue
 // and has Claude review flagged ones. Clients can't write trust collections directly (firestore.rules).
@@ -29,11 +29,14 @@ export async function POST(request: Request) {
     const data = conversationSnap.data()!;
     const conversation: TrustConversation = {
       id: conversationSnap.id, listingId: data.listingId, buyerId: data.buyerId, sellerId: data.sellerId, participantIds: data.participantIds ?? [],
-      requestStatus: data.requestStatus,
+      startedAtMs: millis(conversationSnap.createTime), requestStatus: data.requestStatus,
       failedMeetup: data.failedMeetup ? { reason: data.failedMeetup.reason, reportedBy: data.failedMeetup.reportedBy, reportedAtMs: millis(data.failedMeetup.reportedAt), resolution: data.failedMeetup.resolution } : null,
     };
     const listingSnap = await db.doc(`listings/${conversation.listingId}`).get();
-    const listing = listingSnap.exists ? { price: listingSnap.data()!.price, condition: listingSnap.data()!.condition } as TrustListing : null;
+    // Saved by /api/listing-suggestions each time Claude gives a usable rating.
+    const estimates = listingSnap.data()?.conditionSource === 'ai-estimate'
+      ? (await db.collection('aiEstimates').where('listingId', '==', conversation.listingId).get()).docs.map(item => item.data()) : [];
+    const listing = listingSnap.exists ? toTrustListing(listingSnap.data()!, estimates, conversation) : null;
     const now = Date.now();
     const plan = planTrustEvents(conversation, listing, identity.uid, input, now);
 

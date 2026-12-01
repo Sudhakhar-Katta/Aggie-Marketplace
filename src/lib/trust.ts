@@ -39,8 +39,12 @@ export type TrustEvent = {
   | { type: "payment-failed" }
   | { type: "condition-feedback"; listedCondition: Condition; receivedCondition: Condition | "Poor" }
   | { type: "safety-feedback"; feltSafe: boolean }
-  | { type: "user-report"; reason: UserReportReason; note?: string }
+  /** conditionSource is saved when the report is made. "Worse condition" reports about an AI-estimated condition add no points. */
+  | { type: "user-report"; reason: UserReportReason; note?: string; conditionSource?: "ai-estimate" }
 );
+
+/** A "worse condition" report about an AI-estimated condition. It adds no points, so /admin always lists it separately. */
+export type AiConditionReport = Extract<TrustEvent, { type: "user-report" }>;
 
 export type TrustBand = "ok" | "watch" | "review";
 /** A trustScores/{uid} document, written by score_document() in ml/trust/scoring.py. Never contains ground truth. */

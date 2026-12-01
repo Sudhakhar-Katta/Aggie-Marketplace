@@ -372,6 +372,10 @@ test("trust events and scores are moderator-read-only and never client-writable"
   await assertSucceeds(getDoc(doc(mod, "trustScores/seller")));
   await assertSucceeds(getDocs(query(collection(mod, "trustScores"), where("needsReview", "==", true))));
   await assertSucceeds(getDoc(doc(mod, "trustEvents/sim-1-e000001")));
+  // /admin lists reports about AI-estimated conditions separately.
+  const aiReports = db => getDocs(query(collection(db, "trustEvents"), where("conditionSource", "==", "ai-estimate")));
+  await assertSucceeds(aiReports(mod));
+  await assertFails(aiReports(buyer));
   await assertFails(updateDoc(doc(mod, "trustScores/seller"), { needsReview: false }));            // scores are computed, not edited
   await assertFails(setDoc(doc(mod, "trustEvents/x"), { demo: true }));
 });
