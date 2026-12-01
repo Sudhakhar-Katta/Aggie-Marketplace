@@ -149,6 +149,13 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
 ```
 
 - The simulator also writes fake chats (`ml/trust/sim_context.py`) so the Claude layer can be tested offline. They don't change the simulated events or the evaluation numbers.
+- Message times: each new message needs a `sentAt` that equals the server's time (checked in `firestore.rules`). The chat monitor uses it to find new messages, because `createdAt` comes from the sender's browser and can be wrong or faked. New messages are checked after about 10 seconds. The monitor needs the new `messages.sentAt` index. It no longer uses the `messages.createdAt` collection-group index, but that index stays for now so the switch doesn't remove anything. Messages without `sentAt` still give Claude context, but aren't checked as new.
+- **Deploy order for `sentAt`: the wrong order stops chat messages from sending.** The old rules reject messages from the new app, and the new rules reject messages from the old app, including tabs opened before the update.
+  1. Deploy the index with `--only firestore:indexes`, and wait until it's ready.
+  2. Make a temporary copy of the rules **that are live now**, not the ones on `main`. Change only the message rule: add `'sentAt'` to its `hasOnly` list, then add `&& request.resource.data.get('sentAt', request.time) == request.time`. Deploy it. Both apps can then send messages, and fake times are still rejected.
+  3. If the chat monitor is running, stop the old version, then start the new one. It ignores the old saved position and starts from now.
+  4. Deploy the app, and give students time to refresh their open tabs.
+  5. Deploy the final rules. Until then, messages from old tabs have no `sentAt`, so the new monitor doesn't check them.
 - Privacy: no names, emails or ids are sent to Claude. Students appear as THEM/OTHER and conversations as letters. Student text is fenced and escaped so a message can't give Claude instructions. Because Claude reads student chats, say so in the community guidelines before turning `--chats` or reviews on for real users.
 - The model is `claude-opus-5-5` by default (set `TRUST_AGENT_MODEL` to change it).
 - Deploy needed (owner): `firebase deploy --only firestore --project aggie-furniture-plus` pushes the new rules and the `messages.createdAt` index the chat monitor queries.
