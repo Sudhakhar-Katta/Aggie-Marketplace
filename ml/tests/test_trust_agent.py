@@ -121,11 +121,11 @@ def test_listing_titles_cannot_add_details_to_a_review():
     assert "<listing> tags, including listing titles, was written by students." in client.calls[0]["system"]
 
 
-def review_chats(*chats):
+def review_chats(*chats, chats_left_out=0):
     """Reviews chats made of these message texts. Returns each chat's lines as Claude saw them, the caveats and the system prompt."""
-    context = {"score": {"score": 60, "band": "review", "reasons": []}, "subject": {}, "reports": [],
+    context = {"score": {"score": 60, "band": "review", "reasons": []}, "subject": {}, "reports": [], "chatsLeftOut": chats_left_out,
                "conversations": [{"label": label, "role": "seller", "messages": [{"from": "THEM", "text": text} for text in texts]}
-                                 for label, texts in zip("ABCDEFGH", chats)]}
+                                 for label, texts in zip(agent.ascii_uppercase, chats)]}
     client = FakeClient([FINDING])
     caveats = TrustReviewer(client=client).review(context)["caveats"]
     text = client.calls[0]["messages"][0]["content"][0]["text"]
@@ -159,6 +159,39 @@ def test_chats_too_long_for_a_review_keep_their_start_and_end(lengths, shown):
 def test_the_review_limit_counts_the_bytes_sent_to_claude(text, fits):
     assert review_chats([text] * fits)[0] == [[f"THEM: {' ⏎ '.join(text.splitlines())}"] * fits]
     assert review_chats([text] * (fits + 1))[0][0][fits // 2] == "[Messages left out: 1]"
+
+
+@pytest.mark.parametrize("times", [lambda n: {"createdAt": n}, lambda n: {"startedAt": n, "createdAt": -n}], ids=["simulated", "faked createdAt"])
+@pytest.mark.parametrize("count,evidence,shown", [  # chats are numbered from oldest to newest, and shown newest first
+    (9, [], range(8, -1, -1)), (20, [], range(19, -1, -1)), (9, [3], [3, 8, 7, 6, 5, 4, 2, 1, 0]),
+    (21, [], [*range(20, 10, -1), *range(9, -1, -1)]), (500, [], [*range(499, 489, -1), *range(9, -1, -1)]),
+    (500, [200], [200, *range(499, 489, -1), *range(8, -1, -1)]),
+    (500, range(100, 130), [*range(129, 119, -1), *range(109, 99, -1)])])  # more than 20 chats with evidence
+def test_newer_chats_cannot_push_the_oldest_ones_out_of_a_review(count, evidence, shown, times):
+    chats = {f"c{n}": {"id": f"c{n}", "participantIds": ["them", "x"], "listingId": "l", **times(n)} for n in range(count)}
+    store = SimStore({"users": [], "events": []}, {"conversations": chats, "listings": {}, "messages": {
+        cid: [{"senderId": "them", "text": cid}] for cid in chats}})
+    events = [{"type": "payment-failed", "conversationId": f"c{n}"} for n in evidence]
+    client = FakeClient([FINDING])
+    finding = TrustReviewer(client=client).review(agent.review_context(store, "them", {"score": 60, "band": "review"}, events))
+    text = client.calls[0]["messages"][0]["content"][0]["text"]
+    assert re.findall("^THEM: (.*)$", text, re.MULTILINE) == [f"c{n}" for n in shown]
+    assert "".join(re.findall("^Conversation (.*?):", text, re.MULTILINE)) == agent.ascii_uppercase[:len(shown)]
+    left_out = count - len(shown)
+    assert re.findall("^Other chats left out: (.*?)[.] You can't tell what they say", text, re.MULTILINE) == ([str(left_out)] if left_out else [])
+    assert finding["caveats"] == (f"Chats Claude didn't see: {left_out}. " if left_out else "") + FINDING["caveats"]
+
+
+def test_every_chat_in_a_review_keeps_its_first_and_last_message():
+    biggest = "\n" * 2000  # line breaks take the most bytes: 10,003 for a 2,000-character message from OTHER
+    chats, _, _ = review_chats(*[[biggest] * 40] * agent.MAX_CONVERSATIONS)
+    assert len(chats) == agent.MAX_CONVERSATIONS
+    assert all(chat[0].startswith("THEM: ") and chat[-1].startswith("THEM: ") for chat in chats)
+
+
+def test_moderators_see_everything_left_out_of_a_review():
+    caveats = review_chats(["x" * 993] * 481, chats_left_out=3)[1]
+    assert caveats == "Messages Claude didn't see, from the middle of very long chats: 1. Chats Claude didn't see: 3. " + FINDING["caveats"]
 
 
 def test_listing_titles_cannot_add_instructions_to_a_chat_check():
@@ -557,3 +590,13 @@ def test_offline_chat_demo_puts_risky_conversations_first(sim):
     client = FakeClient([{"flags": []}])
     agent.offline_chat_demo(store, ChatMonitor(client=client), limit=3, log=lambda _: None)
     assert len(client.calls) == 3
+
+
+def test_firestore_chats_are_in_the_order_the_server_created_them(firestore_store):
+    chats = [firestore_store.db.document(f"conversations/{cid}") for cid in ("first", "second", "third")]
+    for chat, created_at in zip(chats, (3, 1, 2)):  # createdAt comes from the buyer's browser
+        chat.set({"participantIds": ["them", "x"], "listingId": "l", "createdAt": created_at})
+        time.sleep(0.01)  # server times are in milliseconds
+    chats[0].update({"requestStatus": "pending"})  # later changes don't make a chat newer
+    context = agent.review_context(firestore_store, "them", {}, [])
+    assert [c["conversationId"] for c in context["conversations"]] == ["third", "second", "first"]

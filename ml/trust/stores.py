@@ -138,7 +138,8 @@ class FirestoreStore:
 
     def conversations_for(self, uid: str) -> list[dict]:
         query = self.db.collection("conversations").where("participantIds", "array_contains", uid)
-        return sorted(({"id": d.id, **d.to_dict()} for d in query.stream()), key=lambda c: c.get("createdAt", 0), reverse=True)
+        # startedAt is when Firestore created the chat. Its own createdAt comes from the buyer's browser.
+        return sorted(({"id": d.id, **d.to_dict(), "startedAt": d.create_time} for d in query.stream()), key=lambda c: c.get("createdAt", 0), reverse=True)
 
     def messages_for(self, conversation_id: str) -> list[dict]:
         """Oldest first, in the order the server saved them. createdAt comes from the sender's browser, so it only breaks ties."""

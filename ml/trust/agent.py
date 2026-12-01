@@ -24,7 +24,7 @@ from string import ascii_uppercase
 
 from .events import BEHAVIOR_LABELS
 from .scoring import score_document, score_user
-from .reviewer import ReviewError
+from .reviewer import MAX_CONVERSATIONS, ReviewError
 from .chat_monitor import split_chat
 
 REVIEW_BANDS = ("review", "watch")
@@ -32,12 +32,21 @@ OUTCOMES = {"completed": "both confirmed the exchange", "cancelled": "cancelled"
             "pending": "requested", "declined": "declined", "none": "chatting only"}
 
 
+def both_ends(chats: list[dict], room: int) -> list[dict]:
+    """The newest and oldest chats that fit, so newer ones can't push out the oldest."""
+    fit = min(len(chats), room)
+    return chats[:fit - fit // 2] + chats[len(chats) - fit // 2:]
+
+
 def review_context(store, uid: str, score: dict, events: list[dict]) -> dict:
     """Everything Claude sees about one student, pseudonymized (THEM / OTHER, conversation letters)."""
-    # Conversations with evidence about this student come first, then the most recent ones.
+    # Conversations with evidence about this student come first.
     flagged = {e.get("conversationId") for e in events if e["type"] not in ("exchange-completed",) and
                not (e["type"] == "safety-feedback" and e.get("feltSafe")) and not (e["type"] == "condition-feedback" and e.get("listedCondition") == e.get("receivedCondition"))}
-    conversations = sorted(store.conversations_for(uid), key=lambda c: (c["id"] not in flagged, -c.get("createdAt", 0)))[:8]
+    # Newest first. Only simulated chats use createdAt, because a student's browser can fake it.
+    chats = sorted(store.conversations_for(uid), key=lambda c: c.get("startedAt", c.get("createdAt", 0)), reverse=True)
+    conversations = both_ends([c for c in chats if c["id"] in flagged], MAX_CONVERSATIONS)
+    conversations += both_ends([c for c in chats if c["id"] not in flagged], MAX_CONVERSATIONS - len(conversations))
     labels = {c["id"]: ascii_uppercase[i] for i, c in enumerate(conversations)}
     reports = [{"reason": e["reason"], "note": e.get("note", ""), "conversation": labels.get(e.get("conversationId"), "")}
                for e in events if e["type"] == "user-report"]
@@ -53,7 +62,7 @@ def review_context(store, uid: str, score: dict, events: list[dict]) -> dict:
         })
     subject = store.subject(uid) or {}
     return {"subject": {"uid": uid, "accountAgeDays": score.get("accountAgeDays"), "displayName": subject.get("displayName")},
-            "score": score, "reports": reports, "conversations": items, "labels": labels}
+            "score": score, "reports": reports, "conversations": items, "labels": labels, "chatsLeftOut": len(chats) - len(conversations)}
 
 
 def needs_review(score: dict, finding: dict | None) -> bool:

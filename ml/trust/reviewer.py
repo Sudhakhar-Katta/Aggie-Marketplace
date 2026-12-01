@@ -19,7 +19,7 @@ from .events import BEHAVIORS, BEHAVIOR_LABELS
 
 MODEL = os.environ.get("TRUST_AGENT_MODEL", "claude-opus-5-5")
 ACTIONS = ("no-action", "review", "warn")
-MAX_CONVERSATIONS = 8
+MAX_CONVERSATIONS = 20  # few enough that MAX_CHAT_BYTES always fits every chat's first and last message
 MAX_CHAT_BYTES = 480_000  # for all the chats in a review. Bytes, because emoji and other non-English text can use more tokens
 MAX_IMAGES = 4
 
@@ -115,6 +115,8 @@ def build_review_messages(context: dict) -> list[dict]:
         lines.append("<chat>")
         lines += chats[convo["label"]][0]
         lines.append("</chat>")
+    if context.get("chatsLeftOut"):
+        lines += ["", f"Other chats left out: {context['chatsLeftOut']}. You can't tell what they say, so never treat them as evidence for or against THEM."]
     lines += ["", "Write your finding for the moderator."]
     content.append({"type": "text", "text": "\n".join(lines)})
     return [{"role": "user", "content": content}]
@@ -162,9 +164,10 @@ class TrustReviewer:
         )
         finding = parse_finding(response)
         finding["model"] = getattr(response, "model", self.model)
-        left_out = sum(count for _, count in _fit_chats(context).values())
-        if left_out:  # moderators always need to know, whatever Claude says
-            finding["caveats"] = f"Messages Claude didn't see, from the middle of very long chats: {left_out}. {finding['caveats']}"
+        left_out = {"Messages Claude didn't see, from the middle of very long chats": sum(count for _, count in _fit_chats(context).values()),
+                    "Chats Claude didn't see": context.get("chatsLeftOut")}
+        # Moderators always need to know, whatever Claude says.
+        finding["caveats"] = " ".join([*(f"{what}: {count}." for what, count in left_out.items() if count), finding["caveats"]])
         return finding
 
 
