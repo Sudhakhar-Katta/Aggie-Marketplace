@@ -64,6 +64,104 @@ test("only the owner can create and edit valid listings; ownership is immutable"
   await assertFails(updateDoc(doc(seller, "listings/desk"), { area: "123 private address" }));
   await assertFails(updateDoc(doc(seller, "listings/desk"), { privateEmail: "leak@ucdavis.edu" }));
 });
+const seedListing = data => env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "listings/desk"), data));
+const flagged = { ...listing, conditionSource: "ai-estimate" };
+test("sellers can add, change or remove the AI condition flag while a listing is available", async () => {
+  const db = student("seller").firestore();
+  await assertSucceeds(setDoc(doc(db, "listings/flagged"), flagged));
+  for (const conditionSource of ["seller", "", null, true]) await assertFails(setDoc(doc(db, "listings/invalid"), { ...listing, conditionSource }));
+  await assertSucceeds(setDoc(doc(db, "listings/desk"), { ...flagged, condition: "Fair" }));
+  await assertSucceeds(setDoc(doc(db, "listings/desk"), { ...flagged, condition: "Fair", title: "Edited study desk" }));
+  // The app saves the whole listing, so leaving the field out removes the flag, even if the rating stays the same.
+  await assertSucceeds(setDoc(doc(db, "listings/desk"), { ...listing, condition: "Fair" }));
+  assert.equal("conditionSource" in (await getDoc(doc(db, "listings/desk"))).data(), false);
+  await assertFails(updateDoc(doc(db, "listings/desk"), { conditionSource: "seller" }));
+  await assertFails(updateDoc(doc(student("buyer").firestore(), "listings/desk"), { conditionSource: "ai-estimate" }));
+});
+test("the condition and AI flag are locked once a listing is reserved or sold", async () => {
+  const db = student("seller").firestore();
+  const target = doc(db, "listings/desk");
+  for (const saved of [listing, flagged]) {
+    for (const state of [{ status: "reserved", acceptedConversationId: "desk_buyer" }, { status: "sold", acceptedConversationId: "desk_buyer" }, { status: "sold" }]) {
+      const current = { ...saved, ...state };
+      await seedListing(current);
+      await assertFails(updateDoc(target, { condition: "Fair" }));
+      await assertFails(updateDoc(target, { conditionSource: saved.conditionSource ? deleteField() : "ai-estimate" }));
+      if (saved.conditionSource) await assertFails(setDoc(target, { ...listing, ...state, title: "Edited study desk" }));
+      await assertSucceeds(setDoc(target, { ...current, title: "Edited study desk" }));
+    }
+    // It also can't change in the same update that marks the item as sold.
+    await seedListing(saved);
+    await assertFails(updateDoc(target, { status: "sold", condition: "Fair" }));
+    await assertFails(updateDoc(target, { status: "sold", conditionSource: saved.conditionSource ? deleteField() : "ai-estimate" }));
+    await assertSucceeds(updateDoc(target, { status: "sold" }));
+  }
+});
+test("AI-flagged listings can be reserved, and the rating can't change in that update", async () => {
+  await seedListing(flagged);
+  const db = student("seller").firestore();
+  await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "conversations/desk_buyer"), { ...conversation, requestStatus: "pending" }));
+  const reserve = changes => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, "conversations/desk_buyer"), { requestStatus: "accepted" });
+    batch.update(doc(db, "listings/desk"), { status: "reserved", acceptedConversationId: "desk_buyer", ...changes });
+    return batch.commit();
+  };
+  await assertFails(reserve({ condition: "Like new" }));
+  await assertFails(reserve({ conditionSource: deleteField() }));
+  await assertSucceeds(reserve({}));
+});
+for (const last of ["buyer", "seller"]) test(`AI-flagged exchanges can be completed when the ${last} confirms last`, async () => {
+  await seedAccepted();
+  await seedListing({ ...flagged, status: "reserved", acceptedConversationId: "desk_buyer" });
+  for (const role of last === "buyer" ? ["seller", "buyer"] : ["buyer", "seller"]) await assertSucceeds(confirmExchange(student(role).firestore(), role));
+  const sold = (await getDoc(doc(student("seller").firestore(), "listings/desk"))).data();
+  assert.equal(sold.status, "sold");
+  assert.equal(sold.conditionSource, "ai-estimate");
+});
+for (const last of ["buyer", "seller"]) test(`a cancelled AI-flagged exchange can be edited again when the ${last} agrees last`, async () => {
+  await seedAccepted();
+  await seedListing({ ...flagged, status: "reserved", acceptedConversationId: "desk_buyer" });
+  await reportMeetup(student("buyer").firestore());
+  for (const role of last === "buyer" ? ["seller", "buyer"] : ["buyer", "seller"]) {
+    await assertSucceeds(commitPurchaseAction(student(role).firestore(), role, "desk_buyer", { type: "resolve-failed-meetup", resolution: "cancel" }));
+  }
+  const target = doc(student("seller").firestore(), "listings/desk");
+  assert.equal((await getDoc(target)).data().status, "available");
+  assert.equal((await getDoc(target)).data().conditionSource, "ai-estimate");
+  await assertSucceeds(updateDoc(target, { condition: "Fair", conditionSource: deleteField() }));
+});
+test("AI-flagged listings can be reported and moderated, but only with their usual changes", async () => {
+  await seedListing(flagged);
+  await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "admins/mod"), {}));
+  const db = student("buyer").firestore();
+  const report = changes => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, "reports/desk_buyer"), { reporterId: "buyer", listingId: "desk", reason: "The condition looks wrong.", createdAt: 1, status: "open" });
+    batch.update(doc(db, "listings/desk"), { reportCount: 1, hidden: false, ...changes });
+    return batch.commit();
+  };
+  await assertFails(report({ conditionSource: deleteField() }));
+  await assertSucceeds(report({}));
+  const moderated = doc(student("mod").firestore(), "listings/desk");
+  await assertFails(updateDoc(moderated, { hidden: true, conditionSource: deleteField() }));
+  await assertSucceeds(updateDoc(moderated, { hidden: true }));
+  await assertSucceeds(updateDoc(moderated, { hidden: false, reportCount: 0 }));
+  await assertSucceeds(updateDoc(moderated, { hidden: true, status: "sold" }));
+});
+test("clients can't read or change AI usage counts", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "aiUsage/2026-12-01"), { count: 1 });
+    await setDoc(doc(context.firestore(), "aiUsage/2026-12-01/students/seller"), { count: 1 });
+  });
+  const db = student("seller").firestore();
+  for (const path of ["aiUsage/2026-12-01", "aiUsage/2026-12-01/students/seller"]) {
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(setDoc(doc(db, path), { count: 0 }));
+  }
+  await assertFails(getDocs(collection(db, "aiUsage")));
+  await assertFails(getDocs(collection(db, "aiUsage/2026-12-01/students")));
+});
 test("saved items and block lists remain private", async () => {
   const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
   await assertSucceeds(setDoc(doc(buyer, "users/buyer/saved/desk"), { createdAt: 1 }));

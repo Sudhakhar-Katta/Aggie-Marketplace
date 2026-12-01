@@ -5,7 +5,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, withConditionSource, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
@@ -260,10 +260,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           }
         }
       }
-      const listing: Listing = { ...existing, ...input, title: input.title.trim(), description: input.description.trim(), dimensions: input.dimensions.trim(),
+      const listing: Listing = withConditionSource({ ...existing, ...input, title: input.title.trim(), description: input.description.trim(), dimensions: input.dimensions.trim(),
         id, ownerId: uid, ownerName: existing?.ownerName ?? (demo ? "You (preview)" : user?.displayName || "Aggie student"), imageUrls,
         createdAt: existing?.createdAt ?? Date.now(), status: existing?.status ?? "available",
-        hidden: existing?.hidden ?? false, reportCount: existing?.reportCount ?? 0 };
+        hidden: existing?.hidden ?? false, reportCount: existing?.reportCount ?? 0 }, input);
       if (demo) setListings(current => [listing, ...current.filter(item => item.id !== id)]);
       else { const { id: ignored, ...data } = listing; void ignored; await setDoc(doc(getFirebase().db, "listings", id), data); }
       notify(existing ? "Listing updated." : demo ? "Preview listing created in this browser." : "Your furniture is listed.");
