@@ -139,6 +139,12 @@ export function validateListing(input: ListingInput): string | null {
   if (!input.dimensions.trim() || input.dimensions.length > 100) return "Add item dimensions (up to 100 characters).";
   return null;
 }
+/** Checked when saving, and before photos are sent to Claude. */
+export function validatePhotos(files: Pick<File, "type" | "size">[], hasSavedPhotos: boolean): string | null {
+  if (files.length > 4 || files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) return "Use up to four JPG, PNG, or WebP photos, each under 5 MB.";
+  if (!files.length && !hasSavedPhotos) return "Add at least one photo of your furniture.";
+  return null;
+}
 export function filterPriceError(filters: Pick<ShoppingFilters, 'minPrice' | 'maxPrice'>): string | null {
   if ([filters.minPrice, filters.maxPrice].some(value => value != null && (!Number.isFinite(value) || value < 0 || value > 10000))) return 'Enter a price between $0 and $10,000.';
   if (filters.minPrice != null && filters.maxPrice != null && filters.minPrice > filters.maxPrice) return 'Minimum price must not exceed maximum price.';

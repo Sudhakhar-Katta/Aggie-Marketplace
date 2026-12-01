@@ -5,7 +5,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, withConditionSource, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
@@ -243,8 +243,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     requireMember();
     const error = validateListing(input); if (error) throw new Error(error);
     if (existing && existing.ownerId !== uid) throw new Error("You can only edit your own listings.");
-    if (files.length > 4 || files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) throw new Error("Use up to four JPG, PNG, or WebP photos, each under 5 MB.");
-    if (!files.length && !existing?.imageUrls.length) throw new Error("Add at least one photo of your furniture.");
+    const photoError = validatePhotos(files, Boolean(existing?.imageUrls.length)); if (photoError) throw new Error(photoError);
     const id = existing?.id ?? crypto.randomUUID();
     let imageUrls = existing?.imageUrls ?? [];
     const uploaded: ReturnType<typeof ref>[] = [];

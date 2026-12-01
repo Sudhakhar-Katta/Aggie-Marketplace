@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, filterPriceError, groupByDay, isStudent, isUcDavisEmail, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, filterPriceError, groupByDay, isStudent, isUcDavisEmail, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
@@ -116,4 +116,11 @@ test("saving removes an old AI flag without leaving undefined behind", () => {
   assert.equal("conditionSource" in withConditionSource(saved, { ...input, conditionSource: undefined }), false);
   assert.equal(withConditionSource(unflagged, { ...input, conditionSource: "ai-estimate" }).conditionSource, "ai-estimate");
   assert.equal(saved.conditionSource, "ai-estimate");
+});
+test("photo checks allow up to four JPG, PNG or WebP files of 5 MB each", () => {
+  const photo = { type: "image/jpeg", size: 5 * 1024 * 1024 };
+  assert.equal(validatePhotos([photo, { ...photo, type: "image/png" }, { ...photo, type: "image/webp" }, photo], false), null);
+  assert.equal(validatePhotos([], true), null);
+  assert.match(validatePhotos([], false)!, /at least one photo/);
+  for (const bad of [[photo, photo, photo, photo, photo], [{ ...photo, type: "image/gif" }], [{ ...photo, size: photo.size + 1 }]]) assert.match(validatePhotos(bad, true)!, /up to four/);
 });
