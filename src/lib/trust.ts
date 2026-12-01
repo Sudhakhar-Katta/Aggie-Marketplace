@@ -39,7 +39,8 @@ export type TrustEvent = {
   | { type: "payment-failed" }
   | { type: "condition-feedback"; listedCondition: Condition; receivedCondition: Condition | "Poor" }
   | { type: "safety-feedback"; feltSafe: boolean }
-  | { type: "user-report"; reason: UserReportReason; note?: string }
+  /** conditionSource is saved when the report is made. "Worse condition" reports about an AI-estimated condition add no points. */
+  | { type: "user-report"; reason: UserReportReason; note?: string; conditionSource?: "ai-estimate" }
 );
 
 export type TrustBand = "ok" | "watch" | "review";

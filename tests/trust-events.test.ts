@@ -66,3 +66,19 @@ test("reports are about the other student, once per reason, and strangers can't 
   assert.throws(() => parseTrustInput({ kind: "feedback", feltSafe: true, receivedCondition: "Broken" }), /condition/);
   assert.throws(() => parseTrustInput({ kind: "ban" }), /Unknown/);
 });
+
+test("AI-estimated conditions aren't scored as the seller's rating, but everything else still counts", () => {
+  const completed = { ...base, requestStatus: "completed" };
+  const on = (source: "ai-estimate" | undefined, caller: string, body: unknown) =>
+    planTrustEvents(completed, { ...listing, ...(source ? { conditionSource: source } : {}) }, caller, parseTrustInput(body), NOW).events;
+  const feedback = { kind: "feedback", feltSafe: false, receivedCondition: "Poor", demandedPrice: 450 };
+  assert.deepEqual(on("ai-estimate", "buyer", feedback).map(e => e.type), ["safety-feedback", "price-change-at-pickup"]);
+  assert.deepEqual(on(undefined, "buyer", feedback).map(e => e.type), ["safety-feedback", "condition-feedback", "price-change-at-pickup"]);
+
+  const source = (from: "ai-estimate" | undefined, caller: string, reason: string) => (on(from, caller, { kind: "report", reason })[0] as { conditionSource?: string });
+  assert.equal(source("ai-estimate", "buyer", "condition-misrepresented").conditionSource, "ai-estimate");
+  // Only saved for "worse condition" reports about the seller, and left out instead of set to undefined.
+  for (const event of [source(undefined, "buyer", "condition-misrepresented"), source("ai-estimate", "buyer", "aggressive"), source("ai-estimate", "seller", "condition-misrepresented")]) {
+    assert.equal("conditionSource" in event, false);
+  }
+});

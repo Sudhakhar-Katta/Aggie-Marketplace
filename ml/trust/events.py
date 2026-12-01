@@ -7,7 +7,10 @@ Event types (all share id, subjectId, actorId, role, conversationId?, listingId?
   payment-failed          -                              subject (buyer) paid with a fake/reversed payment
   condition-feedback      listedCondition, receivedCondition   buyer's rating of the subject's (seller's) item
   safety-feedback         feltSafe                       actor's answer to "did you feel safe?" about the subject
-  user-report             reason, note?                  report filed by the actor against the subject
+  user-report             reason, note?, conditionSource?   report filed by the actor against the subject
+
+conditionSource is "ai-estimate" when Claude chose the listed condition. It's only saved on "condition-misrepresented"
+reports about a seller, when the report is made. Those reports add no points.
 """
 
 from __future__ import annotations
@@ -52,7 +55,7 @@ REPORT_BEHAVIOR = {
 EVENT_TYPES = ("exchange-completed", "no-show", "price-change-at-pickup", "payment-failed",
                "condition-feedback", "safety-feedback", "user-report")
 EVENT_KEYS = ("id", "type", "subjectId", "actorId", "role", "conversationId", "listingId", "createdAt", "source", "demo",
-              "agreedPrice", "finalPrice", "demandedPrice", "listedCondition", "receivedCondition", "feltSafe", "reason", "note")
+              "agreedPrice", "finalPrice", "demandedPrice", "listedCondition", "receivedCondition", "feltSafe", "reason", "note", "conditionSource")
 
 
 def _is_number(value: Any) -> bool:
@@ -92,6 +95,9 @@ def validate_trust_event(event: Any) -> str | None:
     if event["source"] == "simulator" and not event["demo"]:
         return "Simulated events must be tagged demo: true."
     kind = event.get("type")
+    if "conditionSource" in event and not (event["conditionSource"] == "ai-estimate" and kind == "user-report"
+                                           and event.get("reason") == "condition-misrepresented" and event["role"] == "seller"):
+        return "conditionSource is only for condition reports about an AI-estimated listing's seller."
     if kind == "exchange-completed":
         return None if _price(event.get("agreedPrice")) and _price(event.get("finalPrice")) else "Completed exchanges need agreedPrice and finalPrice."
     if kind in ("no-show", "payment-failed"):
@@ -114,6 +120,11 @@ def validate_trust_event(event: Any) -> str | None:
         note = event.get("note")
         return None if note is None or (isinstance(note, str) and len(note) <= 1000) else "Notes are up to 1,000 characters."
     return "Unknown event type."
+
+
+def is_ai_condition_report(event: dict) -> bool:
+    """A "worse condition" report about a condition Claude estimated. Moderators can see it, but it adds no points."""
+    return event["type"] == "user-report" and event["reason"] == "condition-misrepresented" and event.get("conditionSource") == "ai-estimate"
 
 
 def condition_gap(listed: str, received: str) -> int:

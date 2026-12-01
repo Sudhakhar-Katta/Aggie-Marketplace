@@ -20,7 +20,7 @@ export interface TrustConversation {
   requestStatus: string;
   failedMeetup?: { reason: string; reportedBy: string; reportedAtMs: number; resolution?: string | null } | null;
 }
-export interface TrustListing { price: number; condition: Condition }
+export interface TrustListing { price: number; condition: Condition; /** Set when Claude estimated the condition, not the seller. */ conditionSource?: "ai-estimate" }
 export interface TrustPlan { events: TrustEvent[]; subjects: string[] }
 
 export class TrustInputError extends Error {}
@@ -88,14 +88,17 @@ export function planTrustEvents(conversation: TrustConversation, listing: TrustL
     events.push({ id: `${cid}_safety_${callerId}`, type: "safety-feedback", feltSafe: input.feltSafe, ...base(other, callerId) });
     if (buyer && input.receivedCondition) {
       if (!listing) throw new TrustInputError("This listing is no longer available to compare.");
-      events.push({ id: `${cid}_condition_${callerId}`, type: "condition-feedback", listedCondition: listing.condition, receivedCondition: input.receivedCondition, ...base(sellerId, callerId) });
+      // The seller didn't choose an AI-estimated condition, so a mismatch isn't scored against them.
+      if (listing.conditionSource !== "ai-estimate") events.push({ id: `${cid}_condition_${callerId}`, type: "condition-feedback", listedCondition: listing.condition, receivedCondition: input.receivedCondition, ...base(sellerId, callerId) });
     }
     if (buyer && input.demandedPrice != null) {
       if (input.demandedPrice <= agreedPrice) throw new TrustInputError(`That's not more than the listed price of $${agreedPrice}.`);
       events.push({ id: `${cid}_price_${callerId}`, type: "price-change-at-pickup", agreedPrice, demandedPrice: input.demandedPrice, ...base(sellerId, callerId) });
     }
   } else {
-    events.push({ id: `${cid}_report_${input.reason}_${callerId}`, type: "user-report", reason: input.reason, ...(input.note ? { note: input.note } : {}), ...base(other, callerId) });
+    events.push({ id: `${cid}_report_${input.reason}_${callerId}`, type: "user-report", reason: input.reason, ...(input.note ? { note: input.note } : {}),
+      ...(input.reason === "condition-misrepresented" && other === sellerId && listing?.conditionSource === "ai-estimate" ? { conditionSource: "ai-estimate" as const } : {}),
+      ...base(other, callerId) });
   }
   return { events, subjects: [...new Set(events.map(event => event.subjectId))] };
 }

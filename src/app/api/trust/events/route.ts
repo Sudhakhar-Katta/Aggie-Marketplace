@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       failedMeetup: data.failedMeetup ? { reason: data.failedMeetup.reason, reportedBy: data.failedMeetup.reportedBy, reportedAtMs: millis(data.failedMeetup.reportedAt), resolution: data.failedMeetup.resolution } : null,
     };
     const listingSnap = await db.doc(`listings/${conversation.listingId}`).get();
-    const listing = listingSnap.exists ? { price: listingSnap.data()!.price, condition: listingSnap.data()!.condition } as TrustListing : null;
+    const listing = listingSnap.exists ? { price: listingSnap.data()!.price, condition: listingSnap.data()!.condition, conditionSource: listingSnap.data()!.conditionSource } as TrustListing : null;
     const now = Date.now();
     const plan = planTrustEvents(conversation, listing, identity.uid, input, now);
 

@@ -7,7 +7,7 @@ import pytest
 
 from ml.trust import agent
 from ml.trust.chat_monitor import ChatMonitor, build_chat_messages
-from ml.trust.reviewer import FINDING_SCHEMA, ReviewError, TrustReviewer, build_review_messages, parse_finding
+from ml.trust.reviewer import FINDING_SCHEMA, SYSTEM_PROMPT, ReviewError, TrustReviewer, build_review_messages, parse_finding
 from ml.trust.sim_context import simulate_context
 from ml.trust.simulator import SIM_EPOCH, simulate
 from ml.trust.stores import SimStore
@@ -65,6 +65,32 @@ def test_review_prompt_is_pseudonymous_and_fenced(sim):
     assert "<chat>" in text and "THEM:" in text and "<report" in text
     # Conversations with evidence come first.
     assert context["conversations"][0]["conversationId"] in {e.get("conversationId") for e in events if e["type"] != "exchange-completed"}
+
+
+def test_reviewer_sees_where_each_rating_came_from():
+    class Store:
+        def conversations_for(self, uid):
+            return [{"id": "c1", "listingId": "l1", "sellerId": uid, "requestStatus": "completed"}, {"id": "c2", "listingId": "l2", "sellerId": uid, "requestStatus": "completed"}]
+
+        def listing(self, conversation):
+            extra = {"conditionSource": "ai-estimate"} if conversation["id"] == "c1" else {}
+            return {"title": "Desk", "condition": "Like new", "imageUrls": ["https://example.com/a.jpg"], **extra}
+
+        def messages_for(self, conversation_id):
+            return []
+
+        def subject(self, uid):
+            return {"uid": uid, "createdAt": 1}
+
+    report = {"type": "user-report", "reason": "condition-misrepresented", "conversationId": "c1", "conditionSource": "ai-estimate"}
+    score = {"score": 60, "band": "review", "reasons": []}
+    text = "\n".join(b["text"] for b in build_review_messages(agent.review_context(Store(), "s", score, [report]))[0]["content"] if b["type"] == "text")
+    assert 'stated_condition="Like new" condition_source="ai-estimate"' in text
+    assert 'stated_condition="Like new" condition_source="seller"' in text
+    assert 'conversation="A" condition_source="ai-estimate"' in text
+    assert "(stated condition: Like new, from: ai-estimate)" in text
+    assert "isn't overgrading by THEM" in SYSTEM_PROMPT
+    assert "Poor = broken, unsafe or hard to use" in SYSTEM_PROMPT
 
 
 def test_student_text_cannot_close_tags():
