@@ -25,6 +25,7 @@ from string import ascii_uppercase
 from .events import BEHAVIOR_LABELS
 from .scoring import score_document, score_user
 from .reviewer import ReviewError
+from .chat_monitor import split_chat
 
 REVIEW_BANDS = ("review", "watch")
 OUTCOMES = {"completed": "both confirmed the exchange", "cancelled": "cancelled", "accepted": "reserved, not finished",
@@ -128,7 +129,7 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
 
 
 def run_chat_pass(store, monitor, now: int | None = None, log=print) -> int:
-    """Check messages newer than the stored cursor, and any from chats whose last check failed.
+    """Check messages newer than the stored cursor, and any whose last check failed.
     First run starts from now (history isn't scanned)."""
     now = now or int(time.time() * 1000)
     cursor = store.chat_cursor()
@@ -142,25 +143,31 @@ def run_chat_pass(store, monitor, now: int | None = None, log=print) -> int:
         unchecked.setdefault(m["conversationId"], set()).add(m["id"])
     total = 0
     failed: dict[str, list[str]] = {}
+
+    def try_again(cid, ids, error):
+        failed.setdefault(cid, []).extend(sorted(ids))
+        log(f"  ! {cid}: chat check failed, trying again next pass: {error}")
+
     for cid, new_ids in unchecked.items():
         try:
             conversation = store.conversation(cid)
-            if conversation is None:
-                continue
-            flags = monitor.check(conversation, store.messages_for(cid), new_ids)
-            for flag in flags:
-                flag.update({"status": "open", "createdAt": now, "demo": bool(conversation.get("demo"))})
-                log(f"  ⚑ {cid}: {flag['category']} ({flag['severity']}): {flag['explanation']}")
-            store.write_chat_flags(flags)
-        except (ReviewError, json.JSONDecodeError) as error:
-            # Claude answered, but the answer can't be used. Asking again would cost money and probably fail too.
-            log(f"  ! {cid}: new messages not checked: {error}")
+            calls = split_chat(store.messages_for(cid), new_ids) if conversation else []
+        except Exception as error:  # one chat must not stop the others
+            try_again(cid, new_ids, error)
             continue
-        except Exception as error:  # one chat must not stop the others, and only this one is tried again
-            failed[cid] = sorted(new_ids)
-            log(f"  ! {cid}: chat check failed, trying again next pass: {error}")
-            continue
-        total += len(flags)
+        for messages, ids in calls:
+            try:
+                flags = monitor.check(conversation, messages, ids)
+                for flag in flags:
+                    flag.update({"status": "open", "createdAt": now, "demo": bool(conversation.get("demo"))})
+                    log(f"  ⚑ {cid}: {flag['category']} ({flag['severity']}): {flag['explanation']}")
+                store.write_chat_flags(flags)
+                total += len(flags)
+            except (ReviewError, json.JSONDecodeError) as error:
+                # Claude answered, but the answer can't be used. Asking again would cost money and probably fail too.
+                log(f"  ! {cid}: new messages not checked ({len(ids)}): {error}")
+            except Exception as error:  # only this call's messages are tried again, so finished ones aren't paid for twice
+                try_again(cid, ids, error)
     if fresh or retries:
         store.set_chat_cursor(cursor, failed)
     return total
