@@ -109,6 +109,17 @@ test("conversation creation binds seller and participants to the listing", async
   await assertFails(setDoc(doc(buyer, "conversations/fake_buyer"), { ...conversation, sellerId: "stranger", participantIds: ["buyer", "stranger"] }));
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { participantIds: ["buyer", "stranger"] }));
 });
+test("new listing ids are limited to 128 characters; existing longer ones can still be updated", async () => {
+  const seller = student("seller").firestore();
+  // App ids (UUIDs), seed-local ids, and the limit itself. Rules count characters, so 128 of these are 384 bytes.
+  for (const id of [crypto.randomUUID(), "seed-24", "d".repeat(128), "字".repeat(128)]) await assertSucceeds(setDoc(doc(seller, "listings", id), listing));
+  await assertFails(setDoc(doc(seller, "listings", "d".repeat(129)), listing));
+  await assertFails(setDoc(doc(seller, "listings", "d".repeat(1411)), listing)); // the chat would work, but a condition report's id would be over 1,500 bytes
+  const existing = "e".repeat(1411);
+  await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "listings", existing), listing); });
+  await assertSucceeds(updateDoc(doc(seller, "listings", existing), { price: 20 }));
+  await assertSucceeds(setDoc(doc(seller, "listings", existing), { ...listing, price: 15 })); // how the app saves edits
+});
 test("messages are participant-only and cannot forge the sender", async () => {
   const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
