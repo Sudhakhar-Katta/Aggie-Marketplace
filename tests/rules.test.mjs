@@ -37,9 +37,11 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "listings/desk"), listing); });
 });
 after(async () => { await env?.cleanup(); });
-test("anonymous and non-university accounts cannot browse; unverified UC Davis accounts can", async () => {
+test("anonymous, unverified and non-university accounts cannot browse or upload", async () => {
   for (const context of [
     env.unauthenticatedContext(),
+    env.authenticatedContext("unverified", { email: "student@ucdavis.edu", email_verified: false }),
+    env.authenticatedContext("no-claim", { email: "student@ucdavis.edu" }),
     env.authenticatedContext("outsider", { email: "student@other.edu", email_verified: true }),
     env.authenticatedContext("spoof", { email: "student@ucdavis.edu.evil.com", email_verified: true }),
     env.authenticatedContext("alumni", { email: "student@alumni.ucdavis.edu", email_verified: true }),
@@ -48,11 +50,25 @@ test("anonymous and non-university accounts cannot browse; unverified UC Davis a
     await assertFails(getDocs(query(collection(context.firestore(), "listings"), where("hidden", "==", false))));
   }
   await assertSucceeds(getDocs(query(collection(student("buyer").firestore(), "listings"), where("hidden", "==", false))));
-  // Verification is off by product decision: an unverified @ucdavis.edu token is a student.
-  const unverified = env.authenticatedContext("unverified", { email: "Student@UCDavis.edu", email_verified: false });
-  await assertSucceeds(getDocs(query(collection(unverified.firestore(), "listings"), where("hidden", "==", false))));
-  await assertSucceeds(uploadBytes(ref(unverified.storage(), "listings/unverified/desk/photo"), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" }));
-  await assertFails(uploadBytes(ref(env.authenticatedContext("outsider2", { email: "x@other.edu" }).storage(), "listings/outsider2/desk/photo"), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" }));
+  const upload = (uid, claims) => uploadBytes(ref(env.authenticatedContext(uid, claims).storage(), `listings/${uid}/desk/photo`), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" });
+  await assertSucceeds(upload("mixed", { email: "Student@UCDavis.edu", email_verified: true }));
+  await assertFails(upload("unverified", { email: "Student@UCDavis.edu", email_verified: false }));
+  await assertFails(upload("outsider2", { email: "x@other.edu", email_verified: true }));
+});
+test("an unverified UC Davis account has no access, even to its own data or as a moderator", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "users/pending/saved/desk"), { createdAt: 1 });
+    await setDoc(doc(context.firestore(), "admins/pending"), { createdAt: 1 });
+    await setDoc(doc(context.firestore(), "reports/desk_buyer"), { status: "open" });
+  });
+  const at = verified => env.authenticatedContext("pending", { email: "pending@ucdavis.edu", email_verified: verified }).firestore();
+  await assertFails(getDoc(doc(at(false), "listings/desk")));
+  await assertFails(setDoc(doc(at(false), "listings/new"), { ...listing, ownerId: "pending" }));
+  await assertFails(getDoc(doc(at(false), "users/pending/saved/desk")));
+  await assertFails(getDoc(doc(at(false), "reports/desk_buyer")));
+  // The same account, once verified.
+  await assertSucceeds(getDoc(doc(at(true), "users/pending/saved/desk")));
+  await assertSucceeds(getDoc(doc(at(true), "reports/desk_buyer")));
 });
 test("only the owner can create and edit valid listings; ownership is immutable", async () => {
   const seller = student("seller").firestore(); const buyer = student("buyer").firestore();

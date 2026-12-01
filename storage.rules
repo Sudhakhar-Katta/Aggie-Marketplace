@@ -2,8 +2,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function student() {
-      // Email verification is off by product decision: a UC Davis-format address is enough.
-      return request.auth != null
+      return request.auth != null && request.auth.token.email_verified == true
         && request.auth.token.email.lower().matches('^[^@]+@ucdavis[.]edu$');
     }
     match /listings/{uid}/{listingId}/{imageId} {

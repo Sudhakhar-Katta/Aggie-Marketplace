@@ -14,8 +14,8 @@ import { Icon, LoadingState, Shell } from "./ui";
 const RESUME_KEY = "aggie-onboarding-redirected";
 
 function useView(): { view: AuthView; loading: boolean; demo: boolean; resumeStep: number } {
-  const { demo, user, member, loading, onboarding } = useMarketplace();
-  const view: AuthView = { demo, signedIn: !!user, member, completed: onboarding?.completedAt != null };
+  const { demo, user, member, unverified, loading, onboarding } = useMarketplace();
+  const view: AuthView = { demo, signedIn: !!user, unverified, member, completed: onboarding?.completedAt != null };
   const resumeStep = onboarding ? firstUnfinishedStep(onboarding, { signedIn: true, member: true }) : stepNumber("intent");
   return { view, loading, demo, resumeStep };
 }
@@ -90,8 +90,8 @@ export function LoginGate() {
       disabledAction={<Link href="/browse" className="button primary">Continue in preview<Icon name="arrow" size={18} /></Link>}
       showForgot
       actionsClassName="form-actions"
-      onSignedIn={() => window.location.assign(safeNext(next, "/dashboard"))}
-      onSignedUp={() => window.location.assign(`/welcome?step=${stepNumber("intent")}`)}
+      // An unverified account (every new one) is sent to the inbox step by the redirect effect above.
+      onSignedIn={user => { if (user.emailVerified) window.location.assign(safeNext(next, "/dashboard")); }}
     />
     <p className="field-help" style={{ marginTop: 16 }}>New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
   </section></div></Shell>;

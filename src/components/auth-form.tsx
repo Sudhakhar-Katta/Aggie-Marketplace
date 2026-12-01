@@ -45,7 +45,7 @@ export function AuthForm({ initialMode = "signup", disabled = false, note, leadi
       if (mode === "signup") {
         const credential = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
         await updateProfile(credential.user, { displayName: name.trim() });
-        // No verification email (product decision): a UC Davis address is enough, so go straight on.
+        // The inbox step (CheckInbox) sends the verification email.
         onSignedUp?.(credential.user); // parent navigates; keep busy to block a double submit
       } else {
         const credential = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);

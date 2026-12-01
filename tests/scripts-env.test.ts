@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLIENT, OPTIONAL, SERVER, localDevEnv, missingNames, parseEnvFile, seedProjectId, seedTargetError } from '../scripts/lib/env.mjs';
+import { CLIENT, EMAIL, SERVER, localDevEnv, missingNames, parseEnvFile, seedProjectId, seedTargetError } from '../scripts/lib/env.mjs';
 
 test('missingNames lists unset or blank names in order', () => {
   assert.deepEqual(missingNames(['A', 'B', 'C', 'D'], { A: 'x', B: '', C: '   ' }), ['B', 'C', 'D']);
@@ -9,8 +9,8 @@ test('missingNames lists unset or blank names in order', () => {
   assert.deepEqual(missingNames(['A'], undefined), ['A']);
 });
 
-test('Resend keys are optional, not part of the required server set', () => {
-  assert.ok(OPTIONAL.includes('RESEND_API_KEY') && OPTIONAL.includes('RESEND_FROM_EMAIL'));
+test('Resend keys are reported separately from the Firebase values', () => {
+  assert.deepEqual(EMAIL, ['RESEND_API_KEY', 'RESEND_FROM_EMAIL']);
   assert.ok(!SERVER.some((name: string) => name.startsWith('RESEND_')));
   assert.ok(!CLIENT.some((name: string) => name.startsWith('RESEND_')));
 });

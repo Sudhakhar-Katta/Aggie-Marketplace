@@ -112,8 +112,8 @@ export function planPurchaseAction(
 export async function updatePurchaseConfirmation(conversationId: string, action: PurchaseAction): Promise<void> {
   const { auth, db } = getFirebase();
   const user = auth.currentUser;
-  if (!user || !isStudent(user.email)) {
-    throw new Error("Sign in with your UC Davis email to continue.");
+  if (!user || !isStudent(user.email, user.emailVerified)) {
+    throw new Error("Sign in and verify your UC Davis email to continue.");
   }
   await commitPurchaseAction(db, user.uid, conversationId, action);
 }

@@ -11,8 +11,7 @@ export async function POST(request: Request) {
     const { auth, db } = adminServices();
     let identity;
     try { identity = await auth.verifyIdToken(token, true); } catch { return Response.json({ error: 'Sign in again to continue.' }, { status: 401, headers }); }
-    // Verification is off by product decision; the token is still checked for revocation above.
-    if (!isStudent(identity.email)) return Response.json({ error: 'Sign in with your UC Davis email.' }, { status: 403, headers });
+    if (!isStudent(identity.email, identity.email_verified === true)) return Response.json({ error: 'Verify your UC Davis email.' }, { status: 403, headers });
     const text = await request.text();
     if (text.length > 4096) return Response.json({ error: 'Request too large.' }, { status: 413, headers });
     let body;

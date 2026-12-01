@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
 import { priceLabel } from "@/lib/domain";
+import { VERIFY_PATH } from "@/lib/routing";
 
 export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box" | "home";
 export function Icon({ name, size = 22, ...props }: { name: IconName; size?: number } & React.SVGProps<SVGSVGElement>) {
@@ -92,9 +93,10 @@ export function EmptyState({ icon = "sofa", title, children, action }: { icon?: 
   return <div className="empty-state"><span className="empty-icon"><Icon name={icon} size={32} /></span><h2>{title}</h2><p>{children}</p>{action}</div>;
 }
 export function AccessGate({ children }: { children: React.ReactNode }) {
-  const { demo, member, loading } = useMarketplace();
+  const { demo, member, unverified, loading } = useMarketplace();
   const pathname = usePathname();
   if (loading) return <LoadingState label="Loading marketplace" />;
+  if (unverified) return <EmptyState icon="shield" title="Verify your UC Davis email." action={<Link href={VERIFY_PATH} className="button primary">Check your inbox<Icon name="arrow" size={18} /></Link>}>Open the link we email you to browse furniture and connect with other Aggies.</EmptyState>;
   if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<><Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link><p style={{ marginTop: 12 }}><Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="text-link">Sign in</Link></p></>}>Sign up with your UC Davis email to browse furniture and connect with other Aggies.</EmptyState>;
   return children;
 }

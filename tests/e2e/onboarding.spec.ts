@@ -11,7 +11,7 @@ async function walkToIntent(page: Page) {
   await page.goto("/welcome");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture, from one Aggie to the next.");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByText("Step 2 of 5")).toBeVisible();
+  await expect(page.getByText("Step 2 of 6")).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click(); // preview step 2
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
 }
@@ -20,7 +20,7 @@ test("walk every step on desktop and capture screenshots", async ({ page }) => {
   await page.goto("/welcome");
   await page.screenshot({ path: "test-results/onboarding-1-welcome.png", fullPage: true });
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByText("Step 2 of 5")).toBeVisible();
+  await expect(page.getByText("Step 2 of 6")).toBeVisible();
   await page.screenshot({ path: "test-results/onboarding-2-account.png", fullPage: true });
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
@@ -48,7 +48,7 @@ test("walk every step on a 375px phone with no horizontal overflow", async ({ pa
   await noHorizontalOverflow(page);
   await page.screenshot({ path: "test-results/onboarding-phone-1-welcome.png", fullPage: true });
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByText("Step 2 of 5")).toBeVisible();
+  await expect(page.getByText("Step 2 of 6")).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
   await noHorizontalOverflow(page);
@@ -92,7 +92,7 @@ test("answers persist across a reload", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Your setup" })).toBeVisible();
   // Reload on the setup step, then return to the intent step — the choice is still selected.
   await page.reload();
-  await page.goto("/welcome?step=3");
+  await page.goto("/welcome?step=4");
   await expect(page.getByRole("button", { name: /Find furniture/ })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -131,4 +131,10 @@ test("AccessGate across the app points signed-out visitors to Get started", asyn
   // In preview mode the gate is bypassed, so this just guards the home entry point exists.
   await page.goto("/welcome");
   await expect(page.getByRole("link", { name: "Finish later" })).toBeVisible();
+});
+
+test("preview skips the inbox step, since there is no account or email", async ({ page }) => {
+  await page.goto("/welcome?step=3");
+  await expect(page).toHaveURL(/step=4/);
+  await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
 });
