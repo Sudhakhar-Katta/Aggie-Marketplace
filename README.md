@@ -162,9 +162,9 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 | Title, category and description | After the suggestions pass the photo test, set `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` on the server |
 | Condition estimates and the photo check | Set `ANTHROPIC_API_KEY`. After `CLAUDE_MODEL` passes the photo test, add it to `CONDITION_TESTED_MODELS` in `src/lib/listing-suggestions-server.ts`. Read the warning below first. |
 
-- **Keep the key on the server.** Never put it in a `NEXT_PUBLIC_` variable or commit it. `npm run dev:local` ignores every setting named in `.env.local`, so set local values in the terminal instead.
+- **Keep the key on the server.** Never put it in a `NEXT_PUBLIC_` variable or commit it. `npm run dev:local` clears every setting named in `.env.local`, even if it's also set in the terminal. To use a local value, remove that name from `.env.local`, then set it in the terminal.
 - **Daily limits (UTC):** 10 calls per student and 100 for the whole site. Failed calls count. Only the counts are saved, in `aiUsage`.
-- **Privacy:** small JPEG copies without location data are sent only when the seller taps **Suggest details** (or **Get AI estimate**), or when they publish or save new photos with the photo check on. Sellers can choose **Skip photo check** before anything is sent. The app doesn't save or log the copies or Claude's replies. Before turning this on, check how long API data is kept for the team's Claude account.
+- **Privacy:** small JPEG copies without location data are sent only when the seller taps **Suggest details** (or **Get AI estimate**), or when they publish or save new photos with the photo check on. Sellers can tick **Skip photo check** before publishing. If they tap Skip during the check, change photos or leave, any photos that haven't been sent won't be. Photos that were already sent can't be recalled, and the call may still be charged. The app doesn't save or log the copies or Claude's replies. Before turning this on, check how long API data is kept for the team's Claude account.
 - **Deploy the Firestore rules before the app.** They allow `conditionSource` and lock the condition once an item is reserved or sold. Keep the field in the rules while any listing uses it. Otherwise, updates to those listings will fail.
 - **Before turning on condition estimates:** the rules can't prove that Claude chose a rating. Someone could bypass the form and mark their own rating as an AI estimate. If trust scoring doesn't count condition problems for AI estimates, they could use this to avoid points. Agree on how to handle that first. Turning these features off in the app doesn't remove this risk once the rules are live.
 
@@ -184,7 +184,7 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 
 ### Photo test
 
-`scripts/test-condition-ratings.mjs` compares Claude's ratings with ratings that two people agreed on in person. The final test needs exactly 40 items. Use different items to adjust the prompt. Keep the items, photos and results outside any git folder, and get the owners' written permission first. The file format is at the top of the script.
+`scripts/test-condition-ratings.mjs` compares Claude's ratings with ratings that two people agreed on in person. The final test needs exactly 40 items, with at least 8 of each rating and 6 in each category, so always giving the same answer can't pass. Use different items to adjust the prompt. Keep the items, photos and results outside any git folder, and get the owners' written permission first. The file format is at the top of the script.
 
 ```powershell
 # Only checks the items and shows the estimated cost. Nothing is sent.

@@ -99,17 +99,17 @@ test("choosing the AI estimate labels the listing, and new photos clear it", asy
   await expect(page.locator(".detail-facts")).not.toContainText(buyerNote);
 });
 
-test("a late reply for old photos is ignored", async ({ page }) => {
+test("changing photos cancels the old request, and a late reply is ignored", async ({ page }) => {
   const replies: ((reply: Reply) => void)[] = [];
   await openForm(page, () => new Promise<Reply>(resolve => replies.push(resolve)));
   await addPhoto(page);
   await page.getByRole("button", { name: "Suggest details" }).click();
   await expect.poll(() => replies.length).toBe(1);
+  const cancelled = page.waitForEvent("requestfailed", request => request.url().includes("/api/listing-suggestions") && request.method() === "POST");
   await addPhoto(page, "chair");
-  const late = page.waitForResponse(response => response.url().includes("/api/listing-suggestions") && response.request().method() === "POST");
+  await cancelled;
   replies[0](suggestion("Good"));
-  await late;
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(500);
   await expect(page.getByLabel("Listing title")).toHaveValue("");
   await expect(condition(page).locator("option", { hasText: "AI estimate" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Suggest details" })).toBeEnabled();
@@ -272,6 +272,97 @@ test("live updates don't erase edits, and the form locks if the item is reserved
   await submit(page).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Unsaved title");
   await expect(page.locator(".detail-facts")).toContainText("Good");
+});
+
+/** Makes preparing photos take longer, so a test can act before anything is sent. */
+const slowPhotos = (page: Page) => page.evaluate(() => {
+  const original = window.createImageBitmap.bind(window) as (file: Blob) => Promise<ImageBitmap>;
+  window.createImageBitmap = (async (file: Blob) => { await new Promise(resolve => setTimeout(resolve, 2000)); return original(file); }) as typeof window.createImageBitmap;
+});
+
+test("skipping while photos are being prepared sends nothing", async ({ page }) => {
+  const calls = await openForm(page, () => suggestion("Fair"));
+  await slowPhotos(page);
+  await addPhoto(page);
+  await fillDetails(page);
+  await condition(page).selectOption("Good");
+  await submit(page).click();
+  await page.getByRole("button", { name: "Skip photo check" }).click();
+  await published(page);
+  await page.waitForTimeout(3000);
+  expect(calls).toHaveLength(0);
+});
+
+test("leaving or changing photos while they're being prepared sends nothing", async ({ page }) => {
+  const calls = await openForm(page, () => suggestion("Fair"));
+  await slowPhotos(page);
+  await addPhoto(page);
+  await page.getByRole("button", { name: "Suggest details" }).click();
+  await addPhoto(page, "chair");
+  await page.waitForTimeout(3000);
+  expect(calls).toHaveLength(0);
+  await page.getByRole("button", { name: "Suggest details" }).click();
+  await page.locator(".primary-nav, header").getByRole("link", { name: "Browse", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.waitForTimeout(3000);
+  expect(calls).toHaveLength(0);
+});
+
+test("a failed retry keeps the last result and its damage box", async ({ page }) => {
+  let finish: (reply: Reply) => void = () => undefined;
+  const calls = await openForm(page, call => call === 1 ? suggestion("worse-than-fair", ["Broken leg"]) : new Promise<Reply>(resolve => { finish = resolve; }));
+  await addPhoto(page);
+  await fillDetails(page);
+  await condition(page).selectOption("Fair");
+  await page.getByRole("button", { name: "Suggest details" }).click();
+  const box = page.getByLabel("I’ve described all the damage in my listing.");
+  await expect(box).toBeVisible();
+  // The box is still required while the new call is running.
+  await page.getByRole("button", { name: "Suggest again" }).click();
+  await expect.poll(() => calls.length).toBe(2);
+  await expect(box).toBeVisible();
+  await submit(page).click();
+  await expect(page).toHaveURL(/\/sell$/);
+  finish({ status: 429, body: { error: "You've reached today's limit for AI suggestions. You can still fill in the form yourself." } });
+  await expect(page.getByText("The last result is still shown below.")).toBeVisible();
+  await expect(page.getByText("worse than Fair (Broken leg)").first()).toBeVisible();
+  await submit(page).click();
+  await expect(page).toHaveURL(/\/sell$/);
+  await expect(box).toBeVisible();
+  expect(calls).toHaveLength(2);
+});
+
+test("a new result clears the AI estimate, so the seller chooses again", async ({ page }) => {
+  await openForm(page, call => suggestion(call === 1 ? "Good" : "Fair"));
+  await addPhoto(page);
+  await page.getByRole("button", { name: "Suggest details" }).click();
+  await condition(page).selectOption("ai-estimate");
+  await page.getByRole("button", { name: "Suggest again" }).click();
+  await expect(condition(page).locator("option", { hasText: "AI estimate (Fair)" })).toHaveCount(1);
+  await expect(condition(page)).toHaveValue("");
+});
+
+test("a reply that arrives while publishing doesn't change the form", async ({ page }) => {
+  let send: (reply: Reply) => void = () => undefined;
+  await openForm(page, () => new Promise<Reply>(resolve => { send = resolve; }));
+  await addPhoto(page);
+  await page.getByRole("button", { name: "Suggest details" }).click();
+  await fillDetails(page);
+  await condition(page).selectOption("Like new");
+  await submit(page).click();
+  await expect(submit(page)).toHaveText("Checking photos…");
+  send(suggestion("Fair"));
+  await expect(page.getByText("Only you can see this.")).toBeVisible();
+  await expect(page.getByLabel("Category")).toHaveValue("Seating"); // Claude suggested Desks & tables.
+  await expect(page.getByRole("button", { name: "Use this category" })).toBeVisible();
+});
+
+test("photos that can't be published don't use a paid call", async ({ page }) => {
+  const calls = await openForm(page, () => suggestion("Good"));
+  await photos(page).setInputFiles({ name: "large.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(5 * 1024 * 1024 + 1) });
+  await page.getByRole("button", { name: "Suggest details" }).click();
+  await expect(page.getByText("each under 5 MB")).toBeVisible();
+  expect(calls).toHaveLength(0);
 });
 
 test("each AI feature can be turned off separately", async ({ page }) => {

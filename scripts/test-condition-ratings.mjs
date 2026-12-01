@@ -8,13 +8,13 @@
 // items.json: [{ "id": "item-01", "category": "Seating", "rating": "Good", "photos": ["item-01-a.jpg"] }]
 // Use the rating that two people agreed on in person, before seeing Claude's: Like new, Good, Fair or worse-than-fair.
 // Keep the items file, photos and results outside any git folder. Get the owners' written permission before using their photos.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { claudePhoto } from "../src/lib/claude-photo.ts";
 import { categories } from "../src/lib/domain.ts";
 import { buildClaudeRequest, readClaudeReply } from "../src/lib/listing-suggestions-server.ts";
-import { PRICES, cost, estimate, itemProblems, score } from "./lib/photo-test.mjs";
+import { PRICES, cost, estimate, finalSetProblems, itemProblems, score } from "./lib/photo-test.mjs";
 
 function stop(message) { console.error(message); process.exit(1); }
 /** True if the file is inside any git folder, including other copies of this project. */
@@ -27,7 +27,7 @@ function inGit(path) {
 const money = amount => `$${amount.toFixed(2)}`;
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { run: { type: "boolean" }, out: { type: "string" }, model: { type: "string", multiple: true } } });
-const models = values.model ?? Object.keys(PRICES);
+const models = [...new Set(values.model ?? Object.keys(PRICES))];
 const unknown = models.filter(model => !(model in PRICES));
 if (unknown.length) stop(`Unknown model: ${unknown.join(", ")}. Choose from: ${Object.keys(PRICES).join(", ")}.`);
 if (positionals.length !== 1 || !existsSync(positionals[0])) stop("Add the path to your items file. See the notes at the top of this script.");
@@ -43,7 +43,8 @@ if (problems.length) stop(`Fix these problems first. Photos must be JPG, PNG or 
 
 const tally = key => Object.entries(Object.groupBy(items, item => item[key])).map(([name, list]) => `${name} ${list.length}`).join(", ");
 console.log(`${items.length} items. Ratings: ${tally("rating")}. Categories: ${tally("category")}.`);
-if (items.length !== 40) console.log("This isn't the final test, which needs exactly 40 items. Use this set only for practice.");
+const practiceOnly = finalSetProblems(items, categories.slice(1));
+if (practiceOnly.length) console.log(`Use this set only for practice. It can't pass the final test:\n- ${practiceOnly.join("\n- ")}`);
 for (const model of models) { const { calls, about, most } = estimate(items, model); console.log(`${model}: ${calls} calls, about ${money(about)} (at most about ${money(most)}).`); }
 if (!values.run) { console.log("Nothing was sent. To make these paid calls, add --run and --out <results.json>."); process.exit(0); }
 
@@ -72,6 +73,12 @@ try {
 const { default: Anthropic } = await import("@anthropic-ai/sdk");
 const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 45_000, logLevel: "off" });
 const report = {};
+// Create the file before the first paid call. Each save replaces it in one step, so a failed save can't damage earlier results.
+writeFileSync(out, "{}", { flag: "wx" });
+function saveReport() {
+  writeFileSync(`${out}.tmp`, JSON.stringify(report, null, 2));
+  renameSync(`${out}.tmp`, out);
+}
 for (const model of models) {
   const results = [];
   for (const item of items) {
@@ -87,8 +94,8 @@ for (const model of models) {
     } catch (error) { result.error = error?.constructor?.name ?? "error"; }
     results.push({ ...result, seconds: (Date.now() - start) / 1000 });
     // Save after every call, so paid results aren't lost if the script stops.
-    report[model] = { ...score(results), cost: results.reduce((sum, row) => sum + cost(model, row.inputTokens ?? 0, row.outputTokens ?? 0), 0), results };
-    writeFileSync(out, JSON.stringify(report, null, 2));
+    report[model] = { ...score(results, categories.slice(1)), cost: results.reduce((sum, row) => sum + cost(model, row.inputTokens ?? 0, row.outputTokens ?? 0), 0), results };
+    saveReport();
   }
   const { total, byRating, categoriesCorrect, conditionPassed, categoriesPassed, cost: spent } = report[model];
   const seconds = results.map(row => row.seconds).sort((a, b) => a - b);

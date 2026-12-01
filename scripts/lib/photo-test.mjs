@@ -5,6 +5,9 @@ export const PRICES = { "claude-opus-5-5": [4, 20], "claude-sonnet-5-5": [2, 10]
 /** A 1200x1200 photo: ceil(1200 / 28) squared. */
 const PHOTO_TOKENS = 1849;
 const FINAL_ITEMS = 40;
+// Without a balanced set, always giving the same answer could pass.
+const MIN_PER_RATING = 8;
+const MIN_PER_CATEGORY = 6;
 
 export const cost = (model, input, output) => (input * PRICES[model][0] + output * PRICES[model][1]) / 1_000_000;
 
@@ -26,6 +29,16 @@ export function itemProblems(items, categories, photoExists) {
   return problems;
 }
 
+/** Returns why these items can't be used for the final test. It's empty if they can. */
+export function finalSetProblems(items, categories) {
+  const count = (key, value) => items.filter(item => item[key] === value).length;
+  return [
+    ...(items.length === FINAL_ITEMS ? [] : [`It needs exactly ${FINAL_ITEMS} items, not ${items.length}.`]),
+    ...RATINGS.filter(rating => count("rating", rating) < MIN_PER_RATING).map(rating => `It needs at least ${MIN_PER_RATING} items rated ${rating}.`),
+    ...categories.filter(category => count("category", category) < MIN_PER_CATEGORY).map(category => `It needs at least ${MIN_PER_CATEGORY} items in ${category}.`),
+  ];
+}
+
 /** Estimates the cost for each model. `most` assumes every reply uses all 8,000 output tokens. */
 export function estimate(items, model) {
   const input = items.reduce((sum, item) => sum + item.photos.length * PHOTO_TOKENS + 1000, 0);
@@ -34,9 +47,9 @@ export function estimate(items, model) {
 
 /**
  * Scores one model. Each result is { rating, category, claudeRating, claudeCategory }, with claudeRating set to null for a failed call.
- * Pass mark: exactly 40 items, with at least 32 matches and no more than 2 ratings that are too high.
+ * Pass mark: a balanced set of 40 items, with at least 32 matches and no more than 2 ratings that are too high.
  */
-export function score(results) {
+export function score(results, categories) {
   const empty = () => ({ items: 0, match: 0, tooHigh: 0, tooLow: 0, cannotTell: 0, failed: 0 });
   const total = empty();
   const byRating = Object.fromEntries(RATINGS.map(rating => [rating, empty()]));
@@ -47,7 +60,7 @@ export function score(results) {
     for (const counts of [total, byRating[rating]]) { counts.items++; counts[outcome]++; }
   }
   const categoriesCorrect = results.filter(result => result.claudeCategory === result.category).length;
-  const finalTest = results.length === FINAL_ITEMS;
+  const finalTest = finalSetProblems(results, categories).length === 0;
   return {
     total, byRating, categoriesCorrect,
     conditionPassed: finalTest && total.match >= 32 && total.tooHigh <= 2,
