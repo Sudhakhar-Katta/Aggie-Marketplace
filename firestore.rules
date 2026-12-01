@@ -298,6 +298,28 @@ service cloud.firestore {
         && request.resource.data.status in ['dismissed', 'actioned'];
       allow delete: if false;
     }
+    // User trust agent (ml/trust/). Events, the rescore queue, subjects and scores are written only by trusted server
+    // code (Admin SDK: /api/trust/events and the Python agent), never by clients, and only moderators can read them.
+    // The agent only suggests: findings and chat flags wait on /admin, where a moderator records the decision.
+    match /trustEvents/{id} { allow read: if admin(); allow write: if false; }
+    match /trustScores/{uid} { allow read: if admin(); allow write: if false; }
+    match /trustSubjects/{uid} { allow read: if admin(); allow write: if false; }
+    match /trustQueue/{uid} { allow read: if admin(); allow write: if false; }
+    match /trustFindings/{uid} {
+      allow read: if admin();
+      allow update: if admin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['moderatorDecision', 'decidedBy', 'decidedAt', 'status'])
+        && request.resource.data.moderatorDecision in ['warned', 'needs-review', 'no-action']
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.decidedAt is number && request.resource.data.status == 'decided';
+      allow create, delete: if false;
+    }
+    match /chatFlags/{id} {
+      allow read: if admin();
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['dismissed', 'handled'];
+      allow create, delete: if false;
+    }
     match /admins/{uid} {
       allow get: if self(uid);
       allow list, write: if false;
