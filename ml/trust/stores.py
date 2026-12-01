@@ -15,6 +15,7 @@ Collections (all admin-read-only in firestore.rules, written only by trusted ser
 
 from __future__ import annotations
 
+import hashlib
 import os
 from typing import Any
 
@@ -148,8 +149,16 @@ class FirestoreStore:
         snap = self.db.document("trustAgent/state").get()
         return (snap.to_dict() or {}).get("chatCursor") if snap.exists else None
 
-    def set_chat_cursor(self, value: int) -> None:
-        self.db.document("trustAgent/state").set({"chatCursor": value}, merge=True)
+    def chat_retries(self) -> dict[str, list[str]]:
+        """Unchecked message ids by conversation, for chats whose last check failed."""
+        state = self.db.document("trustAgent/state").get().to_dict() or {}
+        return {r["conversationId"]: r["messageIds"] for r in state.get("chatRetries", [])}
+
+    def set_chat_cursor(self, value: int, retries: dict[str, list[str]] | None = None) -> None:
+        """Saved together, so the cursor never moves past messages that still need checking. The retries are a list
+        because merge=True replaces lists, but keeps old keys in maps."""
+        self.db.document("trustAgent/state").set({"chatCursor": value, "chatRetries": [
+            {"conversationId": cid, "messageIds": ids} for cid, ids in (retries or {}).items()]}, merge=True)
 
     def new_messages(self, since: int) -> list[dict]:
         """Messages created after `since` across all conversations (needs the messages.createdAt collection-group index)."""
@@ -162,4 +171,7 @@ class FirestoreStore:
 
     def write_chat_flags(self, flags: list[dict]) -> None:
         for flag in flags:
-            self.db.document(f"chatFlags/{flag['conversationId']}_{flag['messageId']}").set(flag)
+            flag_id = f"{flag['conversationId']}_{flag['messageId']}"
+            if len(flag_id.encode()) > 1500:  # over Firestore's limit (older chats and messages can have very long ids)
+                flag_id = hashlib.sha256(flag_id.encode()).hexdigest()
+            self.db.document(f"chatFlags/{flag_id}").set(flag)

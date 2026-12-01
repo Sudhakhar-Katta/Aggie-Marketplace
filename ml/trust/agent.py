@@ -24,6 +24,7 @@ from string import ascii_uppercase
 
 from .events import BEHAVIOR_LABELS
 from .scoring import score_document, score_user
+from .reviewer import ReviewError
 
 REVIEW_BANDS = ("review", "watch")
 OUTCOMES = {"completed": "both confirmed the exchange", "cancelled": "cancelled", "accepted": "reserved, not finished",
@@ -127,29 +128,41 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
 
 
 def run_chat_pass(store, monitor, now: int | None = None, log=print) -> int:
-    """Check messages newer than the stored cursor. First run starts from now (history isn't scanned)."""
+    """Check messages newer than the stored cursor, and any from chats whose last check failed.
+    First run starts from now (history isn't scanned)."""
     now = now or int(time.time() * 1000)
     cursor = store.chat_cursor()
     if cursor is None:
         store.set_chat_cursor(now)
         return 0
     fresh = store.new_messages(cursor)
-    by_conversation: dict[str, list[dict]] = {}
+    retries = store.chat_retries()
+    unchecked = {cid: set(ids) for cid, ids in retries.items()}
     for m in fresh:
-        by_conversation.setdefault(m["conversationId"], []).append(m)
+        unchecked.setdefault(m["conversationId"], set()).add(m["id"])
     total = 0
-    for cid, new in by_conversation.items():
-        conversation = store.conversation(cid)
-        if conversation is None:
+    failed: dict[str, list[str]] = {}
+    for cid, new_ids in unchecked.items():
+        try:
+            conversation = store.conversation(cid)
+            if conversation is None:
+                continue
+            flags = monitor.check(conversation, store.messages_for(cid), new_ids)
+            for flag in flags:
+                flag.update({"status": "open", "createdAt": now, "demo": bool(conversation.get("demo"))})
+                log(f"  ⚑ {cid}: {flag['category']} ({flag['severity']}): {flag['explanation']}")
+            store.write_chat_flags(flags)
+        except (ReviewError, json.JSONDecodeError) as error:
+            # Claude answered, but the answer can't be used. Asking again would cost money and probably fail too.
+            log(f"  ! {cid}: new messages not checked: {error}")
             continue
-        flags = monitor.check(conversation, store.messages_for(cid), {m["id"] for m in new})
-        for flag in flags:
-            flag.update({"status": "open", "createdAt": now, "demo": bool(conversation.get("demo"))})
-            log(f"  ⚑ {cid}: {flag['category']} ({flag['severity']}): {flag['explanation']}")
-        store.write_chat_flags(flags)
+        except Exception as error:  # one chat must not stop the others, and only this one is tried again
+            failed[cid] = sorted(new_ids)
+            log(f"  ! {cid}: chat check failed, trying again next pass: {error}")
+            continue
         total += len(flags)
-    if fresh:
-        store.set_chat_cursor(max(m["createdAt"] for m in fresh))
+    if fresh or retries:
+        store.set_chat_cursor(max((m["createdAt"] for m in fresh), default=cursor), failed)
     return total
 
 

@@ -10,7 +10,7 @@ from ml.trust.chat_monitor import ChatMonitor, build_chat_messages
 from ml.trust.reviewer import FINDING_SCHEMA, ReviewError, TrustReviewer, build_review_messages, parse_finding
 from ml.trust.sim_context import simulate_context
 from ml.trust.simulator import SIM_EPOCH, simulate
-from ml.trust.stores import SimStore
+from ml.trust.stores import FirestoreStore, SimStore
 
 
 def response(payload, stop_reason="end_turn"):
@@ -226,6 +226,94 @@ def test_chat_monitor_only_flags_new_known_messages():
     prompt = build_chat_messages(conversation, messages, {"m2"})[0]["content"]
     assert "[m2] NEW SELLER:" in prompt and "[m1] BUYER:" in prompt
     assert ChatMonitor(client=client).check(conversation, messages, set()) == []
+
+
+class FakeChats:
+    """The store and monitor for run_chat_pass, in memory. Flags every new message.
+    Set `fail` to (method, chat id) to make that step fail for one chat."""
+
+    def __init__(self, *chat_ids):
+        self.messages = {cid: [{"id": f"{cid}1", "senderId": "s", "text": "Hi", "createdAt": n}] for n, cid in enumerate(chat_ids, 1)}
+        self.cursor, self.retries, self.saved, self.checks, self.fail = 0, {}, [], [], None
+
+    def step(self, method, cid):
+        if self.fail == (method, cid):
+            raise RuntimeError("timed out")
+
+    def chat_cursor(self):
+        return self.cursor
+
+    def chat_retries(self):
+        return self.retries
+
+    def set_chat_cursor(self, value, retries=None):
+        self.cursor, self.retries = value, retries or {}
+
+    def new_messages(self, since):
+        fresh = [{**m, "conversationId": cid} for cid, messages in self.messages.items() for m in messages if m["createdAt"] > since]
+        return sorted(fresh, key=lambda m: m["createdAt"])
+
+    def conversation(self, cid):
+        self.step("conversation", cid)
+        return {"id": cid}
+
+    def messages_for(self, cid):
+        self.step("messages_for", cid)
+        return self.messages[cid]
+
+    def check(self, conversation, messages, new_ids):
+        cid = conversation["id"]
+        self.checks.append((cid, sorted(new_ids)))
+        self.step("check", cid)
+        return [{"conversationId": cid, "messageId": mid, "category": "other", "severity": "low", "explanation": ""} for mid in sorted(new_ids)]
+
+    def write_chat_flags(self, flags):
+        for flag in flags:
+            self.step("write_chat_flags", flag["conversationId"])
+            self.saved.append(flag["messageId"])
+
+
+@pytest.mark.parametrize("method", ["conversation", "messages_for", "check", "write_chat_flags"])
+def test_a_failed_chat_does_not_stop_the_others_and_only_it_is_retried(method):
+    chats, logs = FakeChats("a", "b", "c"), []
+    chats.fail = (method, "b")
+    assert agent.run_chat_pass(chats, chats, log=logs.append) == 2
+    assert chats.saved == ["a1", "c1"] and chats.cursor == 3
+    assert any("b:" in line and "timed out" in line for line in logs)
+    # Still failing, and nothing new: only b is tried, so the other chats aren't paid for again.
+    chats.checks.clear()
+    assert agent.run_chat_pass(chats, chats, log=logs.append) == 0
+    assert {cid for cid, _ in chats.checks} <= {"b"} and chats.cursor == 3
+    # It works again: the message that failed is checked together with b's new one, once.
+    chats.fail = None
+    chats.messages["b"].append({"id": "b2", "senderId": "s", "text": "Hello?", "createdAt": 4})
+    chats.checks.clear()
+    assert agent.run_chat_pass(chats, chats, log=logs.append) == 2
+    assert chats.checks == [("b", ["b1", "b2"])] and chats.saved == ["a1", "c1", "b1", "b2"] and chats.cursor == 4
+    assert agent.run_chat_pass(chats, chats, log=logs.append) == 0 and len(chats.checks) == 1
+
+
+@pytest.mark.parametrize("answer", [
+    response({"flags": []}, "refusal"), response({"flags": []}, "max_tokens"),
+    SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text='{"flags": [')])])
+def test_an_unusable_chat_answer_is_skipped_not_paid_for_again(answer):
+    chats, logs = FakeChats("a", "b"), []
+    flag = {"messageId": "b1", "category": "other", "severity": "low", "explanation": ""}
+    client = FakeClient([answer, {"flags": [flag]}])
+    assert agent.run_chat_pass(chats, ChatMonitor(client=client), log=logs.append) == 1
+    assert chats.saved == ["b1"] and chats.cursor == 2 and any("a:" in line for line in logs)
+    assert agent.run_chat_pass(chats, ChatMonitor(client=client), log=logs.append) == 0 and len(client.calls) == 2
+
+
+def test_chat_flag_ids_always_fit_firestores_limit():
+    saved = []
+    store = FirestoreStore.__new__(FirestoreStore)  # no connection
+    store.db = SimpleNamespace(document=lambda path: SimpleNamespace(set=lambda doc: saved.append(path.removeprefix("chatFlags/"))))
+    fits, too_long, multibyte = "m" * 1498, "m" * 1499, "字" * 500  # "c_" adds 2 bytes; the limit is 1,500
+    store.write_chat_flags([{"conversationId": "c", "messageId": mid} for mid in ("m1", fits, too_long, multibyte, too_long)])
+    assert saved[:2] == ["c_m1", f"c_{fits}"]  # ids that fit don't change
+    assert all(len(flag_id.encode()) <= 1500 for flag_id in saved)
+    assert saved[2] == saved[4] and len(set(saved)) == 4  # the same on retries, different for each message
 
 
 def test_offline_chat_demo_puts_risky_conversations_first(sim):
