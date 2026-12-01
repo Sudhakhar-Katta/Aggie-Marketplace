@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
-import { priceLabel } from "@/lib/domain";
+import { AI_CONDITION_NOTE, priceLabel } from "@/lib/domain";
 
 export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box" | "home";
 export function Icon({ name, size = 22, ...props }: { name: IconName; size?: number } & React.SVGProps<SVGSVGElement>) {
@@ -79,7 +79,7 @@ export function ListingCard({ listing }: { listing: Listing }) {
       {listing.price === 0 && <span className="free-badge">Free to a good home</span>}
       <button className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${listing.title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} fill={isSaved ? "currentColor" : "none"} /></button>
     </div>
-    <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p></div>
+    <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p>{listing.conditionSource && <p>{AI_CONDITION_NOTE}</p>}</div>
   </article>;
 }
 export function FurnitureGrid({ listings }: { listings: Listing[] }) {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { priceLabel, type Listing } from '@/lib/domain';
+import { AI_CONDITION_NOTE, priceLabel, type Listing } from '@/lib/domain';
 import { useMarketplace } from './marketplace-provider';
 import { FurniturePhoto, Icon } from './ui';
 
@@ -97,6 +97,7 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
     <div className="furniture-card-copy">
       <div className="furniture-card-title"><h2>{item.title}</h2><strong>{priceLabel(item.price)}</strong></div>
       <p className="comparison-category">{item.category}</p>
+      {item.conditionSource && <p>{AI_CONDITION_NOTE}</p>}
       <p className="furniture-location"><Icon name="pin" size={14} />{item.area}</p>
       <p>{item.dimensions || 'Dimensions not provided'}</p>
       <p className="furniture-description">{item.description}</p>
