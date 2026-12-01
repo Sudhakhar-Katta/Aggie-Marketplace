@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { AppCheck } from "firebase-admin/app-check";
 import { FieldValue, type DocumentSnapshot } from "firebase-admin/firestore";
 import { Resend } from "resend";
 import { isUcDavisEmail } from "@/lib/domain";
@@ -15,14 +16,23 @@ const ADDRESS_LIMITED = `We've emailed the most links we can to this address tod
 const SITE_LIMITED = "We can't send any more verification emails today. Your account is saved. Please try again tomorrow.";
 const SEND_FAILED = "We couldn't send the verification email. Wait a minute and try again. If it keeps failing, ask the site admin for help.";
 const NOT_SET_UP = "Verification emails aren't set up yet, so we couldn't send yours. Your account is saved. Ask the site admin to finish setting up email, then come back and try again.";
+// The refresh matters: after App Check refuses a browser, its SDK won't ask again for a day unless the page is reloaded.
+const NOT_CONFIRMED = "We couldn't confirm this request came from our site. Turn off any ad or script blocker for this site, then refresh the page to try again. If it still doesn't work, try another browser or network.";
 const fail = (status: number, error: string) => Response.json({ error }, { status });
+
+/** "ok", or why the bot check failed. `consume` makes each token work once, so a copied one can't cover many accounts. */
+async function checkAppCheck(appCheck: AppCheck, token: string | null): Promise<string> {
+  if (!token) return "missing";
+  try { return (await appCheck.verifyToken(token, { consume: true })).alreadyConsumed ? "reused" : "ok"; }
+  catch (error) { return `invalid (${(error as { code?: string }).code ?? "unknown"})`; }
+}
 
 export async function POST(request: Request) {
   const idToken = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
   if (!idToken) return fail(401, "Please sign in again.");
   let admin: ReturnType<typeof adminServices>;
   try { admin = adminServices(); } catch (error) { console.error("send-verification:", (error as Error).message); return fail(500, SEND_FAILED); }
-  const { auth, db } = admin;
+  const { auth, db, appCheck } = admin;
   let uid: string;
   try { uid = (await auth.verifyIdToken(idToken, true)).uid; } catch { return fail(401, "Please sign in again."); }
   try {
@@ -34,6 +44,15 @@ export async function POST(request: Request) {
     if (!emulator && (!RESEND_API_KEY || !RESEND_FROM_EMAIL)) {
       console.error("send-verification: RESEND_API_KEY and RESEND_FROM_EMAIL must be set on the server.");
       return fail(503, NOT_SET_UP);
+    }
+    // Bot check (README "Bot check"). It runs after the checks above, so they don't use up a token, and before the
+    // counters, so a refused request doesn't count toward them. If App Check itself is down, "enforce" refuses too:
+    // the SDK reports some outages the same way as a bad token.
+    const mode = process.env.APP_CHECK_MODE;
+    if (!emulator && (mode === "report" || mode === "enforce")) {
+      const result = await checkAppCheck(appCheck, request.headers.get("X-Firebase-AppCheck"));
+      console.info("send-verification: app-check", result);
+      if (mode === "enforce" && result !== "ok") return fail(403, NOT_CONFIRMED);
     }
     // Keyed by inbox, not uid: an account can be deleted and recreated, and a+1@ and a+2@ usually share an inbox.
     // Hashed so the records don't list addresses.

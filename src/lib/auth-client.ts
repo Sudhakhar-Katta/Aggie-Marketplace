@@ -1,4 +1,5 @@
 import type { User } from "firebase/auth";
+import { getAppCheckToken } from "./firebase.ts";
 
 /** Maps a Firebase/auth error (or a thrown Error) to a friendly, second-person message. */
 export function authError(error: unknown): string {
@@ -19,7 +20,8 @@ export const RESEND_COOLDOWN_SECONDS = 60;
  * else, `message` is the server's explanation. Throws if the server can't be reached.
  */
 export async function requestVerificationEmail(user: User): Promise<{ status: number; message: string }> {
-  const headers = { Authorization: `Bearer ${await user.getIdToken()}` };
+  const [idToken, appCheckToken] = await Promise.all([user.getIdToken(), getAppCheckToken()]);
+  const headers = { Authorization: `Bearer ${idToken}`, ...(appCheckToken && { "X-Firebase-AppCheck": appCheckToken }) };
   const response = await fetch("/api/auth/send-verification", { method: "POST", headers })
     .catch(() => { throw new Error("Unable to connect. Check your internet connection and try again."); });
   const body = await response.json().catch(() => ({}));

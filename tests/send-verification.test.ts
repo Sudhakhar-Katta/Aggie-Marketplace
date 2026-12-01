@@ -21,7 +21,10 @@ let uid: string;
 let store: Map<string, Data>;
 let sent: { to: string; html: string; text: string }[];
 let sendResult: () => Promise<SendResult>;
-const env = { ...process.env }, log = console.error;
+let appCheckCalls: [string, unknown][];
+let appCheckResult: () => Promise<{ alreadyConsumed?: boolean }>;
+let logs: string[];
+const env = { ...process.env }, log = console.error, info = console.info;
 const refused = (name: string, statusCode: number | null) => async () => ({ error: { name, message: "refused", statusCode } });
 
 function fakeDb() {
@@ -50,6 +53,7 @@ beforeEach(() => {
   account = { email: "aggie@ucdavis.edu", emailVerified: false };
   uid = "u1"; store = new Map(); sent = [];
   sendResult = async () => ({ error: null });
+  appCheckCalls = []; appCheckResult = async () => ({}); logs = [];
   Object.assign(globalThis, {
     sendStub: (email: (typeof sent)[number]) => { sent.push(email); return sendResult(); },
     adminStub: {
@@ -62,16 +66,20 @@ beforeEach(() => {
         generateEmailVerificationLink: async () => LINK,
       },
       db: fakeDb(),
+      appCheck: { verifyToken: (token: string, options: unknown) => { appCheckCalls.push([token, options]); return appCheckResult(); } },
     },
   });
   delete process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  delete process.env.APP_CHECK_MODE;
   process.env.RESEND_API_KEY = "test-key"; process.env.RESEND_FROM_EMAIL = "Test <test@example.test>";
   console.error = () => {};
+  console.info = (...args: unknown[]) => { logs.push(args.join(" ")); };
 });
-afterEach(() => { mock.timers.reset(); process.env = { ...env }; console.error = log; });
+afterEach(() => { mock.timers.reset(); process.env = { ...env }; console.error = log; console.info = info; });
 
-async function post(token = "good") {
-  const response = await POST(new Request("http://localhost/api/auth/send-verification", { method: "POST", headers: { Authorization: `Bearer ${token}` } }));
+async function post(token = "good", appCheckToken?: string) {
+  const headers = { Authorization: `Bearer ${token}`, ...(appCheckToken && { "X-Firebase-AppCheck": appCheckToken }) };
+  const response = await POST(new Request("http://localhost/api/auth/send-verification", { method: "POST", headers }));
   return { status: response.status, error: (await response.json()).error as string | undefined };
 }
 
@@ -166,4 +174,67 @@ test("bad or revoked tokens, other domains and verified accounts never get an em
   account = { email: "aggie@ucdavis.edu", emailVerified: true };
   assert.equal((await post()).status, 409);
   assert.equal(sent.length, 0);
+});
+
+// Every way the bot check can fail: [what happens, the token sent, App Check's answer, what gets logged].
+const failedChecks: [string, string | undefined, () => Promise<{ alreadyConsumed?: boolean }>, string][] = [
+  ["no token", undefined, async () => ({}), "missing"],
+  ["a reused token", "secret-token", async () => ({ alreadyConsumed: true }), "reused"],
+  ["a bad token", "secret-token", async () => { throw Object.assign(new Error("secret-token is bad"), { code: "app-check/invalid-argument" }); }, "invalid (app-check/invalid-argument)"],
+  ["App Check being down", "secret-token", async () => { throw new Error("network"); }, "invalid (unknown)"],
+];
+
+test("bot check: off unless the mode is exactly report or enforce, and always off with the emulators", async () => {
+  for (const mode of [undefined, "", "off", "Enforce"]) {
+    if (mode === undefined) delete process.env.APP_CHECK_MODE; else process.env.APP_CHECK_MODE = mode;
+    assert.equal((await post()).status, 200, `mode ${mode}`);
+    mock.timers.tick(MINUTE);
+  }
+  store.clear();
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099";
+  process.env.APP_CHECK_MODE = "enforce";
+  assert.equal((await post()).status, 200);
+  assert.equal(appCheckCalls.length, 0);
+  assert.ok(!logs.some(line => line.includes("app-check")));
+});
+
+test("bot check in report mode: always sends, and logs only the result", async () => {
+  process.env.APP_CHECK_MODE = "report";
+  for (const [name, token, answer, logged] of [...failedChecks, ["a fresh token", "secret-token", async () => ({}), "ok"] as const]) {
+    appCheckResult = answer; logs = []; store.clear();
+    assert.equal((await post("good", token)).status, 200, name);
+    assert.deepEqual(logs, [`send-verification: app-check ${logged}`], name);
+  }
+  assert.equal(sent.length, failedChecks.length + 1);
+});
+
+test("bot check in enforce mode: refuses everything but a fresh token, without using up the limits", async () => {
+  process.env.APP_CHECK_MODE = "enforce";
+  for (const [name, token, answer, logged] of failedChecks) {
+    appCheckResult = answer; logs = [];
+    const { status, error } = await post("good", token);
+    assert.equal(status, 403, name);
+    assert.match(error!, /couldn't confirm.*refresh the page/, name);
+    assert.deepEqual(logs, [`send-verification: app-check ${logged}`], name);
+  }
+  assert.equal(sent.length, 0);
+  assert.equal(store.size, 0, "a refused request must not start the cooldown or count toward a limit");
+
+  appCheckCalls = []; appCheckResult = async () => ({});
+  assert.equal((await post("good", "fresh-token")).status, 200);
+  assert.deepEqual(appCheckCalls, [["fresh-token", { consume: true }]]);
+  assert.equal(sent.length, 1);
+});
+
+test("bot check: requests refused for another reason don't use up a token", async () => {
+  process.env.APP_CHECK_MODE = "enforce";
+  assert.equal((await post("bad", "fresh-token")).status, 401);
+  account = { email: "someone@gmail.com", emailVerified: false };
+  assert.equal((await post("good", "fresh-token")).status, 403);
+  account = { email: "aggie@ucdavis.edu", emailVerified: true };
+  assert.equal((await post("good", "fresh-token")).status, 409);
+  account = { email: "aggie@ucdavis.edu", emailVerified: false };
+  delete process.env.RESEND_API_KEY;
+  assert.equal((await post("good", "fresh-token")).status, 503);
+  assert.equal(appCheckCalls.length, 0);
 });
