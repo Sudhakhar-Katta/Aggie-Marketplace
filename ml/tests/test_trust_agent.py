@@ -276,6 +276,7 @@ def test_chat_monitor_only_flags_new_known_messages():
     flags = ChatMonitor(client=client).check(conversation, messages, {"m2"})
     assert [f["messageId"] for f in flags] == ["m2"]
     assert flags[0]["senderId"] == "s" and flags[0]["conversationId"] == "c1"
+    assert client.calls[0]["max_tokens"] == 16000  # for thinking and up to 30 flags; more would need streaming
     prompt = build_chat_messages(conversation, messages, {"m2"})[0]["content"]
     assert "[m2] NEW SELLER:" in prompt and "[m1] BUYER:" in prompt
     assert ChatMonitor(client=client).check(conversation, messages, set()) == []

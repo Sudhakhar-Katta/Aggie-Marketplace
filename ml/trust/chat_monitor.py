@@ -75,7 +75,7 @@ class ChatMonitor:
         if not new_ids:
             return []
         response = self.client.beta.messages.create(
-            model=self.model, max_tokens=4000,
+            model=self.model, max_tokens=16000,
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
             thinking={"type": "adaptive"},
             output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": FLAG_SCHEMA}},
