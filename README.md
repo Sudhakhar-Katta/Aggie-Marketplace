@@ -432,6 +432,8 @@ After the browser-test fixes (2026-12-02): the whole preview-mode Playwright sui
 
 After adding example chats for sold demo listings: typecheck and build pass; `npm test` 265/265; `test:rules` 43/43; `demo-exchanges.spec.ts` 1/1 against the emulators. The other suites weren't rerun.
 
+After merging the condition estimates, the browser-test fixes and the example chats together (`19dd21b`): typecheck and build pass; `npm test` 265/265; `test:rules` 43/43 on the emulator; the AI form tests 23/23 and `demo-exchanges.spec.ts` 1/1 against `dev:local` with no API key; the whole preview-mode Playwright suite 87 passed, 0 failed, 0 flaky, 24 skipped (the 24 emulator-only tests). Preference integration, sign-in, locking and Python tests weren't rerun.
+
 ## Current limits and remaining verification
 
 - Live Firebase project access, deployed rules, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
