@@ -1,0 +1,341 @@
+// Price suggestions for sellers. Everything here is fake: no Claude client, Firebase or network, and only made-up items.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { claimUsage, SIGN_IN_WITH_GOOGLE } from '../src/lib/listing-suggestions-server.ts';
+import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt } from '../src/lib/price-features.ts';
+import { blankExtraction, merge } from '../src/lib/price-record.ts';
+import { PRICE_DETAILS_NEEDED, PRICE_UNAVAILABLE, priceDetailsProblem } from '../src/lib/price-suggestions.ts';
+import {
+  PRICE_EFFORT, PRICE_MODEL, PRICE_RECORD_ID, PRICE_ROUTE, PRICE_TESTED_MODELS, buildDetailsRequest, buildPricingRequest, handlePriceRequest,
+  priceContext, priceSuggestionsEnabled, readPriceRequest, readSuggestion, replyText, type PriceDeps,
+} from '../src/lib/price-suggestions-server.ts';
+
+type Reply = Parameters<typeof replyText>[0];
+type Db = Parameters<typeof claimUsage>[0];
+const tested = [PRICE_MODEL];
+const title = 'Grey three seat sofa', description = 'Made-up item: a fabric couch from IKEA, about 3 years old. Pickup only.';
+const noon = Date.UTC(2026, 11, 1, 12);
+const context = priceContext(noon);
+
+// ---- Stand-in Claude replies ----
+const message = (reply: unknown, over: object = {}) => ({
+  model: PRICE_MODEL, stop_reason: 'end_turn', usage: { iterations: null },
+  content: [{ type: 'thinking', thinking: '', signature: '' }, { type: 'text', text: typeof reply === 'string' ? reply : JSON.stringify(reply) }], ...over,
+}) as unknown as Reply;
+const details = { item_type: 'sofa', sub_type: 'three_seat_sofa', piece_count: 1, size_class: 'unknown', stated_material: ['fabric'], stated_condition: 'unknown', brand: 'ikea', assembly_required: 'unknown', age_years: 3 };
+const price = { low_usd: 120, typical_usd: 180, high_usd: 260, reason: 'A made-up reason.', drivers: [{ feature: 'brand', effect: 'lowers', note: 'budget brand' }] };
+const shown = { low: 120, typical: 180, high: 260, reason: 'A made-up reason.' };
+
+// ---- A made-up JPEG with only the parts the server checks ----
+const jpeg = (size: number, width = 1200, height = 900) => {
+  const bytes = Buffer.alloc(size);
+  bytes.set([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3]);
+  bytes.set([0xff, 0xd9], size - 2);
+  return bytes;
+};
+const photo = jpeg(40).toString('base64');
+const post = (body: BodyInit | null, headers: Record<string, string> = {}) => new Request('http://localhost/api/price-suggestion', { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
+const json = (body: unknown, headers: Record<string, string> = {}) => post(JSON.stringify(body), headers);
+
+// ---- Switches ----
+test('the feature needs a key, its own switch and a tested model', () => {
+  const env = { ANTHROPIC_API_KEY: 'test-key', AI_PRICE_SUGGESTIONS: 'on' };
+  assert.equal(priceSuggestionsEnabled(env, tested), true);
+  assert.equal(priceSuggestionsEnabled({}, tested), false);
+  for (const ANTHROPIC_API_KEY of [undefined, '', '  \n']) assert.equal(priceSuggestionsEnabled({ ...env, ANTHROPIC_API_KEY }, tested), false);
+  for (const AI_PRICE_SUGGESTIONS of [undefined, '', 'off', 'true', 'ON']) assert.equal(priceSuggestionsEnabled({ ...env, AI_PRICE_SUGGESTIONS }, tested), false);
+  assert.equal(priceSuggestionsEnabled(env, []), false);
+  assert.equal(priceSuggestionsEnabled(env, ['claude-some-other-model']), false);
+  // The listing-suggestions switch doesn't turn this on.
+  assert.equal(priceSuggestionsEnabled({ ANTHROPIC_API_KEY: 'test-key', AI_LISTING_DETAILS: 'on' }, tested), false);
+});
+
+test('price suggestions are off until a price test passes, even with the key and switch', () => {
+  assert.deepEqual(PRICE_TESTED_MODELS, []);
+  assert.equal(priceSuggestionsEnabled({ ANTHROPIC_API_KEY: 'test-key', AI_PRICE_SUGGESTIONS: 'on' }), false);
+});
+
+test('the settings are the tested ones: Opus 5.5, effort high, route (d) and the placeholder context', () => {
+  assert.equal(PRICE_MODEL, 'claude-opus-5-5');
+  assert.equal(PRICE_EFFORT, 'high');
+  assert.equal(PRICE_ROUTE, 'd');
+  assert.deepEqual(context, { priceType: 'asking price', marketAndTime: 'Davis, California, December 2026' });
+  assert.deepEqual(priceContext(Date.UTC(2027, 0, 1)), { priceType: 'asking price', marketAndTime: 'Davis, California, January 2027' });
+  // Python formats the market with str.format, which this port doesn't copy. That's safe while it has no braces.
+  assert.ok(!/[{}]/.test(context.priceType + context.marketAndTime));
+});
+
+// ---- Claude requests ----
+test('the details request sends only the fixed settings and the text-details instruction', () => {
+  const request = buildDetailsRequest(title, description);
+  // Listing every key also proves there's no thinking setting, fallback, structured output or metadata.
+  assert.deepEqual(Object.keys(request).sort(), ['max_tokens', 'messages', 'model', 'output_config', 'system']);
+  assert.equal(request.model, 'claude-opus-5-5');
+  assert.equal(request.max_tokens, 8000);
+  assert.deepEqual(request.output_config, { effort: 'high' });
+  assert.equal(request.system, "You answer exactly what the user's message asks, using only what is in the message.");
+  assert.deepEqual(request.messages, [{ role: 'user', content: t2Prompt(title, description) }]);
+});
+
+test('the pricing request sends only the record, with one photo first in route (d)', () => {
+  const record = merge(PRICE_RECORD_ID, personPart(check(T2_FIELDS, JSON.stringify(details))[0]), blankExtraction());
+  const routeC = buildPricingRequest(record, null, context), routeD = buildPricingRequest(record, photo, context);
+  assert.deepEqual(routeC.messages, [{ role: 'user', content: pricingMessage(record, false, context) }]);
+  assert.deepEqual(routeD.messages, [{ role: 'user', content: [
+    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: photo } },
+    { type: 'text', text: pricingMessage(record, true, context) },
+  ] }]);
+  for (const request of [routeC, routeD]) {
+    assert.deepEqual({ ...request, messages: [] }, { ...buildDetailsRequest(title, description), messages: [] });
+    const sent = JSON.stringify(request.messages);
+    // No seller words reach the pricing call, and the real listing ID never does.
+    for (const word of ['Grey three seat', 'IKEA', 'Pickup only']) assert.ok(!sent.includes(word), word);
+    assert.ok(sent.includes('listing-1'));
+  }
+});
+
+// ---- Claude replies ----
+test("a reply is used only if it finished and every model that answered is tested", () => {
+  assert.equal(replyText(message('{"a": 1}'), tested), '{"a": 1}');
+  for (const stop_reason of ['refusal', 'max_tokens', 'pause_turn']) assert.equal(replyText(message('{}', { stop_reason }), tested), null);
+  assert.equal(replyText(message('{}'), []), null);
+  assert.equal(replyText(message('{}'), PRICE_TESTED_MODELS), null);
+  assert.equal(replyText(message('{}', { model: 'claude-opus-5' }), tested), null);
+  assert.equal(replyText(message('{}', { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } }), tested), null);
+  // Text blocks are joined, as in PR 11. Two JSON objects joined together can't be parsed, so that's a miss.
+  const twoBlocks = message('', { content: [{ type: 'text', text: '{"a": 1}' }, { type: 'text', text: '{"b": 2}' }] });
+  assert.equal(replyText(twoBlocks, tested), '{"a": 1}{"b": 2}');
+});
+
+test('a valid pricing reply shows only the prices and reason, never the drivers', () => {
+  assert.deepEqual(readSuggestion(JSON.stringify(price)), shown);
+  assert.deepEqual(readSuggestion('```json\n' + JSON.stringify(price) + '\n```'), shown);
+  // 180.0 is a Python float; the seller sees 180.
+  assert.deepEqual(readSuggestion(JSON.stringify(price).replace('180', '180.0')), shown);
+});
+
+test('a pricing reply that fails any check shows nothing', () => {
+  const bad = [
+    'not JSON', '', `Here you go: ${JSON.stringify(price)}`, `${JSON.stringify(price)} Done.`, `[${JSON.stringify(price)}]`,
+    '```json\n' + JSON.stringify(price) + '\n```\n```json\n{}\n```',
+    JSON.stringify({ ...price, low_usd: 200 }), JSON.stringify({ ...price, low_usd: 0 }), JSON.stringify({ ...price, high_usd: 180 }),
+    JSON.stringify({ ...price, typical_usd: '180' }), JSON.stringify({ ...price, reason: ' ' }), JSON.stringify({ ...price, drivers: [] }),
+    JSON.stringify({ ...price, drivers: [{ feature: 'price', effect: 'raises', note: '' }] }), JSON.stringify({ ...price, extra: 1 }),
+    JSON.stringify({ low_usd: 1, typical_usd: 2, high_usd: 3, reason: 'r' }),
+    // Python's check lets an infinite price through. The app adds one rule, so it never shows one.
+    JSON.stringify(price).replace('260', '1e400'),
+    JSON.stringify(price).replace('260', 'Infinity'), JSON.stringify(price).replace('120', 'NaN'),
+  ];
+  for (const text of bad) assert.equal(readSuggestion(text), null, text);
+});
+
+// ---- Request body ----
+const body = { title, description, photo };
+
+test('route (d) takes a title, a description and one photo, and trims the text', async () => {
+  assert.deepEqual(await readPriceRequest(json({ ...body, title: `  ${title}\n` }), 'd'), { title, description, photo });
+  assert.deepEqual(await readPriceRequest(json({ title, description }), 'c'), { title, description, photo: null });
+});
+
+test("a bad body is refused, and the seller's price can't be sent", async () => {
+  const invalid = { error: 'Invalid price request.', status: 400 };
+  const cases: [Request, 'c' | 'd', unknown][] = [
+    [json({ ...body, price: 50 }), 'd', invalid],
+    [json({ title, description, price: 50 }), 'c', invalid],
+    [json({ title, description }), 'd', invalid],
+    [json(body), 'c', invalid],
+    [json({ ...body, photos: [photo] }), 'd', invalid],
+    [json([title, description, photo]), 'd', invalid],
+    [post('not JSON'), 'd', invalid],
+    [post(null), 'd', invalid],
+    [json({ ...body, title: 'Sofa' }), 'd', { error: PRICE_DETAILS_NEEDED, status: 400 }],
+    [json({ ...body, title: 'x'.repeat(101) }), 'd', { error: PRICE_DETAILS_NEEDED, status: 400 }],
+    [json({ ...body, description: 'Too short.' }), 'd', { error: PRICE_DETAILS_NEEDED, status: 400 }],
+    [json({ ...body, description: 5 }), 'd', { error: PRICE_DETAILS_NEEDED, status: 400 }],
+    [json({ ...body, photo: 'https://example.com/photo.jpg' }), 'd', { error: 'Invalid photo request.', status: 400 }],
+    [json({ ...body, photo: Buffer.from('not a jpeg').toString('base64') }), 'd', { error: 'Photos must be complete JPEG files.', status: 400 }],
+    [json({ ...body, photo: jpeg(40, 1201, 900).toString('base64') }), 'd', { error: 'Photos must be 1,200 pixels or less on each side.', status: 400 }],
+    [json({ ...body, photo: jpeg(1_048_577).toString('base64') }), 'd', { error: 'This photo is too large. Use one photo of 1 MB or less.', status: 413 }],
+    [post('x', { 'content-length': '6000001' }), 'd', { error: 'This photo is too large. Use one photo of 1 MB or less.', status: 413 }],
+  ];
+  for (const [request, route, expected] of cases) assert.deepEqual(await readPriceRequest(request, route), expected);
+});
+
+test('the form and the server use the same title and description limits', () => {
+  assert.equal(priceDetailsProblem(title, description), null);
+  assert.equal(priceDetailsProblem('    Sofa    ', description), PRICE_DETAILS_NEEDED);
+  assert.equal(priceDetailsProblem(title, ' '.repeat(30)), PRICE_DETAILS_NEEDED);
+  assert.equal(priceDetailsProblem('x'.repeat(100), 'y'.repeat(2000)), null);
+  assert.equal(priceDetailsProblem(title, 'y'.repeat(2001)), PRICE_DETAILS_NEEDED);
+});
+
+// ---- Daily limits: separate counts in priceUsage ----
+/** Runs transactions one at a time and saves their writes when they finish (as in the listing-suggestions tests). */
+function fakeDb(records: Record<string, unknown> = {}) {
+  const reference = (path: string): object => ({ path, collection: (name: string) => reference(`${path}/${name}`), doc: (id: string) => reference(`${path}/${id}`) });
+  let last: Promise<unknown> = Promise.resolve();
+  const db = {
+    collection: reference,
+    runTransaction: (work: (tx: object) => Promise<unknown>) => {
+      const result = last.then(async () => {
+        const writes: [string, unknown][] = [];
+        const value = await work({
+          get: async ({ path }: { path: string }) => ({ exists: path in records, data: () => records[path] }),
+          set: ({ path }: { path: string }, data: unknown) => { writes.push([path, data]); },
+        });
+        for (const [path, data] of writes) records[path] = data;
+        return value;
+      });
+      last = result.catch(() => {});
+      return result;
+    },
+  } as unknown as Db;
+  return { db, records };
+}
+
+test('price requests have their own daily counts, with the same limits of 10 per student and 100 for the site', async () => {
+  // Listing suggestions at both limits don't block prices, and the price count doesn't touch aiUsage.
+  const full = { 'aiUsage/2026-12-01': { count: 100 }, 'aiUsage/2026-12-01/students/amy': { count: 10 } };
+  const { db, records } = fakeDb({ ...full });
+  assert.equal(await claimUsage(db, 'amy', noon, 'priceUsage'), 'ok');
+  assert.deepEqual(records, { ...full, 'priceUsage/2026-12-01': { count: 1 }, 'priceUsage/2026-12-01/students/amy': { count: 1 } });
+  assert.equal(await claimUsage(db, 'amy', noon), 'student-limit');
+
+  const student = fakeDb({ 'priceUsage/2026-12-01/students/amy': { count: 9 } });
+  assert.equal(await claimUsage(student.db, 'amy', noon, 'priceUsage'), 'ok');
+  assert.equal(await claimUsage(student.db, 'amy', noon, 'priceUsage'), 'student-limit');
+  assert.equal(await claimUsage(student.db, 'amy', noon), 'ok'); // Listing suggestions are separate.
+
+  const site = fakeDb({ 'priceUsage/2026-12-01': { count: 99 } });
+  assert.equal(await claimUsage(site.db, 'amy', noon, 'priceUsage'), 'ok');
+  assert.equal(await claimUsage(site.db, 'ben', noon, 'priceUsage'), 'site-limit');
+  await assert.rejects(claimUsage(fakeDb({ 'priceUsage/2026-12-01': { count: 1.5 } }).db, 'amy', noon, 'priceUsage'), /Invalid AI usage count/);
+});
+
+// ---- Request handler ----
+const signedIn = { authorization: 'Bearer good-token' };
+const access = { uid: 'amy', firebase: { sign_in_provider: 'custom' }, ucdavis: true };
+type Call = ['verify', string] | ['usage', string] | ['claude', unknown];
+/** Runs the handler with fakes that record each step. Each response must have the right headers. */
+async function run(over: Partial<PriceDeps> = {}, request = json(body, signedIn), testedModels: readonly string[] = tested) {
+  const calls: Call[] = [];
+  const replies = [message(details), message(price)];
+  const deps: PriceDeps = { enabled: true, now: () => noon, verifyToken: async () => access, claimUsage: async () => 'ok', callClaude: async () => replies.shift()!, ...over };
+  const response = await handlePriceRequest(request, {
+    enabled: deps.enabled, now: deps.now,
+    verifyToken: token => { calls.push(['verify', token]); return deps.verifyToken(token); },
+    claimUsage: uid => { calls.push(['usage', uid]); return deps.claimUsage(uid); },
+    callClaude: params => { calls.push(['claude', params]); return deps.callClaude(params); },
+  }, { testedModels, route: 'd' });
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.match(response.headers.get('content-type')!, /^application\/json/);
+  return { status: response.status, body: await response.json(), calls };
+}
+const verified: Call = ['verify', 'good-token'], counted: Call = ['usage', 'amy'];
+const askedDetails: Call = ['claude', buildDetailsRequest(title, description)];
+const expectedRecord = merge(PRICE_RECORD_ID, personPart(check(T2_FIELDS, JSON.stringify(details))[0]), blankExtraction());
+const askedPrice: Call = ['claude', buildPricingRequest(expectedRecord, photo, context)];
+const unavailable = { status: 503, body: { error: PRICE_UNAVAILABLE } };
+/** Answers the two calls in turn. */
+const answers = (...replies: Reply[]) => async () => replies.shift()!;
+
+test('a valid request makes the two tested calls in order and shows only the guide', async () => {
+  assert.deepEqual(await run(), { status: 200, body: shown, calls: [verified, counted, askedDetails, askedPrice] });
+});
+
+test("the record follows the tested mapping: 0.7 for each detail, age 0 as unknown and a blank photo part", async () => {
+  const { calls } = await run({ callClaude: answers(message({ ...details, age_years: 0, stated_material: [] }), message(price)) });
+  const sent = (calls[3][1] as ReturnType<typeof buildPricingRequest>).messages[0].content as { type: string; text?: string }[];
+  const record = JSON.parse(sent[1].text!.split('<feature_record>\n')[1].split('\n</feature_record>')[0]);
+  assert.deepEqual(record.fields.item_type, { value: 'sofa', confidence: 0.7, source: 'person' });
+  assert.deepEqual(record.fields.age_years, { value: 'unknown', confidence: 0, source: 'none' });
+  assert.deepEqual(record.fields.stated_material, { value: [], confidence: 0.7, source: 'person' });
+  assert.deepEqual(record.fields.visible_condition, { value: 'unknown', confidence: 0, source: 'none' });
+  assert.equal(record.listing_id, 'listing-1');
+  assert.deepEqual(record.flags, { photo_quality: 'unknown', personal_info_in_photos: false, text_in_photos: false, possible_injection: false, conflicts: [] });
+});
+
+test('sign-in, access and the switch are checked before the body is read', async () => {
+  const cases: [Partial<PriceDeps>, Record<string, string>, number, string, Call[]][] = [
+    [{}, {}, 401, 'Student sign-in required.', []],
+    [{}, { authorization: 'Basic abc' }, 401, 'Student sign-in required.', []],
+    [{ verifyToken: async () => { throw new Error('expired'); } }, signedIn, 401, 'Sign in again to continue.', [verified]],
+    [{ verifyToken: async () => null }, signedIn, 503, PRICE_UNAVAILABLE, [verified]],
+    [{ verifyToken: async () => ({ uid: 'amy', firebase: { sign_in_provider: 'custom' } }) }, signedIn, 403, SIGN_IN_WITH_GOOGLE, [verified]],
+    [{ verifyToken: async () => ({ uid: 'amy', firebase: { sign_in_provider: 'password' }, ucdavis: true }) }, signedIn, 403, SIGN_IN_WITH_GOOGLE, [verified]],
+    [{ enabled: false }, signedIn, 503, PRICE_UNAVAILABLE, [verified]],
+  ];
+  for (const [over, headers, status, error, calls] of cases) {
+    let pulls = 0;
+    const stream = new ReadableStream({ pull(controller) { pulls++; controller.close(); } }, { highWaterMark: 0 });
+    assert.deepEqual(await run(over, post(stream, headers)), { status, body: { error }, calls });
+    assert.equal(pulls, 0);
+  }
+});
+
+test("a bad body doesn't use a request or call Claude", async () => {
+  for (const request of [json({ ...body, price: 50 }, signedIn), json({ ...body, title: 'Sofa' }, signedIn), post('not JSON', signedIn), json({ ...body, photo: 'nope' }, signedIn)]) {
+    const result = await run({}, request);
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.calls, [verified]);
+  }
+});
+
+test('each daily limit has its own message, and Claude is never called', async () => {
+  const student = await run({ claimUsage: async () => 'student-limit' }), site = await run({ claimUsage: async () => 'site-limit' });
+  for (const result of [student, site]) {
+    assert.equal(result.status, 429);
+    assert.match(result.body.error, /limit for .*price guides|price guides have reached/i);
+    assert.match(result.body.error, /choose your own price/);
+    assert.deepEqual(result.calls, [verified, counted]);
+  }
+  assert.notEqual(student.body.error, site.body.error);
+  assert.deepEqual(await run({ claimUsage: async () => { throw new Error('Firestore is down'); } }), { ...unavailable, calls: [verified, counted] });
+});
+
+test('an unusable details reply stops before the pricing call, and still counts', async () => {
+  for (const reply of [
+    message(details, { stop_reason: 'refusal' }), message(details, { stop_reason: 'max_tokens' }), message(details, { model: 'claude-opus-5' }),
+    message('no JSON here'), message('[1, 2]'), message('{"age_years": NaN, "item_type": "sofa"}'),
+  ]) assert.deepEqual(await run({ callClaude: answers(reply, message(price)) }), { ...unavailable, calls: [verified, counted, askedDetails] });
+});
+
+test('a details reply with nothing usable in it is still priced, as tested', async () => {
+  const { status, calls } = await run({ callClaude: answers(message('{"item_type": "couch"}'), message(price)) });
+  assert.equal(status, 200);
+  assert.equal(calls.length, 4);
+});
+
+test('a pricing reply that fails any check shows nothing, after both calls', async () => {
+  for (const reply of [message(price, { stop_reason: 'refusal' }), message({ ...price, low_usd: 500 }), message(`Sure: ${JSON.stringify(price)}`), message(price, { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } })]) {
+    assert.deepEqual(await run({ callClaude: answers(message(details), reply) }), { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
+  }
+  assert.deepEqual(await run({ callClaude: async params => { if (params.messages[0].content === t2Prompt(title, description)) return message(details); throw new Error('timeout'); } }),
+    { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
+});
+
+test('with the real, empty tested list, Claude replies are never used', async () => {
+  assert.deepEqual(await run({}, undefined, PRICE_TESTED_MODELS), { ...unavailable, calls: [verified, counted, askedDetails] });
+});
+
+test("if the seller leaves before the count or between the calls, nothing more is used", async () => {
+  const before = new AbortController();
+  const early = await run({ verifyToken: async () => { before.abort(); return access; } }, new Request(json(body, signedIn), { signal: before.signal }));
+  assert.deepEqual(early, { ...unavailable, calls: [verified] });
+  const between = new AbortController();
+  const late = await run({ callClaude: async () => { between.abort(); return message(details); } }, new Request(json(body, signedIn), { signal: between.signal }));
+  assert.deepEqual(late, { ...unavailable, calls: [verified, counted, askedDetails] });
+});
+
+test('error text is never returned or logged', async t => {
+  const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(name => t.mock.method(console, name, () => {}));
+  const secret = 'sk-ant-test-secret';
+  const boom = async () => { throw Object.assign(new Error(`${secret} Bearer good-token ${title} ${photo}`), { status: 401, headers: { 'x-api-key': secret } }); };
+  for (const [name, expected] of [['verifyToken', 401], ['claimUsage', 503], ['callClaude', 503]] as const) {
+    const { status, body: response } = await run({ [name]: boom });
+    assert.equal(status, expected);
+    assert.deepEqual(Object.keys(response), ['error']);
+    for (const text of ['sk-ant', 'good-token', title, photo]) assert.equal(JSON.stringify(response).includes(text), false, text);
+  }
+  for (const log of logs) assert.equal(log.mock.callCount(), 0);
+});
