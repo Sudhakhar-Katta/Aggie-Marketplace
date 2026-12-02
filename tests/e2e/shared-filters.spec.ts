@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
 
 const screens = [
@@ -7,10 +7,6 @@ const screens = [
   { name: 'Swipe', route: '/discover', mode: 'Swipe' },
   { name: 'Compare', route: '/discover', mode: 'Compare' },
 ];
-
-// Only the filter panel on screen. While Browse loads on the dev server, the page briefly also holds a
-// second, hidden copy of itself (the server's streamed HTML, which React drops within about 300ms).
-const filterPanel = (page: Page) => page.locator('.filter-controls').filter({ visible: true });
 
 for (const width of [1440, 390]) {
   test(`filter design is consistent on every screen at ${width}px`, async ({ page }) => {
@@ -22,7 +18,7 @@ for (const width of [1440, 390]) {
       await page.goto(screen.route);
       if (screen.mode) await page.getByRole('button', { name: screen.mode, exact: true }).click();
       if (width < 1101 || screen.name === 'Saved') await page.getByRole('button', { name: /^Filters/ }).click();
-      const controls = filterPanel(page);
+      const controls = page.locator('.filter-controls');
       await expect(controls.getByRole('radio', { name: 'All furniture', exact: true })).toBeVisible();
       await expect(controls.getByLabel('Filter by condition')).toBeVisible();
       const signature = await controls.evaluate(element => {
@@ -50,7 +46,7 @@ for (const width of [1440, 390]) {
     await page.goto(screen.route);
     if (screen.mode) await page.getByRole('button', { name: screen.mode, exact: true }).click();
     if (width < 1101 || screen.name === 'Saved') await page.getByRole('button', { name: /^Filters/ }).click();
-    const controls = filterPanel(page);
+    const controls = page.locator('.filter-controls');
     await controls.getByRole('radio', { name: 'Seating', exact: true }).check();
     await controls.getByLabel('Maximum price', { exact: true }).fill('50');
     await controls.getByLabel('Filter by condition').selectOption('Like new');
