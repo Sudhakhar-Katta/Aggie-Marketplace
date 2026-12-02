@@ -304,6 +304,13 @@ Sellers can ask Claude for a rough price guide while they write a listing. **It'
 
 **What sellers see:** a **Suggest a price** button below the description. It shows a typical price, a range and Claude's short reason, and says it's a rough guide that hasn't been checked against Davis prices. It never fills in the price field. The guide isn't saved, isn't on the listing and is never shown to buyers.
 
+Under the reason, a **What moved the price** list shows the details Claude says moved the price most (its `drivers`), in Claude's order. Tony decided sellers should see them ("Yes, show them"). Each line has three parts:
+- a plain-English name for the record field, such as "Condition in photos"
+- its effect: "pushes it up", "pushes it down" or "makes the range wider"
+- Claude's short note
+
+For example: "Condition in photos: pushes it down (visible stain on the seat)". The notes are shown as plain text on one line. **App rule:** each note is cut to 100 characters, ending in "…".
+
 **How it works:** it runs the PC prototype's tested chain exactly. Each request makes 2 Claude calls (`claude-opus-5-5`, effort high):
 1. Claude reads nine fixed-choice details from the seller's title and description (`t2Prompt`). `check` cleans the reply.
 2. Each detail gets a confidence of 0.7, and an age of 0 becomes unknown (`personPart`). They're merged with a blank photo part into the 15-field record.
@@ -323,6 +330,7 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
 - **Not tested:** the app's own request with Claude, accuracy (there are no Davis prices to check against), the form in a browser, Safari and screen readers.
 - **Route:** `PRICE_ROUTE` is route (d), with one photo. In the prototype's comparison on 2023 listings, it was clearly better than route (c), which ran about 30% low. Route (c) is still supported until the prototype's app-route test, which uses Claude's own details, reports.
 - **Range wording:** the guide shows "range $L–$H" and makes no claim about how often the price falls in it. Claude was asked for an 8-in-10 range, but its range held 72% of prices.
+- **Drivers:** shown since Tony's decision. This is display only: the prompts, mapping, request, route and checks are unchanged, so `PRICE_TESTED_MODELS` didn't need clearing. The labels are `FIELD_LABELS` and `EFFECT_LABELS` in `src/lib/price-suggestions.ts`.
 - **Undecided:** the price type and market are set in `priceContext()` and wait for Tony. The placeholder is "asking price" and "Davis, California, <current month>".
 
 | Feature | How to turn it on |

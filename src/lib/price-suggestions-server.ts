@@ -7,7 +7,7 @@ import { hasUcDavisAccess, type AccessToken } from "./access.ts";
 import { noStore, photoError, readJsonBody, SIGN_IN_WITH_GOOGLE, type BodyError, type UsageResult } from "./listing-suggestions-server.ts";
 import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt, type PriceContext } from "./price-features.ts";
 import { blankExtraction, merge, parseReply, validateSuggestion, type FeatureRecord } from "./price-record.ts";
-import { PRICE_UNAVAILABLE, priceDetailsProblem, PRICE_DETAILS_NEEDED, type PriceSuggestion } from "./price-suggestions.ts";
+import { capNote, PRICE_UNAVAILABLE, priceDetailsProblem, PRICE_DETAILS_NEEDED, type PriceDriver, type PriceSuggestion } from "./price-suggestions.ts";
 import { isDict, num, type PyFloat } from "./py-json.ts";
 
 type ClaudeRequest = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -80,15 +80,18 @@ export function replyText(message: ClaudeReply, testedModels = PRICE_TESTED_MODE
 }
 
 /**
- * What the seller sees, or null. The hand-off's parse_reply and validate_suggestion decide. One app rule is added:
- * every price must be finite (Python's check lets "high_usd": Infinity through). The drivers stay on the server.
+ * What the seller sees, or null. The hand-off's parse_reply and validate_suggestion decide. Two app rules are added:
+ * every price must be finite (Python's check lets "high_usd": Infinity through), and each driver's note is cut to
+ * DRIVER_NOTE_MAX characters. Drivers keep Claude's order (most important first); validate_suggestion has already
+ * checked each one names a record field and an allowed effect.
  */
 export function readSuggestion(text: string): PriceSuggestion | null {
   const reply = parseReply(text);
   if (!reply || validateSuggestion(reply).length) return null;
   const [low, typical, high] = [reply.low_usd, reply.typical_usd, reply.high_usd].map(price => num(price as number | PyFloat));
   if (![low, typical, high].every(Number.isFinite)) return null;
-  return { low, typical, high, reason: reply.reason as string };
+  const drivers = (reply.drivers as PriceDriver[]).map(({ feature, effect, note }) => ({ feature, effect, note: capNote(note) }));
+  return { low, typical, high, reason: reply.reason as string, drivers };
 }
 
 // ---- Request body ----
