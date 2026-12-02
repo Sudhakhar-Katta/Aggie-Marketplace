@@ -359,7 +359,7 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
   - The app-route test confirmed route (d). Route (c) is still supported.
 - **Range wording:** the guide shows "range $L–$H" and makes no claim about how often the price falls in it. Claude was asked for an 8-in-10 range, but its range held 72% of prices.
 - **Drivers:** shown since Tony's decision. This is display only: the prompts, mapping, request, route and checks are unchanged, so `PRICE_TESTED_MODELS` didn't need clearing. The labels are `FIELD_LABELS` and `EFFECT_LABELS` in `src/lib/price-suggestions.ts`.
-- **Price type and market:** set in `priceContext()`. They go live as "asking price" and "Davis, California, <current month>" unless Tony chooses "sale price".
+- **Price type and market:** set in `priceContext()` as "asking price" and "Davis, California, <current month>". Tony chose 'Asking price' (2026-12-02). The Davis context is still untested: the PC tested 'US north-east, autumn 2023'.
 
 | Feature | How to turn it on |
 |---|---|
