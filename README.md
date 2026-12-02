@@ -195,3 +195,5 @@ To manually use the emulator-backed UI, run `npm run dev:local` (see "Run locall
 ## Imagery
 
 The hero and eight sample furniture images were generated using the built-in imagegen tool and saved under `public/images/`. They illustrate fictional fixtures and are never seeded into Firebase. The complete file list and prompt set are in `public/images/README.md`. If an image fails, a local accessible fallback is shown. Real listings require students to upload their own accurate photos.
+
+**2026-12-01: Browse and listing pages show whole photos.** Browse cards and the listing page used to crop photos to fill their frames. With a tall 3:4 phone photo, only about 61% of its height showed in Browse on a laptop and 68% on the listing page, so legs, tops and bottom shelves could be cut off. Both now fit the whole photo (`object-fit:contain`) on the `--surface` background. Card and frame sizes are the same as before, so tall photos look smaller, with light grey bars beside them. The listing photo frame is also limited to 70% of the screen height, so the whole photo fits on short laptop screens such as 1440x780. Listing page thumbnails still crop.
