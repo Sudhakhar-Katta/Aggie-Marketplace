@@ -7,6 +7,7 @@ for (const width of [375, 768, 1280]) {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Make yourselfat home.");
     await expect(page.locator(".listing-card")).toHaveCount(8);
     const firstPhoto = page.locator(".listing-card img").first();
+    await expect(firstPhoto).toHaveCSS("object-fit", "contain");
     await expect(firstPhoto).toHaveJSProperty("complete", true);
     expect(await firstPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

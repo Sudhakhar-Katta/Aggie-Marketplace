@@ -30,6 +30,7 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
   await page.goto('/saved'); await inspect('saved-empty');
   await page.goto('/listings/sample-1');
   await expect(page.getByRole('button', { name: 'Message seller', exact: true })).toBeEnabled();
+  await expect(page.locator('.detail-photo')).toHaveCSS('object-fit', 'contain');
   await inspect('detail');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.goto('/saved'); await expect(page.locator('.listing-card')).toHaveCount(1); await inspect('saved');
@@ -68,4 +69,11 @@ test('comparison error recovery, photo fallback, focus and narrow layouts', asyn
   }).toMatch(/furniture-placeholder/);
   await expect.poll(() => page.locator('.detail-photo').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
   await page.goto('/missing-page'); await expect(page.getByRole('link', { name: 'Back to browsing' })).toBeVisible();
+});
+
+test('listing photo fits on a short laptop screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 780 });
+  await page.goto('/listings/sample-1');
+  const photo = (await page.locator('.detail-photo').boundingBox())!;
+  expect(photo.y + photo.height).toBeLessThanOrEqual(780);
 });
