@@ -216,6 +216,8 @@ If the default emulator ports are in use, copy `firebase.json` to a scratch fold
 
 The `demo-` project is isolated from production. Live Firebase behavior and deployed rules still require separate verification.
 
+Results on 2026-12-01 (macOS, Node 24, Java 27, emulators on non-default ports): typecheck and build pass; `npm test` 121/121; `test:rules` 30/30; `test:signin:emulator` 21/21; `test:ops:emulator` 11/11; `test:preferences:integration` 5/5 (its HTTP test only runs with `PREFERENCE_API_URL`, here against `dev:local`); Python `ml/tests` 73/73; `scripts/verify-emulator-signup.mjs` passed. Playwright (preview mode): 72 of 84 passed and 1 was flaky. Ten comparison and filter tests (`mockup-ui`, `preferences`, `redesign`, `shared-filters`) fail the same way on `main`; the eleventh failure was a bug in a new test, since fixed (onboarding, landing and marketplace specs: 29/29 on a rerun). `tests/python-preferences.integration.test.ts` fails too, but nothing it uses changed from `main` (its fixture pairs two categories, which Compare refuses).
+
 ## Current limits and remaining verification
 
 - Live Firebase project access, deployed rules, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
