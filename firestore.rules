@@ -92,7 +92,9 @@ service cloud.firestore {
     match /listings/{id} {
       // Hidden (reported) listings are visible only to their owner and admins. Browse queries must filter hidden == false.
       allow read: if student() && (resource.data.hidden == false || resource.data.ownerId == request.auth.uid || admin());
-      allow create: if student() && validListing(request.resource.data)
+      // Chat and trust event IDs include the listing ID and must fit Firestore's 1,500-byte limit. Only new listings
+      // are checked, so an existing listing with a longer ID can still be updated.
+      allow create: if student() && id.size() <= 128 && validListing(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'available'
         && request.resource.data.hidden == false && request.resource.data.reportCount == 0
         && !request.resource.data.keys().hasAny(['acceptedConversationId']);
@@ -275,8 +277,12 @@ service cloud.firestore {
       match /messages/{messageId} {
         function parent() { return get(/databases/$(database)/documents/conversations/$(id)).data; }
         allow read: if student() && request.auth.uid in parent().participantIds;
-        allow create: if student() && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
-          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+        // Chat flag IDs include the message ID and must fit Firestore's 1,500-byte limit.
+        allow create: if student() && messageId.size() <= 128
+          && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt', 'sentAt'])
+          // The chat monitor uses sentAt to find new messages. createdAt comes from the sender's browser, so it can be wrong or faked.
+          && request.resource.data.sentAt == request.time
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
           // Pickup only: no shipping/delivery requests. Must match shippingRulesPattern in src/lib/domain.ts.

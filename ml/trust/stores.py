@@ -5,7 +5,7 @@ FirestoreStore the app's Firestore: the local emulator by default, the real proj
 
 Collections (all admin-read-only in firestore.rules, written only by trusted server code):
   trustEvents/{id}       events, written by /api/trust/events (or seed)
-  trustQueue/{uid}       "rescore this student", written next to each event
+  trustQueue/{uid}       "rescore this student", written next to each event, and by the agent when it can't load their chats
   trustSubjects/{uid}    displayName + account createdAt, so scoring needs no Auth lookups
   trustScores/{uid}      rule-based score (score_document)
   trustFindings/{uid}    Claude's finding + the moderator's decision
@@ -16,10 +16,17 @@ It also reads aiEstimates/{id} (Claude's condition ratings, written by /api/list
 
 from __future__ import annotations
 
+import hashlib
 import os
+from datetime import timedelta
 from typing import Any
 
 from .sim_context import simulate_context
+
+MESSAGES_PER_PASS = 500
+# A message can be saved slightly after one with the same or a later server time. Waiting gives every message time
+# to appear before the chat monitor moves past it.
+SETTLE_TIME = timedelta(seconds=10)
 
 
 class SimStore:
@@ -40,6 +47,9 @@ class SimStore:
 
     def clear_pending(self, uid: str) -> None:
         self.queue = [u for u in self.queue if u != uid]
+
+    def write_pending(self, uid: str, doc: dict) -> None:
+        self.queue.append(uid)
 
     def subject(self, uid: str) -> dict | None:
         return self.subjects.get(uid)
@@ -106,6 +116,9 @@ class FirestoreStore:
     def clear_pending(self, uid: str) -> None:
         self.db.document(f"trustQueue/{uid}").delete()
 
+    def write_pending(self, uid: str, doc: dict) -> None:
+        self.db.document(f"trustQueue/{uid}").set(doc)
+
     def subject(self, uid: str) -> dict | None:
         snap = self.db.document(f"trustSubjects/{uid}").get()
         return {"uid": uid, **snap.to_dict()} if snap.exists else None
@@ -133,8 +146,9 @@ class FirestoreStore:
         return sorted(({"id": d.id, **d.to_dict(), "startedAt": d.create_time} for d in query.stream()), key=lambda c: c.get("createdAt", 0), reverse=True)
 
     def messages_for(self, conversation_id: str) -> list[dict]:
-        query = self.db.collection(f"conversations/{conversation_id}/messages").order_by("createdAt")
-        return [{"id": d.id, **d.to_dict()} for d in query.stream()]
+        """Oldest first, in the order the server saved them. createdAt comes from the sender's browser, so it only breaks ties."""
+        docs = self.db.collection(f"conversations/{conversation_id}/messages").stream()
+        return [{"id": d.id, **d.to_dict()} for d in sorted(docs, key=lambda d: (d.create_time, d.get("createdAt")))]
 
     def listing(self, conversation: dict) -> dict | None:
         snap = self.db.document(f"listings/{conversation['listingId']}").get()
@@ -146,17 +160,38 @@ class FirestoreStore:
         return [d.to_dict() for d in self.db.collection("aiEstimates").where("listingId", "==", conversation["listingId"]).stream()]
 
     # ---- chat monitor ----
-    def chat_cursor(self) -> int | None:
-        snap = self.db.document("trustAgent/state").get()
-        return (snap.to_dict() or {}).get("chatCursor") if snap.exists else None
+    def chat_cursor(self) -> dict | None:
+        """The last message checked: its sentAt and path. The old chatCursor is ignored because it came from students' clocks."""
+        return (self.db.document("trustAgent/state").get().to_dict() or {}).get("chatPosition")
 
-    def set_chat_cursor(self, value: int) -> None:
-        self.db.document("trustAgent/state").set({"chatCursor": value}, merge=True)
+    def start_chat_cursor(self) -> None:
+        self.set_chat_cursor({"sentAt": self._firestore.SERVER_TIMESTAMP, "path": None})
 
-    def new_messages(self, since: int) -> list[dict]:
-        """Messages created after `since` across all conversations (needs the messages.createdAt collection-group index)."""
-        query = self.db.collection_group("messages").where("createdAt", ">", since).order_by("createdAt").limit(500)
-        return [{"id": d.id, "conversationId": d.reference.parent.parent.id, **d.to_dict()} for d in query.stream()]
+    def chat_retries(self) -> dict[str, list[str]]:
+        """Unchecked message ids by conversation, for chats whose last check failed."""
+        state = self.db.document("trustAgent/state").get().to_dict() or {}
+        return {r["conversationId"]: r["messageIds"] for r in state.get("chatRetries", [])}
+
+    def set_chat_cursor(self, value: dict, retries: dict[str, list[str]] | None = None) -> None:
+        """Saved together, so the cursor never moves past messages that still need checking. The retries are a list
+        because merge=True replaces lists, but keeps old keys in maps."""
+        self.db.document("trustAgent/state").set({"chatPosition": value, "chatRetries": [
+            {"conversationId": cid, "messageIds": ids} for cid, ids in (retries or {}).items()]}, merge=True)
+
+    def new_messages(self, cursor: dict) -> tuple[list[dict], dict]:
+        """The next messages after `cursor` across all conversations, in server order, and the cursor after them
+        (needs the messages.sentAt collection-group index). Messages from before sentAt was added are never included."""
+        settled = self.db.document("trustAgent/state").get().read_time - SETTLE_TIME  # the server's clock, not this computer's
+        # sentAt is in milliseconds, so messages can share one. The path decides their order.
+        after = {"sentAt": cursor["sentAt"]}
+        if cursor["path"]:
+            after["__name__"] = self.db.document(cursor["path"])
+        query = (self.db.collection_group("messages").where("sentAt", "<=", settled)
+                 .order_by("sentAt").order_by("__name__").start_after(after).limit(MESSAGES_PER_PASS))
+        docs = list(query.stream())
+        if docs:
+            cursor = {"sentAt": docs[-1].get("sentAt"), "path": docs[-1].reference.path}
+        return [{"id": d.id, "conversationId": d.reference.parent.parent.id, **d.to_dict()} for d in docs], cursor
 
     def conversation(self, conversation_id: str) -> dict | None:
         snap = self.db.document(f"conversations/{conversation_id}").get()
@@ -164,4 +199,7 @@ class FirestoreStore:
 
     def write_chat_flags(self, flags: list[dict]) -> None:
         for flag in flags:
-            self.db.document(f"chatFlags/{flag['conversationId']}_{flag['messageId']}").set(flag)
+            flag_id = f"{flag['conversationId']}_{flag['messageId']}"
+            if len(flag_id.encode()) > 1500:  # over Firestore's limit (older chats and messages can have very long ids)
+                flag_id = hashlib.sha256(flag_id.encode()).hexdigest()
+            self.db.document(f"chatFlags/{flag_id}").set(flag)

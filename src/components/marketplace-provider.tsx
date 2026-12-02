@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
-import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
 import { afterReport, canTransition, checkMessage, isStudent, isUcDavisEmail, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
@@ -357,7 +357,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const { db } = getFirebase();
       const batch = writeBatch(db);
       const { id, ...data } = message;
-      batch.set(doc(db, "conversations", conversation.id, "messages", id), data);
+      batch.set(doc(db, "conversations", conversation.id, "messages", id), { ...data, sentAt: serverTimestamp() });
       batch.update(doc(db, "conversations", conversation.id), preview);
       await batch.commit();
     }

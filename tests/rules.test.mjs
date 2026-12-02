@@ -230,21 +230,49 @@ test("conversation creation binds seller and participants to the listing", async
   await assertFails(setDoc(doc(buyer, "conversations/fake_buyer"), { ...conversation, sellerId: "stranger", participantIds: ["buyer", "stranger"] }));
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { participantIds: ["buyer", "stranger"] }));
 });
+test("new listing ids are limited to 128 characters; existing longer ones can still be updated", async () => {
+  const seller = student("seller").firestore();
+  // App ids (UUIDs), seed-local ids, and the limit itself. Rules count characters, so 128 of these are 384 bytes.
+  for (const id of [crypto.randomUUID(), "seed-24", "d".repeat(128), "字".repeat(128)]) await assertSucceeds(setDoc(doc(seller, "listings", id), listing));
+  await assertFails(setDoc(doc(seller, "listings", "d".repeat(129)), listing));
+  await assertFails(setDoc(doc(seller, "listings", "d".repeat(1411)), listing)); // the chat would work, but a condition report's id would be over 1,500 bytes
+  const existing = "e".repeat(1411);
+  await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "listings", existing), listing); });
+  await assertSucceeds(updateDoc(doc(seller, "listings", existing), { price: 20 }));
+  await assertSucceeds(setDoc(doc(seller, "listings", existing), { ...listing, price: 15 })); // how the app saves edits
+});
 test("messages are participant-only and cannot forge the sender", async () => {
   const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
-  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1 }));
-  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/spoof"), { senderId: "seller", text: "A forged message", createdAt: 1 }));
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1, sentAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/spoof"), { senderId: "seller", text: "A forged message", createdAt: 1, sentAt: serverTimestamp() }));
   await assertFails(getDoc(doc(stranger, "conversations/desk_buyer")));
   await assertFails(getDocs(collection(stranger, "conversations/desk_buyer/messages")));
   await assertSucceeds(getDocs(query(collection(buyer, "conversations"), where("participantIds", "array-contains", "buyer"))));
+});
+test("new message ids are limited to 128 characters", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  const send = id => setDoc(doc(buyer, "conversations/desk_buyer/messages", id), { senderId: "buyer", text: "Hello!", createdAt: 1, sentAt: serverTimestamp() });
+  for (const id of [crypto.randomUUID(), "d".repeat(128)]) await assertSucceeds(send(id)); // the app uses UUIDs
+  for (const id of ["d".repeat(129), "d".repeat(1450)]) await assertFails(send(id));
+});
+test("every message must carry the server's time, whatever createdAt says", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  const send = (id, fields) => setDoc(doc(buyer, "conversations/desk_buyer/messages", id), { senderId: "buyer", text: "Hello!", createdAt: 1, ...fields });
+  await assertFails(send("missing", {})); // the chat monitor would never find it
+  for (const sentAt of [null, Date.now(), Timestamp.now(), Timestamp.fromMillis(1), Timestamp.fromMillis(253402300799000)]) await assertFails(send("faked", { sentAt }));
+  await assertSucceeds(send("now", { sentAt: serverTimestamp() }));
+  await assertSucceeds(send("future", { createdAt: 9000000000000000, sentAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer/messages/now"), { sentAt: serverTimestamp() }));
 });
 test("inbox previews must match a new message written in the same batch", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
   await assertFails(setDoc(doc(buyer, "conversations/desk_buyer"), { ...conversation, lastMessageText: "forged", lastMessageAt: 1, lastSenderId: "buyer", lastMessageId: "x" })); // not on create
   const send = (db, id, senderId, text, extra = {}) => { const batch = writeBatch(db);
-    batch.set(doc(db, `conversations/desk_buyer/messages/${id}`), { senderId, text, createdAt: 5 });
+    batch.set(doc(db, `conversations/desk_buyer/messages/${id}`), { senderId, text, createdAt: 5, sentAt: serverTimestamp() });
     batch.update(doc(db, "conversations/desk_buyer"), { lastMessageId: id, lastMessageText: text, lastMessageAt: 5, lastSenderId: senderId, ...extra }); return batch.commit(); };
   await assertSucceeds(send(buyer, "m1", "buyer", "Is this still available?", { buyerReadAt: 5 }));
   await assertSucceeds(send(seller, "m2", "seller", "Yes it is!", { sellerReadAt: 5 }));
@@ -252,7 +280,7 @@ test("inbox previews must match a new message written in the same batch", async 
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { lastMessageText: "Edited preview" }));           // preview alone
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { lastMessageId: "m1", lastMessageText: "Is this still available?", lastMessageAt: 5, lastSenderId: "buyer" })); // re-point to an old message
   const mismatch = writeBatch(buyer);
-  mismatch.set(doc(buyer, "conversations/desk_buyer/messages/m4"), { senderId: "buyer", text: "Real text", createdAt: 6 });
+  mismatch.set(doc(buyer, "conversations/desk_buyer/messages/m4"), { senderId: "buyer", text: "Real text", createdAt: 6, sentAt: serverTimestamp() });
   mismatch.update(doc(buyer, "conversations/desk_buyer"), { lastMessageId: "m4", lastMessageText: "Different text", lastMessageAt: 6, lastSenderId: "buyer" });
   await assertFails(mismatch.commit());
   await assertFails(getDoc(doc(student("stranger").firestore(), "conversations/desk_buyer")));
@@ -271,15 +299,15 @@ test("messages asking for shipping or delivery are rejected by the rules", async
   const buyer = student("buyer").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
   for (const [i, text] of ["Can you ship it to me?", "Please DELIVER it to my dorm", "I'll pay for FedEx", "mail it\nto me", "send it   to Sacramento"].entries()) {
-    await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/ship${i}`), { senderId: "buyer", text, createdAt: 1 }));
+    await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/ship${i}`), { senderId: "buyer", text, createdAt: 1, sentAt: serverTimestamp() }));
   }
-  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok"), { senderId: "buyer", text: "Can I pick it up at Shields Library on Saturday? Our relationship with pick-ups is great.", createdAt: 1 }));
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok"), { senderId: "buyer", text: "Can I pick it up at Shields Library on Saturday? Our relationship with pick-ups is great.", createdAt: 1, sentAt: serverTimestamp() }));
 });
 test("blocking either direction prevents new messages and requests", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
   await setDoc(doc(seller, "users/seller/blocks/buyer"), { createdAt: 1 });
-  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1 }));
+  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1, sentAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { requestStatus: "pending" }));
 });
 test("purchase acceptance and completion must atomically reserve and sell the matching listing", async () => {

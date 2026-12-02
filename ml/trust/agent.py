@@ -24,18 +24,29 @@ from string import ascii_uppercase
 
 from .events import BEHAVIOR_LABELS, has_ai_estimate
 from .scoring import score_document, score_user
+from .reviewer import MAX_CONVERSATIONS, ReviewError
+from .chat_monitor import split_chat
 
 REVIEW_BANDS = ("review", "watch")
 OUTCOMES = {"completed": "both confirmed the exchange", "cancelled": "cancelled", "accepted": "reserved, not finished",
             "pending": "requested", "declined": "declined", "none": "chatting only"}
 
 
+def both_ends(chats: list[dict], room: int) -> list[dict]:
+    """The newest and oldest chats that fit, so newer ones can't push out the oldest."""
+    fit = min(len(chats), room)
+    return chats[:fit - fit // 2] + chats[len(chats) - fit // 2:]
+
+
 def review_context(store, uid: str, score: dict, events: list[dict]) -> dict:
     """Everything Claude sees about one student, pseudonymized (THEM / OTHER, conversation letters)."""
-    # Conversations with evidence about this student come first, then the most recent ones.
+    # Conversations with evidence about this student come first.
     flagged = {e.get("conversationId") for e in events if e["type"] not in ("exchange-completed",) and
                not (e["type"] == "safety-feedback" and e.get("feltSafe")) and not (e["type"] == "condition-feedback" and e.get("listedCondition") == e.get("receivedCondition"))}
-    conversations = sorted(store.conversations_for(uid), key=lambda c: (c["id"] not in flagged, -c.get("createdAt", 0)))[:8]
+    # Newest first. Only simulated chats use createdAt, because a student's browser can fake it.
+    chats = sorted(store.conversations_for(uid), key=lambda c: c.get("startedAt", c.get("createdAt", 0)), reverse=True)
+    conversations = both_ends([c for c in chats if c["id"] in flagged], MAX_CONVERSATIONS)
+    conversations += both_ends([c for c in chats if c["id"] not in flagged], MAX_CONVERSATIONS - len(conversations))
     labels = {c["id"]: ascii_uppercase[i] for i, c in enumerate(conversations)}
     reports = [{"reason": e["reason"], "note": e.get("note", ""), "conversation": labels.get(e.get("conversationId"), ""),
                 "conditionSource": e.get("conditionSource", "")}
@@ -54,7 +65,7 @@ def review_context(store, uid: str, score: dict, events: list[dict]) -> dict:
         })
     subject = store.subject(uid) or {}
     return {"subject": {"uid": uid, "accountAgeDays": score.get("accountAgeDays"), "displayName": subject.get("displayName")},
-            "score": score, "reports": reports, "conversations": items, "labels": labels}
+            "score": score, "reports": reports, "conversations": items, "labels": labels, "chatsLeftOut": len(chats) - len(conversations)}
 
 
 def needs_review(score: dict, finding: dict | None) -> bool:
@@ -69,14 +80,20 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
     stats = {"rescored": 0, "reviewed": 0, "skipped": 0, "errors": 0}
     to_review = []
     for uid in store.pending():
-        subject = store.subject(uid) or {"uid": uid, "createdAt": now}
-        events = store.events_for(uid)
-        score = score_user({"uid": uid, "createdAt": subject.get("createdAt", now)}, events, now)
-        store.write_score(uid, {**score_document(score, subject.get("displayName"), source="simulator" if subject.get("demo") else "app"),
-                                "signals": score["signals"]})
-        store.clear_pending(uid)
+        try:
+            subject = store.subject(uid) or {"uid": uid, "createdAt": now}
+            previous = store.finding(uid)
+            events = store.events_for(uid)
+            score = score_user({"uid": uid, "createdAt": subject.get("createdAt", now)}, events, now)
+            store.write_score(uid, {**score_document(score, subject.get("displayName"), source="simulator" if subject.get("demo") else "app"),
+                                    "signals": score["signals"]})
+            store.clear_pending(uid)  # last, so a student who fails above stays queued for the next pass
+        except Exception as error:
+            stats["errors"] += 1
+            log(f"  ! {uid}: rescoring failed: {error}")
+            continue
         stats["rescored"] += 1
-        if needs_review(score, store.finding(uid)):
+        if needs_review(score, previous):
             to_review.append((score, events, subject))
     to_review.sort(key=lambda item: -item[0]["score"])
     for index, (score, events, subject) in enumerate(to_review):
@@ -84,7 +101,16 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
         if limit is not None and index >= limit:
             stats["skipped"] += 1
             continue
-        context = review_context(store, uid, score, events)
+        try:
+            context = review_context(store, uid, score, events)
+        except Exception as error:  # one failed read must not stop the pass
+            stats["errors"] += 1
+            log(f"  ! {uid}: not reviewed, couldn't load their chats: {error}")
+            try:  # this pass already read the queue, so the retry happens next pass
+                store.write_pending(uid, {"queuedAt": now, "demo": bool(subject.get("demo"))})
+            except Exception as queue_error:
+                log(f"  ! {uid}: couldn't be queued again: {queue_error}")
+            continue
         if dry_run or reviewer is None:
             from .reviewer import build_review_messages
             text = "\n".join(b["text"] for b in build_review_messages(context)[0]["content"] if b["type"] == "text")
@@ -115,29 +141,47 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
 
 
 def run_chat_pass(store, monitor, now: int | None = None, log=print) -> int:
-    """Check messages newer than the stored cursor. First run starts from now (history isn't scanned)."""
+    """Check messages newer than the stored cursor, and any whose last check failed.
+    First run starts from now (history isn't scanned)."""
     now = now or int(time.time() * 1000)
     cursor = store.chat_cursor()
     if cursor is None:
-        store.set_chat_cursor(now)
+        store.start_chat_cursor()
         return 0
-    fresh = store.new_messages(cursor)
-    by_conversation: dict[str, list[dict]] = {}
+    fresh, cursor = store.new_messages(cursor)
+    retries = store.chat_retries()
+    unchecked = {cid: set(ids) for cid, ids in retries.items()}
     for m in fresh:
-        by_conversation.setdefault(m["conversationId"], []).append(m)
+        unchecked.setdefault(m["conversationId"], set()).add(m["id"])
     total = 0
-    for cid, new in by_conversation.items():
-        conversation = store.conversation(cid)
-        if conversation is None:
+    failed: dict[str, list[str]] = {}
+
+    def try_again(cid, ids, error):
+        failed.setdefault(cid, []).extend(sorted(ids))
+        log(f"  ! {cid}: chat check failed, trying again next pass: {error}")
+
+    for cid, new_ids in unchecked.items():
+        try:
+            conversation = store.conversation(cid)
+            calls = split_chat(store.messages_for(cid), new_ids) if conversation else []
+        except Exception as error:  # one chat must not stop the others
+            try_again(cid, new_ids, error)
             continue
-        flags = monitor.check(conversation, store.messages_for(cid), {m["id"] for m in new})
-        for flag in flags:
-            flag.update({"status": "open", "createdAt": now, "demo": bool(conversation.get("demo"))})
-            log(f"  ⚑ {cid}: {flag['category']} ({flag['severity']}): {flag['explanation']}")
-        store.write_chat_flags(flags)
-        total += len(flags)
-    if fresh:
-        store.set_chat_cursor(max(m["createdAt"] for m in fresh))
+        for messages, ids in calls:
+            try:
+                flags = monitor.check(conversation, messages, ids)
+                for flag in flags:
+                    flag.update({"status": "open", "createdAt": now, "demo": bool(conversation.get("demo"))})
+                    log(f"  ⚑ {cid}: {flag['category']} ({flag['severity']}): {flag['explanation']}")
+                store.write_chat_flags(flags)
+                total += len(flags)
+            except (ReviewError, json.JSONDecodeError) as error:
+                # Claude answered, but the answer can't be used. Asking again would cost money and probably fail too.
+                log(f"  ! {cid}: new messages not checked ({len(ids)}): {error}")
+            except Exception as error:  # only this call's messages are tried again, so finished ones aren't paid for twice
+                try_again(cid, ids, error)
+    if fresh or retries:
+        store.set_chat_cursor(cursor, failed)
     return total
 
 
