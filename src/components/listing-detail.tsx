@@ -1,13 +1,24 @@
 "use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AI_CONDITION_NOTE, priceLabel } from "@/lib/domain";
+import { AI_CONDITION_NOTE, groupByDay, priceLabel, type DemoExchange } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
+/** A sold demo listing's made-up chat, read-only: nothing here can send a message. */
+function ExampleExchange({ exchange }: { exchange: DemoExchange }) {
+  const messages = [...exchange.messages].sort((a, b) => a.createdAt - b.createdAt);
+  return <section className="demo-exchange" aria-labelledby="example-exchange">
+    <span className="eyebrow">DEMO</span><h2 id="example-exchange">Example exchange</h2>
+    <p className="field-help">A made-up conversation between demo users, to show how a pickup gets arranged. It’s read-only.</p>
+    <div className="messages">{groupByDay(messages).map(group => <Fragment key={group.label}><p className="day-divider"><span>{group.label}</span></p>{group.items.map((message, index) => <div key={index} className={`message from-${message.from}`}><p>{message.text}</p><small>{message.from === "buyer" ? exchange.buyerName : exchange.sellerName} ({message.from}) · {new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small></div>)}</Fragment>)}</div>
+  </section>;
+}
+
 export function ListingDetail({ id }: { id: string }) {
-  const { listings, uid, admin, saved, blocked, toggleSave, startConversation, block, report, deleteListing, notify } = useMarketplace();
+  const { listings, uid, admin, saved, blocked, demoExchanges, toggleSave, startConversation, block, report, deleteListing, notify } = useMarketplace();
+  const exchange = demoExchanges.find(item => item.listingId === id);
   const found = listings.find(item => item.id === id);
   const listing = found && (!found.hidden || found.ownerId === uid || admin) ? found : undefined;
   const [photo, setPhoto] = useState(0);
@@ -26,5 +37,6 @@ export function ListingDetail({ id }: { id: string }) {
     <div className="seller-row"><span className="avatar"><Icon name="user" /></span><div><h3>{listing.ownerName}</h3><p>{id.startsWith("sample-") ? "Sample seller · local preview" : "UC Davis community"}</p></div></div><p className="safety-copy"><Icon name="shield" size={16} />Keep exact pickup addresses private until you agree on a plan. Meet in a public place when possible. Inspect the item before you pay. External payments are not verified by this platform.</p>
     {listing.ownerId !== uid && <div className="secondary-actions"><button className="text-button" onClick={() => setReportOpen(value => !value)} aria-expanded={reportOpen}>Report listing</button><button className="text-button" onClick={() => block(listing.ownerId).catch(error => notify(error.message))}>{blocked.includes(listing.ownerId) ? "Unblock student" : "Block student"}</button></div>}
     {reportOpen && <form className="report-form" onSubmit={event => { event.preventDefault(); report(id, reason).then(() => { setReportOpen(false); setReason(""); }).catch(error => notify(error.message)); }}><label htmlFor="report-reason">What should a moderator know?</label><textarea id="report-reason" required minLength={10} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /><button className="button" type="submit">Submit report</button></form>}
+    {exchange && <ExampleExchange exchange={exchange} />}
   </div></div> : <EmptyState title="This find isn’t here." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>The listing may have been removed, or the link may be incorrect.</EmptyState>}</AccessGate></div></Shell>;
 }

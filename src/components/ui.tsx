@@ -76,7 +76,7 @@ export function ListingCard({ listing }: { listing: Listing }) {
   const isSaved = saved.includes(listing.id);
   return <article className="listing-card">
     <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><FurniturePhoto src={listing.imageUrls[0]} title={listing.title} /></Link>
-      {listing.price === 0 && <span className="free-badge">Free to a good home</span>}
+      {listing.status === "sold" ? <span className="free-badge sold-badge">Sold</span> : listing.price === 0 && <span className="free-badge">Free to a good home</span>}
       <button className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${listing.title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} fill={isSaved ? "currentColor" : "none"} /></button>
     </div>
     <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p>{listing.conditionSource && <p>{AI_CONDITION_NOTE}</p>}</div>

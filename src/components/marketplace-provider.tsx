@@ -5,7 +5,7 @@ import { onIdTokenChanged, signOut, updateProfile, type User } from "firebase/au
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, checkMessage, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type DemoExchange, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
@@ -45,6 +45,8 @@ interface MarketplaceContextValue {
   moderateListing: (listing: Listing, action: ModerationAction) => Promise<void>;
   hideSellerListings: (ownerId: string) => Promise<number>;
   listings: Listing[]; saved: string[]; skipped: string[]; blocked: string[]; conversations: Conversation[];
+  /** Read-only example chats for sold demo listings (members only; preview has none). Browse shows those listings, marked Sold. */
+  demoExchanges: DemoExchange[];
   notice: string; notify: (message: string) => void;
   toggleSave: (id: string) => Promise<void>; skip: (id: string) => Promise<void>; resetSkipped: () => Promise<void>; unskip: (id: string) => Promise<void>;
   /** The form chooses a new listing's ID, so an AI estimate can be linked to it before it's saved. */
@@ -95,6 +97,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [skipped, setSkipped] = useState<string[]>([]);
   const [blocked, setBlocked] = useState<string[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [demoExchanges, setDemoExchanges] = useState<DemoExchange[]>([]);
   const [onboarding, setOnboarding] = useState<Onboarding | null>(null);
   const onboardingRef = useRef<Onboarding | null>(null);
   const [ready, setReady] = useState(false);
@@ -181,7 +184,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setUser(next); setMember(access); setDisplayName(next?.displayName?.trim() ?? ""); setLoading(false);
       if (!access) {
         setListings([]); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]);
-        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null); setOnboardingUid("");
+        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null); setOnboardingUid(""); setDemoExchanges([]);
       }
     }, () => { setLoading(false); notify("Unable to connect to student sign-in. Please try again."); });
   }, [demo, notify]);
@@ -210,6 +213,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     ];
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [demo, member, user, notify]);
+
+  // Example chats for sold demo listings: about 20 small docs, read once per member. They're optional, so a failed
+  // read (for example, before the rule that allows it is deployed) leaves Browse and listing pages as they were.
+  const memberUid = member ? user?.uid ?? "" : "";
+  useEffect(() => {
+    if (demo || !memberUid) return;
+    let active = true;
+    getDocs(collection(getFirebase().db, "demoExchanges")).then(snapshot => {
+      if (active) setDemoExchanges(snapshot.docs.map(item => ({ ...item.data(), listingId: item.id }) as DemoExchange));
+    }, () => undefined);
+    return () => { active = false; };
+  }, [demo, memberUid]);
 
   useEffect(() => {
     if (demo || !member || !isAdmin) { if (!demo) { setFlaggedListings([]); setReports([]); } return; }
@@ -539,5 +554,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     rotatePreviewUser();
     notify("Preview reset. You're starting fresh as a new visitor.");
   }
-  return <Context.Provider value={{ demo, user, member, displayName, saveDisplayName, moderationError, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, displayName, saveDisplayName, moderationError, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, demoExchanges, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
 }

@@ -103,6 +103,7 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
 .save-button { position:absolute; top:8px; right:8px; width:44px; height:44px; display:grid; place-items:center; border:1px solid #ffffffc0; border-radius:50%; background:white; color:var(--muted); }
 .save-button:hover,.save-button.is-saved { color:var(--action); border-color:var(--gold); }
 .free-badge { position:absolute; bottom:8px; left:8px; background:white; color:var(--success); font-size:12px; padding:4px 8px; font-weight:600; border-radius:var(--radius-control); max-width:90%; }
+.sold-badge { background:var(--ink); color:var(--white); }
 .card-copy { padding:20px; }
 .card-price { font-size:24px; line-height:1.3; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:4px; }
 .card-price span { font-size:12px; color:var(--muted); font-weight:400; border:1px solid var(--border); padding:3px 6px; border-radius:var(--radius-control); white-space:nowrap; }
@@ -174,6 +175,10 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
 .seller-row p { font-size:13px; color:var(--muted); }
 .safety-copy { margin:24px 0; font-size:12px; color:var(--muted); line-height:1.8; }
 .safety-copy svg { display:inline; vertical-align:middle; color:var(--success); margin-right:4px; }
+.demo-exchange { border-top:1px solid var(--border); margin-top:24px; padding-top:24px; }
+.demo-exchange h2 { margin-top:8px; }
+.demo-exchange .messages { padding:16px 0 0; min-height:0; max-height:none; }
+.demo-exchange .message.from-seller { align-self:flex-end; border-radius:18px 18px 4px 18px; }
 .secondary-actions { display:flex; gap:16px; flex-wrap:wrap; }
 .report-form { margin-top:16px; }
 .report-form label { display:block; font-size:13px; margin-bottom:8px; }
