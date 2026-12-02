@@ -82,18 +82,19 @@ export function LoginGate() {
   if (loading) return <LoadingState label="Loading" />;
   if (resolveAuthPage(view, next).kind !== "render") return <LoadingState label="Loading" />;
 
-  return <Shell><div className="page-container narrow-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis email and password.</p></header><section className="profile-panel">
+  return <Shell><div className="page-container narrow-page auth-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis email and password.</p></header><section className="profile-panel">
     <AuthForm
       initialMode="signin"
       disabled={demo}
       note={demo ? <PreviewNote /> : undefined}
       disabledAction={<Link href="/browse" className="button primary">Continue in preview<Icon name="arrow" size={18} /></Link>}
       showForgot
+      showModeToggle={false}
       actionsClassName="form-actions"
       onSignedIn={() => window.location.assign(safeNext(next, "/dashboard"))}
       onSignedUp={() => window.location.assign(`/welcome?step=${stepNumber("intent")}`)}
     />
-    <p className="field-help" style={{ marginTop: 16 }}>New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
+    <p className="field-help login-new">New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
   </section></div></Shell>;
 }
 

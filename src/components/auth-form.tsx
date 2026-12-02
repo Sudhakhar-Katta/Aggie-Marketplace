@@ -18,13 +18,15 @@ export interface AuthFormProps {
   /** Replaces the submit button when `disabled` (e.g. "Continue in preview"). */
   disabledAction?: React.ReactNode;
   showForgot?: boolean;
+  /** Show the Create account / I have an account switch (the /login page hides it). */
+  showModeToggle?: boolean;
   actionsClassName?: string;
   onSignedUp?: (user: User) => void;
   onSignedIn?: (user: User) => void;
 }
 
 /** Shared sign-up / sign-in form reused by the onboarding step and the /login page. */
-export function AuthForm({ initialMode = "signup", disabled = false, note, leading, disabledAction, showForgot = false, actionsClassName = "onboarding-actions", onSignedUp, onSignedIn }: AuthFormProps) {
+export function AuthForm({ initialMode = "signup", disabled = false, note, leading, disabledAction, showForgot = false, showModeToggle = true, actionsClassName = "onboarding-actions", onSignedUp, onSignedIn }: AuthFormProps) {
   const [mode, setMode] = useState<"signup" | "signin">(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -66,13 +68,13 @@ export function AuthForm({ initialMode = "signup", disabled = false, note, leadi
   return (
     <>
       {note}
-      <div className="tab-row">
+      {showModeToggle && <div className="tab-row">
         <button type="button" className={`chip ${mode === "signup" ? "selected" : ""}`} aria-pressed={mode === "signup"} disabled={disabled} onClick={() => { setMode("signup"); setError(""); }}>Create account</button>
         <button type="button" className={`chip ${mode === "signin" ? "selected" : ""}`} aria-pressed={mode === "signin"} disabled={disabled} onClick={() => { setMode("signin"); setError(""); }}>I have an account</button>
-      </div>
+      </div>}
       <form className="auth-form" onSubmit={submit}>
         {mode === "signup" && <label className="form-field">First name<input required={!disabled} disabled={disabled} maxLength={40} autoComplete="given-name" value={name} onChange={e => setName(e.target.value)} /><small>Visible on your listings. Keep other details private.</small></label>}
-        <label className="form-field">UC Davis email<input type="email" required={!disabled} disabled={disabled} autoComplete="email" placeholder="you@ucdavis.edu" aria-invalid={emailInvalid} value={email} onChange={e => setEmail(e.target.value)} />{emailInvalid && <small role="alert" style={{ color: "#952323" }}>Use your @ucdavis.edu email address.</small>}</label>
+        <label className="form-field">UC Davis email<input type="email" required={!disabled} disabled={disabled} autoComplete="email" placeholder="you@ucdavis.edu" aria-invalid={emailInvalid} value={email} onChange={e => setEmail(e.target.value)} />{emailInvalid && <small role="alert" className="field-error">Use your @ucdavis.edu email address.</small>}</label>
         <label className="form-field">Password<span className="password-field"><input type={show ? "text" : "password"} required={!disabled} disabled={disabled} minLength={mode === "signup" ? 12 : 1} autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} /><button type="button" disabled={disabled} onClick={() => setShow(s => !s)} aria-pressed={show}>{show ? "Hide" : "Show"}</button></span>{mode === "signup" && <small>Use at least 12 characters.</small>}</label>
         {error && <div role="alert" className="inline-error">{error}</div>}
         {status && <p className="onboarding-status" role="status" aria-live="polite">{status}</p>}

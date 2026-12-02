@@ -16,7 +16,7 @@ import { PreferenceDiscovery } from "./preference-discovery";
 const GUIDELINES = [
   "Share a general pickup area, never your exact address.",
   "Meet in a public place where practical, and bring a friend for pickup.",
-  "Pickup only — there's no shipping or delivery on Aggie Furniture Plus.",
+  "Pickup only. There's no shipping or delivery on Aggie Furniture Plus.",
   "Inspect the furniture and agree on payment before you hand anything over.",
   "Report or block anything that feels off.",
 ];
@@ -30,7 +30,7 @@ function OnboardingShell({ step, edit, children }: { step: number; edit: boolean
         <Link href="/" className="onboarding-finish">Finish later</Link>
       </div>
       <div className="onboarding-progress">
-        <p>{edit ? "EDITING YOUR SETUP" : `STEP ${step} OF ${STEP_COUNT}`}</p>
+        <p>{edit ? "Editing your setup" : `Step ${step} of ${STEP_COUNT}`}</p>
         {!edit && <div className="onboarding-track" aria-hidden="true"><span style={{ width: `${(step / STEP_COUNT) * 100}%` }} /></div>}
       </div>
       <section className="onboarding-step">{children}</section>
@@ -81,12 +81,12 @@ export function WelcomeFlow() {
         <div className="onboarding-photo"><Image src="/images/hero.png" alt="" fill sizes="(max-width: 767px) 100vw, 720px" style={{ objectFit: "cover" }} priority /></div>
         <ul className="onboarding-values">
           <li><Icon name="shield" size={20} /><span><strong>UC Davis emails only</strong><span>Everyone signs up with an @ucdavis.edu address.</span></span></li>
-          <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby — no shipping, no couriers.</span></span></li>
+          <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby. No shipping, no couriers.</span></span></li>
           <li><Icon name="sparkles" size={20} /><span><strong>Discover learns your taste</strong><span>Compare a few pieces and your picks get better.</span></span></li>
         </ul>
         <div className="onboarding-actions">
           <button type="button" className="button primary" onClick={() => goStep(2)}>Create account<Icon name="arrow" size={18} /></button>
-          <button type="button" className="button" onClick={() => goStep(2)}>I already have an account</button>
+          <Link href="/login" className="button">I already have an account</Link>
         </div>
       </OnboardingShell>
     );
@@ -128,7 +128,7 @@ function AuthStep({ demo, onSignedUp, onSignedIn, onPreviewContinue, back, headi
       <AuthForm
         initialMode="signup"
         disabled={demo}
-        note={demo ? <p className="onboarding-note">Student sign-in is unavailable in this preview. The form is shown here, but you can&rsquo;t create a real account — continue to walk through setup with sample furniture.</p> : undefined}
+        note={demo ? <p className="onboarding-note">Student sign-in is unavailable in this preview. The form is shown here, but you can&rsquo;t create a real account. Continue to walk through setup with sample furniture.</p> : undefined}
         leading={back}
         disabledAction={<button type="button" className="button primary" onClick={onPreviewContinue}>Continue in preview<Icon name="arrow" size={18} /></button>}
         onSignedUp={onSignedUp}
@@ -165,8 +165,8 @@ function IntentStep({ onboarding, busy, setBusy, setError, error, onContinue, on
       <div className="option-grid" role="group" aria-label="What brings you here?">
         {options.map(o => <button key={o.value} type="button" className="option-card" aria-pressed={intent === o.value} onClick={() => setIntent(o.value)}>{o.label}<small>{o.hint}</small></button>)}
       </div>
-      <fieldset className="onboarding-fieldset" style={{ marginTop: 16 }}>
-        <legend>When do you move? <span style={{ fontWeight: 400, color: "var(--muted)" }}>(optional)</span></legend>
+      <fieldset className="onboarding-fieldset onboarding-move">
+        <legend>When do you move? <span className="optional">(optional)</span></legend>
         <div className="chip-wrap">
           {moveTimings.map(t => <button key={t} type="button" className={`chip ${moveTiming === t ? "selected" : ""}`} aria-pressed={moveTiming === t} onClick={() => setMoveTiming(current => current === t ? undefined : t)}>{moveTimingLabels[t]}</button>)}
         </div>
@@ -201,7 +201,7 @@ function SetupStep({ onboarding, busy, error, setError, onContinue, onSkip, back
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>Your setup</h1>
-      <p>All optional — it just tailors your browsing. Skip anything you&rsquo;re unsure about.</p>
+      <p>All optional. It just tailors your browsing. Skip anything you&rsquo;re unsure about.</p>
 
       <fieldset className="onboarding-fieldset">
         <legend>Categories you need</legend>
@@ -215,7 +215,7 @@ function SetupStep({ onboarding, busy, error, setError, onContinue, onSkip, back
 
       <label className="form-field">Pickup area<select value={setup.area} onChange={e => setSetup(s => ({ ...s, area: e.target.value }))}><option value="">Anywhere in Davis</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
 
-      <fieldset className="onboarding-fieldset" style={{ marginTop: 24 }}>
+      <fieldset className="onboarding-fieldset">
         <legend>Lowest condition you&rsquo;d accept</legend>
         <div className="chip-wrap"><button type="button" className={`chip ${setup.minCondition === "" ? "selected" : ""}`} aria-pressed={setup.minCondition === ""} onClick={() => setSetup(s => ({ ...s, minCondition: "" }))}>Any</button>{conditions.map(c => <button key={c} type="button" className={`chip ${setup.minCondition === c ? "selected" : ""}`} aria-pressed={setup.minCondition === c} onClick={() => setSetup(s => ({ ...s, minCondition: c }))}>{c}</button>)}</div>
       </fieldset>
@@ -260,15 +260,15 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
         <p>Welcome to Aggie Furniture Plus. Here&rsquo;s a good place to start.</p>
         {showBuy && <div className="onboarding-picks">
           <h2>Your picks</h2>
-          {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet — browse everything to get started.</p>}
-          <div className="onboarding-actions" style={{ position: "static", border: 0, padding: 0 }}><Link href="/discover" className="button primary">Teach Discover your taste<Icon name="arrow" size={18} /></Link></div>
+          {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet. Browse everything to get started.</p>}
+          <div className="onboarding-actions is-inline"><Link href="/discover" className="button primary">Teach Discover your taste<Icon name="arrow" size={18} /></Link></div>
         </div>}
-        {showSell && <div className="onboarding-picks" style={{ marginTop: 24 }}>
+        {showSell && <div className="onboarding-picks">
           <h2>List your first item</h2>
-          <p>Pass a piece on to the next Aggie — it takes a couple of minutes.</p>
-          <div className="onboarding-actions" style={{ position: "static", border: 0, padding: 0 }}><Link href="/sell" className="button primary">List an item<Icon name="plus" size={18} /></Link></div>
+          <p>Pass a piece on to the next Aggie. It takes a couple of minutes.</p>
+          <div className="onboarding-actions is-inline"><Link href="/sell" className="button primary">List an item<Icon name="plus" size={18} /></Link></div>
         </div>}
-        {!showBuy && !showSell ? null : <p style={{ marginTop: 24 }}><Link href="/browse" className="text-link">Go to Browse<Icon name="arrow" size={16} /></Link></p>}
+        {!showBuy && !showSell ? null : <p className="onboarding-browse"><Link href="/browse" className="text-link">Go to Browse<Icon name="arrow" size={16} /></Link></p>}
       </>
     );
   }
@@ -276,8 +276,8 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>A few community guidelines</h1>
-      <p>A UC Davis email keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety — these keep pickups smooth.</p>
-      <ul className="safety-list" style={{ marginTop: 16 }}>{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ul>
+      <p>A UC Davis email keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety; these keep pickups smooth.</p>
+      <ul className="safety-list onboarding-guidelines">{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ul>
       <label className="onboarding-agree"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />I understand and agree to these community guidelines.</label>
       {error && <div role="alert" className="inline-error">{error}</div>}
       <div className="onboarding-actions">{back}<button type="button" className="button primary" disabled={busy || !agreed} onClick={onFinish}>Finish<Icon name="check" size={18} /></button></div>
