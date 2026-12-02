@@ -45,7 +45,7 @@ env:
     value: "on"
     availability:
       - RUNTIME
-  # Does nothing until claude-opus-5-5 is in PRICE_TESTED_MODELS, after the price test passes.
+  # Price guide: on, because PRICE_TESTED_MODELS lists claude-opus-5-5 (Tony's decision, 2026-12-02).
   - variable: AI_PRICE_SUGGESTIONS
     value: "on"
     availability:
