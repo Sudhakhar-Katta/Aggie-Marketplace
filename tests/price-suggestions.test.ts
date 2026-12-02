@@ -4,7 +4,11 @@ import assert from 'node:assert/strict';
 import { claimUsage, SIGN_IN_WITH_GOOGLE } from '../src/lib/listing-suggestions-server.ts';
 import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt } from '../src/lib/price-features.ts';
 import { blankExtraction, merge } from '../src/lib/price-record.ts';
-import { PRICE_DETAILS_NEEDED, PRICE_GUIDE_NOTE, PRICE_UNAVAILABLE, priceDetailsProblem, priceGuideHeadline } from '../src/lib/price-suggestions.ts';
+import {
+  capNote, driverLine, DRIVER_NOTE_MAX, EFFECT_LABELS, FIELD_LABELS, PRICE_DETAILS_NEEDED, PRICE_GUIDE_NOTE, PRICE_UNAVAILABLE, priceDetailsProblem, priceGuideHeadline,
+  type PriceDriver, type PriceSuggestion,
+} from '../src/lib/price-suggestions.ts';
+import { FIELDS } from '../src/lib/price-record.ts';
 import {
   PRICE_EFFORT, PRICE_MODEL, PRICE_RECORD_ID, PRICE_ROUTE, PRICE_TESTED_MODELS, buildDetailsRequest, buildPricingRequest, handlePriceRequest,
   priceContext, priceSuggestionsEnabled, readPriceRequest, readSuggestion, replyText, type PriceDeps,
@@ -24,7 +28,7 @@ const message = (reply: unknown, over: object = {}) => ({
 }) as unknown as Reply;
 const details = { item_type: 'sofa', sub_type: 'three_seat_sofa', piece_count: 1, size_class: 'unknown', stated_material: ['fabric'], stated_condition: 'unknown', brand: 'ikea', assembly_required: 'unknown', age_years: 3 };
 const price = { low_usd: 120, typical_usd: 180, high_usd: 260, reason: 'A made-up reason.', drivers: [{ feature: 'brand', effect: 'lowers', note: 'budget brand' }] };
-const shown = { low: 120, typical: 180, high: 260, reason: 'A made-up reason.' };
+const shown: PriceSuggestion = { low: 120, typical: 180, high: 260, reason: 'A made-up reason.', drivers: [{ feature: 'brand', effect: 'lowers', note: 'budget brand' }] };
 
 // ---- A made-up JPEG with only the parts the server checks ----
 const jpeg = (size: number, width = 1200, height = 900) => {
@@ -107,11 +111,68 @@ test("a reply is used only if it finished and every model that answered is teste
   assert.equal(replyText(twoBlocks, tested), '{"a": 1}{"b": 2}');
 });
 
-test('a valid pricing reply shows only the prices and reason, never the drivers', () => {
+test('a valid pricing reply shows the prices, the reason and the drivers, and nothing else', () => {
   assert.deepEqual(readSuggestion(JSON.stringify(price)), shown);
   assert.deepEqual(readSuggestion('```json\n' + JSON.stringify(price) + '\n```'), shown);
   // 180.0 is a Python float; the seller sees 180.
   assert.deepEqual(readSuggestion(JSON.stringify(price).replace('180', '180.0')), shown);
+  assert.deepEqual(Object.keys(readSuggestion(JSON.stringify(price))!), ['low', 'typical', 'high', 'reason', 'drivers']);
+});
+
+// ---- Drivers: "What moved the price" ----
+const ordered = [
+  { feature: 'visible_condition', effect: 'lowers', note: 'visible stain on the seat' },
+  { feature: 'brand', effect: 'raises', note: 'well-known brand' },
+  { feature: 'age_years', effect: 'widens_range', note: '' },
+  { feature: 'item_type', effect: 'raises', note: 'sofas sell well' },
+];
+
+test('drivers come back in the order Claude gave them, with every one that passed', () => {
+  assert.deepEqual(readSuggestion(JSON.stringify({ ...price, drivers: ordered }))!.drivers, ordered);
+  assert.deepEqual(readSuggestion(JSON.stringify({ ...price, drivers: [...ordered].reverse() }))!.drivers, [...ordered].reverse());
+  // The hand-off asks for 3 to 6, but the validator only needs one, so one or seven are both shown.
+  const seven = Array.from({ length: 7 }, (_, i) => ({ feature: 'defects', effect: 'lowers', note: `mark ${i + 1}` }));
+  assert.equal(readSuggestion(JSON.stringify({ ...price, drivers: seven }))!.drivers.length, 7);
+  // One bad driver makes the whole reply a miss, so nothing is shown.
+  assert.equal(readSuggestion(JSON.stringify({ ...price, drivers: [...ordered, { feature: 'price_usd', effect: 'raises', note: '' }] })), null);
+  assert.equal(readSuggestion(JSON.stringify({ ...price, drivers: [...ordered, { feature: 'brand', effect: 'doubles', note: '' }] })), null);
+});
+
+test('every one of the 15 record fields has a plain-English label', () => {
+  assert.deepEqual(Object.keys(FIELD_LABELS), Object.keys(FIELDS));
+  const labels = Object.values(FIELD_LABELS);
+  assert.equal(new Set(labels).size, 15);
+  for (const label of labels) assert.match(label, /^[A-Z][a-z]+[ a-z()-]*$/, label);
+  assert.equal(FIELD_LABELS.item_type, 'Type of item');
+  assert.equal(FIELD_LABELS.stated_condition, 'Condition (as described)');
+  assert.equal(FIELD_LABELS.visible_condition, 'Condition in photos');
+  assert.equal(FIELD_LABELS.defects, 'Wear or damage');
+  assert.equal(FIELD_LABELS.completeness, 'Missing parts');
+  assert.deepEqual([FIELD_LABELS.age_years, FIELD_LABELS.size_class, FIELD_LABELS.dimensions_in], ['Age', 'Size', 'Dimensions']);
+});
+
+test('each effect has its own words, and a driver reads as one line', () => {
+  assert.deepEqual(EFFECT_LABELS, { raises: 'pushes it up', lowers: 'pushes it down', widens_range: 'makes the range wider' });
+  assert.deepEqual(ordered.map(driver => driverLine(driver as PriceDriver)), [
+    'Condition in photos: pushes it down (visible stain on the seat)',
+    'Brand: pushes it up (well-known brand)',
+    'Age: makes the range wider',
+    'Type of item: pushes it up (sofas sell well)',
+  ]);
+});
+
+test('long notes are cut to 100 characters, and notes stay plain text on one line', () => {
+  const capped = (note: string) => readSuggestion(JSON.stringify({ ...price, drivers: [{ feature: 'brand', effect: 'lowers', note }] }))!.drivers[0].note;
+  const long = capped('word '.repeat(200));
+  assert.ok(Array.from(long).length <= DRIVER_NOTE_MAX && long.endsWith('…'), long);
+  assert.equal(capped('x'.repeat(100)), 'x'.repeat(100));
+  assert.equal(capped('x'.repeat(101)), `${'x'.repeat(99)}…`);
+  // Characters outside the basic plane aren't split in half.
+  assert.equal(capped('😀'.repeat(150)), `${'😀'.repeat(99)}…`);
+  assert.equal(capped('  two\n\nlines\tand  spaces '), 'two lines and spaces');
+  // Markup stays as text. React shows it literally, as it does the reason.
+  assert.equal(capped('<b>bold</b> & <img src=x onerror=alert(1)>'), '<b>bold</b> & <img src=x onerror=alert(1)>');
+  assert.equal(capNote('x'.repeat(5000)).length, DRIVER_NOTE_MAX);
 });
 
 test('a pricing reply that fails any check shows nothing', () => {
@@ -131,7 +192,7 @@ test('a pricing reply that fails any check shows nothing', () => {
 
 test('the guide gives a range with no claim about how often the price falls in it', () => {
   assert.equal(priceGuideHeadline(shown), 'Rough guide: about $180 (range $120–$260)');
-  assert.equal(priceGuideHeadline({ low: 55.5, typical: 1200, high: 2500, reason: '' }), 'Rough guide: about $1,200 (range $55.5–$2,500)');
+  assert.equal(priceGuideHeadline({ low: 55.5, typical: 1200, high: 2500, reason: '', drivers: [] }), 'Rough guide: about $1,200 (range $55.5–$2,500)');
   // Claude was asked for an 8-in-10 range, but its range held only 72% of prices in the PC's comparison.
   for (const line of [priceGuideHeadline(shown), PRICE_GUIDE_NOTE]) {
     assert.doesNotMatch(line, /usually|likely|probab|chance|confiden|%|8 in 10|out of 10|most/i);
@@ -253,6 +314,17 @@ const answers = (...replies: Reply[]) => async () => replies.shift()!;
 
 test('a valid request makes the two tested calls in order and shows only the guide', async () => {
   assert.deepEqual(await run(), { status: 200, body: shown, calls: [verified, counted, askedDetails, askedPrice] });
+});
+
+test("the handler returns the drivers in Claude's order, with long notes cut, and none on a miss", async () => {
+  const drivers = [...ordered, { feature: 'defects', effect: 'lowers', note: `${'scuffs '.repeat(40)}` }];
+  const { status, body: guide } = await run({ callClaude: answers(message(details), message({ ...price, drivers })) });
+  assert.equal(status, 200);
+  assert.deepEqual(guide.drivers.slice(0, 4), ordered);
+  assert.equal(guide.drivers[4].feature, 'defects');
+  assert.ok(Array.from(guide.drivers[4].note as string).length <= DRIVER_NOTE_MAX && guide.drivers[4].note.endsWith('…'));
+  const miss = await run({ callClaude: answers(message(details), message(`Drivers first: ${JSON.stringify({ ...price, drivers })}`)) });
+  assert.deepEqual(miss.body, { error: PRICE_UNAVAILABLE });
 });
 
 test("the record follows the tested mapping: 0.7 for each detail, age 0 as unknown and a blank photo part", async () => {

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { claudePhoto } from "@/lib/claude-photo";
-import { PRICE_GUIDE_NOTE, PRICE_UNAVAILABLE, priceDetailsProblem, priceFeatureOff, priceGuideHeadline, type PriceFeature, type PriceSuggestion } from "@/lib/price-suggestions";
+import { driverLine, PRICE_GUIDE_NOTE, PRICE_UNAVAILABLE, priceDetailsProblem, priceFeatureOff, priceGuideHeadline, type PriceFeature, type PriceSuggestion } from "@/lib/price-suggestions";
 import { useMarketplace } from "./marketplace-provider";
 
 /** The details a guide was asked for. It's only shown while they're unchanged. */
@@ -63,6 +63,8 @@ export function PriceGuide({ title, description, photo }: { title: string; descr
     <div role="status">{asking ? <p>Claude is working out a rough price…</p> : current && ("error" in current ? <p>{current.error}</p> : <div className="suggestions">
       <p><strong>{priceGuideHeadline(current.result)}</strong></p>
       <p className="suggestion-text">{current.result.reason}</p>
+      {/* React renders these as text, never HTML, like the reason. */}
+      {current.result.drivers.length > 0 && <div><strong>What moved the price</strong><ul className="suggestion-list">{current.result.drivers.map((driver, i) => <li key={i}>{driverLine(driver)}</li>)}</ul></div>}
       <p>{PRICE_GUIDE_NOTE}</p>
     </div>)}</div>
   </div>;
