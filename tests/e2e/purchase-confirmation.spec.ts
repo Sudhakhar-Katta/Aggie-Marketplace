@@ -2,9 +2,11 @@ import { test, expect, type Page } from "@playwright/test";
 
 /** Preview fixtures stand in for the other student's activity; no seller is simulated in the product. */
 async function seedExchange(page: Page, role: "buyer" | "seller", otherConfirmed = false, free = false) {
-  await page.goto("/browse");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await page.evaluate(({ role, otherConfirmed, free }) => {
+  // Seed before the app starts, and only once per tab so a reload keeps what the test saved.
+  // Seeding from an open page raced the app's first save of its own preview state, which could replace the seed.
+  await page.addInitScript(({ role, otherConfirmed, free }) => {
+    if (sessionStorage.getItem("exchange-seeded")) return;
+    sessionStorage.setItem("exchange-seeded", "1");
     const uid = "preview-student";
     const buyerId = role === "buyer" ? uid : "fixture-buyer";
     const sellerId = role === "seller" ? uid : "fixture-seller";

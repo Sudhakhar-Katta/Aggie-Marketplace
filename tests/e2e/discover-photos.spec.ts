@@ -1,7 +1,9 @@
 ﻿import { test, expect, type Page } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
 
-const fixtures = sampleListings.filter(item => item.category !== 'Lighting' && item.category !== 'Beds').map((item, index) => ({ ...item, id: `photos-${index}`, price: 10 + index * 10, imageUrls: [item.imageUrls[0], sampleListings[(index + 1) % 8].imageUrls[0], sampleListings[(index + 2) % 8].imageUrls[0]] }));
+// Each fixture's extra photos come from the next two sample listings, counted from its place in the full list.
+// Counting from its place in the filtered list gave the last two fixtures their own photo twice.
+const fixtures = sampleListings.filter(item => item.category !== 'Lighting' && item.category !== 'Beds').map((item, index) => ({ ...item, id: `photos-${index}`, price: 10 + index * 10, imageUrls: [0, 1, 2].map(step => sampleListings[(sampleListings.indexOf(item) + step) % 8].imageUrls[0]) }));
 async function seed(page: Page) {
   await page.addInitScript(listings => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: [], skipped: [], blocked: [], conversations: [] })), fixtures);
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
