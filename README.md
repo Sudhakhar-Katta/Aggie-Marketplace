@@ -366,6 +366,11 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
   - either prompt or the mapping
   - the route, the context or the photo settings
 - **Parity fixtures:** `tests/fixtures/price-handoff/make_parity.py` makes `parity.json` from the hand-off's Python. Its header explains how.
+- **Live runs:** `scripts/price-guide-live-run.mjs` runs a set of listings through the app's own `handlePriceRequest()` with real Claude calls. Only sign-in and the daily count are faked, and nothing is written to Firestore.
+  - **Safe by default:** it's a dry run unless you pass `--run`. It needs the key in that process only.
+  - **Hard limits:** before each call, it stops at the call limit, or if one more call could pass the budget.
+  - **Tested models:** it passes the tested model as a parameter, so `PRICE_TESTED_MODELS` stays empty.
+  - **Paid runs need Tony's yes.** Its header explains the listings file.
 
 ## Verification
 
