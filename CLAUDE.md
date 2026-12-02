@@ -106,7 +106,7 @@ Product decisions recorded here so later work doesn't undo them.
 
 ### Ground rules
 - `.env.local` holds the **real** `aggie-furniture-plus` web config + a service account (`FIREBASE_ADMIN_*`). Never print, log or commit any value from it, or any `RESEND_API_KEY` value. (`RESEND_FROM_EMAIL` isn't secret; it goes in `apphosting.yaml`.)
-- Never push, open a PR, or run any `firebase deploy` without asking. Never run a bare `firebase deploy`, because it also deploys the rules. Deploy the app with `--only apphosting`. Deploy the rules only after Resend works, the app is deployed and every existing account (moderators included) has verified; otherwise they're locked out.
+- Never push, open a PR, or run any `firebase deploy` without asking. Never run a bare `firebase deploy`, because it also deploys the rules. Deploy the app with `--only apphosting`. Deploy the final rules only after Resend works, the app is deployed and every existing account (moderators included) has verified; otherwise they're locked out. The only earlier rules deploy is the temporary message rule, copied from the live rules, in the README's `sentAt` deploy order.
 - Never write sample/seed data to `aggie-furniture-plus` — seeding is emulator-only (`demo-*` project ids).
 - "Done" for the prompt 3 work = **unit tests only** (`npm run typecheck`, `npm test`). No Playwright, emulator rules tests, Python tests, or screenshots were run; e2e specs were updated best-effort but are unverified.
 
