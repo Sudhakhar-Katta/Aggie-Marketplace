@@ -1,0 +1,49 @@
+﻿[
+  {
+    "antipattern": "unbalanced-heading",
+    "name": "Unbalanced heading",
+    "description": "This heading wraps with its last line far shorter than the line above, often one word alone. Set text-wrap: balance on headings so the lines come out near even, or rewrite it to fit. Keep it if the break carries weight on purpose.",
+    "severity": "advisory",
+    "category": "quality",
+    "file": "http://127.0.0.1:3000/discover",
+    "line": 0,
+    "snippet": "last of 2 lines is 23% as wide as the line above",
+    "advisory": true,
+    "selector": "h1"
+  },
+  {
+    "antipattern": "straggler",
+    "name": "Straggler",
+    "description": "The last line of this paragraph holds one word, which leaves a hole under the block. Set text-wrap: pretty on body copy (Chrome, Safari) to pull a word down beside it. Where a browser ignores it, edit the last sentence or bind the last two words with a no-break space. Keep it if the break is intended.",
+    "severity": "advisory",
+    "category": "quality",
+    "file": "http://127.0.0.1:3000/discover",
+    "line": 0,
+    "snippet": "\"persistence.\" alone on the last of 2 lines (21% of the measure)",
+    "advisory": true,
+    "selector": "p.comparison-preview-note"
+  },
+  {
+    "antipattern": "unbalanced-heading",
+    "name": "Unbalanced heading",
+    "description": "This heading wraps with its last line far shorter than the line above, often one word alone. Set text-wrap: balance on headings so the lines come out near even, or rewrite it to fit. Keep it if the break carries weight on purpose.",
+    "severity": "advisory",
+    "category": "quality",
+    "file": "http://127.0.0.1:3000/discover",
+    "line": 0,
+    "snippet": "last of 2 lines is 17% as wide as the line above",
+    "advisory": true,
+    "selector": "article.listing-card:nth-of-type(8) > div.card-copy > h3"
+  },
+  {
+    "antipattern": "kicker-above-heading",
+    "name": "Kicker / eyebrow label above heading",
+    "description": "A tiny tracked uppercase or small-caps label sitting as its own block directly above a heading is banned outright, repeated or not. Generated kickers never earn their place: the heading carries its own weight. Delete the label and let the heading speak; if the words matter, work them into the heading or the body.",
+    "severity": "warning",
+    "category": "slop",
+    "file": "http://127.0.0.1:3000/discover",
+    "line": 0,
+    "snippet": "kicker \"KEEP EXPLORING\" above h2 \"Your next finds\"",
+    "selector": "span.eyebrow"
+  }
+]

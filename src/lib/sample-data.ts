@@ -1,4 +1,5 @@
 import type { Listing } from "./domain";
+import pixabay from "./pixabay-listings.json" with { type: "json" };
 
 // Fictional fixtures. These are never uploaded or mixed into the live marketplace.
 const products = [
@@ -16,3 +17,9 @@ export const sampleListings: Listing[] = products.map((item, index) => ({
   title: item.name, description: item.description, category: item.category, price: item.price, condition: item.condition,
   area: item.area, dimensions: item.dimensions, imageUrls: [`/images/${item.photo}.png`], status: "available", hidden: false, reportCount: 0, createdAt: 1794200000000 - index * 3600000,
 }));
+
+// 60 more fictional listings with Pixabay photos (downloaded to public/images/listings by `npm run fetch:pixabay`).
+type PixabayListing = Omit<Listing, "category" | "condition" | "status"> & { category: string; condition: string; status: string; photoCredit?: unknown };
+const pixabayListings: Listing[] = (pixabay as PixabayListing[]).map(({ photoCredit: _credit, ...item }) => item as Listing);
+/** Everything preview mode starts with: the 8 fixtures above plus the Pixabay set. */
+export const previewListings: Listing[] = [...sampleListings, ...pixabayListings];
