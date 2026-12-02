@@ -155,11 +155,12 @@ test("preview /login shows the switched-off Google button, no password or reset 
 
 test("privacy policy and terms are linked from the homepage and render", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Privacy policy" }).first().click();
+  const footer = page.getByRole("navigation", { name: "Site information" });
+  await footer.getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.goto("/");
-  await page.getByRole("link", { name: "Terms of use" }).first().click();
+  await footer.getByRole("link", { name: "Terms", exact: true }).click();
   await expect(page).toHaveURL(/\/terms$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
