@@ -420,6 +420,8 @@ After the price guide's turn-on merge (`68ac285`): typecheck and build pass; `np
 
 After the price type note merge (`b8e5c07`, a comment and README line only): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key.
 
+Condition estimates on (`abb0d0e`): a paid local test with real Claude calls (13 calls, about $0.27, emulators only) showed detail suggestions, condition estimates, the publish-time photo check, refusals and both daily limits working. Accuracy isn't tested. After merging it (`df5d447`): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key.
+
 ## Current limits and remaining verification
 
 - Live Firebase project access, deployed rules, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
