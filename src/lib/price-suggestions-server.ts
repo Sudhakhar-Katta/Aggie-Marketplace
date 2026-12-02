@@ -42,9 +42,7 @@ export const PRICE_TESTED_MODELS: readonly string[] = ["claude-opus-5-5"];
  */
 export const PRICE_ROUTE: "c" | "d" = "d";
 /**
- * TODO (Tony): this goes live as is, "asking price" in "Davis, California, <current UTC month>", unless Tony chooses
- * "sale price". It's the planning session's placeholder, not a tested value: the PC tested "asking price" with
- * "US north-east, autumn 2023". Changing it is a context change, so clear PRICE_TESTED_MODELS too.
+ * Tony chose 'Asking price' (2026-12-02). The Davis context is still untested: the PC tested 'US north-east, autumn 2023'.
  */
 export function priceContext(now: number): PriceContext {
   const month = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(now);
