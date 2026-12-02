@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return <Shell><div className="page-container narrow-page">
     <header className="page-heading"><span className="eyebrow">YOUR DATA, PLAINLY</span><h1>Privacy policy</h1><p>What Aggie Furniture Plus saves, who can see it, and where it goes.</p></header>
-    <p className="info-note">Draft, last updated December 1, 2026. This text has not been reviewed by a lawyer or by UC Davis.</p>
+    <p className="info-note">Draft, last updated December 2, 2026. This text has not been reviewed by a lawyer or by UC Davis.</p>
     <section className="profile-panel">
       <h2>Signing in</h2>
       <p>You sign in with your UC Davis Google account. Google shows the sign-in button and sends you to UC Davis to sign in, so Google’s and UC Davis’s own policies cover that step. We never see your password.</p>
@@ -30,6 +30,8 @@ export default function PrivacyPage() {
         <li><strong>Saved, skipped and blocked:</strong> the furniture you saved or skipped and the students you blocked.</li>
         <li><strong>Discover:</strong> each comparison you answer (the two listings, your choice, a numeric summary of each listing, the time), the filters you used, and the preference numbers learned from your answers.</li>
         <li><strong>Reports and feedback:</strong> listing reports (your reason), and after a meetup, whether you felt safe, the condition you received or a higher price you were asked for, and reports about a student (reason and optional note).</li>
+        <li><strong>AI estimates (only if AI features are on):</strong> if you use an AI condition estimate on a listing, the listing is marked “AI estimate” for everyone who sees it, and we keep a record of the listing, your account ID, the estimated condition and the time.</li>
+        <li><strong>AI use counts:</strong> how many AI requests each account made each day, so we can enforce daily limits.</li>
       </ul>
 
       <h2>Who can see it</h2>
@@ -44,8 +46,16 @@ export default function PrivacyPage() {
 
       <h2>Trust and safety review</h2>
       <p>When an exchange is completed or a meetup fails, and when you send meetup feedback or report a student, our server records a trust event about the other student, along with their first name and when their account was created. A rules-based tool turns those events into a score from 0 to 100 with plain reasons.</p>
-      <p>When moderators run this tool, students whose score is high enough are reviewed by Claude, an AI model from Anthropic, through Anthropic’s API. It sends the score and reasons, account age, reports against the student (reason and note), up to eight of their conversations (listing title, condition, price, description, outcome and the last 30 messages) and up to four listing photos by link. Names and emails aren’t sent: the student is called “THEM” and everyone else “OTHER”, but anything typed in a message or note is sent as written. Moderators can also turn on a chat check: while it runs, every new chat message is sent to Claude with the listing title and up to 40 recent messages from the same conversation (labeled buyer and seller), and Claude flags risky ones. Anthropic’s own policies apply to what it receives.</p>
+      <p>When moderators run this tool, students whose score is high enough are reviewed by Claude, an AI model from Anthropic, through Anthropic’s API. It sends the score and reasons, account age, reports against the student (reason and note), up to 20 of their conversations (listing title, condition and whether it was an AI estimate, price, description, outcome and the messages, up to an overall size limit) and up to four listing photos by link. Names and emails aren’t sent: the student is called “THEM” and everyone else “OTHER”, but anything typed in a message or note is sent as written. Moderators can also turn on a chat check: while it runs, every new chat message is sent to Claude with the listing title and up to 40 recent messages from the same conversation (labeled buyer and seller), and Claude flags risky ones. Anthropic’s own policies apply to what it receives.</p>
       <p>Claude only suggests: no action, a closer look, or a warning. A moderator reads each finding and decides. The tool never restricts anyone on its own. Separately, a listing reported by three different students is hidden automatically until a moderator reviews it.</p>
+
+      <h2>AI features</h2>
+      <p>These features are off unless the site’s owners turn them on. When they’re on, the form says so where you use them, and what you send goes to Claude, an AI model from Anthropic, through Anthropic’s API. Anthropic’s own policies apply to what it receives.</p>
+      <ul className="safety-list">
+        <li><strong>Listing suggestions and condition estimates:</strong> when you tap “Suggest details” or “Get AI estimate”, or publish while the photo check is on, your listing’s photos (up to four) are sent to Claude.</li>
+        <li><strong>Price guide:</strong> when you ask for a price guide, your listing’s title and description, and the first photo if that option is on, are sent to Claude in two requests.</li>
+      </ul>
+      <p>A condition marked “AI estimate” is also included when a trust review looks at that listing.</p>
 
       <h2>Where it’s stored</h2>
       <p>On Google’s Firebase and Google Cloud: Firebase Authentication, Cloud Firestore, Cloud Storage for photos, and Firebase App Hosting for the site.</p>
