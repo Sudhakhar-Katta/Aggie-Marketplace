@@ -438,6 +438,8 @@ After merging the condition estimates, the browser-test fixes and the example ch
 
 After the Browse and Saved first-HTML fix: both pages now send their header, heading, search box and filters in the first HTML. Before, the whole page sat inside the `<Suspense>` around `useSearchParams`, so nothing appeared until JavaScript loaded; Browse now reads `?q=` in a small `SearchFromUrl` component with its own boundary. In a preview build the prerendered `/browse` went from 6.5 KB with no content to 34.9 KB, and `/saved` from 6.6 KB to 15.7 KB. `tests/e2e/first-html.spec.ts` loads both pages with JavaScript off to catch the empty shell coming back, and `shared-filters` uses its plain locator again because the hidden second copy of Browse on the dev server is gone. Typecheck and build pass; `npm test` 265/265; the whole preview-mode Playwright suite 89 passed, 0 failed, 24 skipped, with the configured retries (none used) and with `--retries 0`.
 
+After merging it into PR #12's branch (`8f716ef`): typecheck and build pass (`/browse` and `/saved` still prerender as static); `npm test` 265/265; the AI form tests 23/23 and `demo-exchanges.spec.ts` 1/1 against `dev:local` with no API key; the whole preview-mode Playwright suite 89 passed, 0 failed, 0 flaky, 24 skipped (the emulator-only tests), including `first-html.spec.ts`. Rules, preference integration, sign-in, locking and Python tests weren't rerun.
+
 ## Current limits and remaining verification
 
 - Live Firebase project access, deployed rules, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
