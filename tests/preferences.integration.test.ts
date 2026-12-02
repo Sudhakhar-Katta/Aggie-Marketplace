@@ -76,14 +76,23 @@ test('invalid, expired, missing, sold, own, constrained and blocked pairs fail s
   finally { await db.doc(`users/${a.ownerId}/blocks/${uid}`).delete(); }
   assert.equal((await db.doc(`userPreferences/${uid}`).get()).exists,false);
 });
-test('authenticated HTTP API isolates two verified students and rejects outsiders', { skip: !process.env.PREFERENCE_API_URL }, async () => {
+test('authenticated HTTP API isolates two UC Davis Google students and rejects other sign-ins', { skip: !process.env.PREFERENCE_API_URL }, async () => {
   assert.ok(process.env.FIREBASE_AUTH_EMULATOR_HOST, 'Auth emulator required');
   const auth = getAuth(app), ids: string[] = [];
-  async function account(name: string, verified: boolean, domain = 'ucdavis.edu') {
-    const email = `${prefix}-${name}@${domain}`, password = 'Local-test-only-123!';
-    const user = await auth.createUser({ email, password, emailVerified: verified }); ids.push(user.uid);
-    const response = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=local-emulator`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
-    const data = await response.json(); assert.ok(data.idToken); return { uid:user.uid, token:data.idToken as string };
+  const identityToolkit = (method: string, body: object) => fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:${method}?key=local-emulator`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,returnSecureToken:true})});
+  // A sign-in like /api/auth/google makes: a custom token marked ucdavis: true (or, for the refused case, unmarked).
+  async function account(name: string, marked = true) {
+    const uid = `${prefix}-${name}`; ids.push(uid);
+    const data = await (await identityToolkit('signInWithCustomToken', { token: await auth.createCustomToken(uid, marked ? { ucdavis: true } : undefined) })).json();
+    assert.ok(data.idToken); return { uid, token:data.idToken as string };
+  }
+  // An old-style password account on a verified @ucdavis.edu address, even with a permanent ucdavis claim.
+  async function passwordAccount(name: string) {
+    const email = `${prefix}-${name}@ucdavis.edu`, password = 'Local-test-only-123!';
+    const user = await auth.createUser({ email, password, emailVerified: true }); ids.push(user.uid);
+    await auth.setCustomUserClaims(user.uid, { ucdavis: true });
+    const data = await (await identityToolkit('signInWithPassword', { email, password })).json();
+    assert.ok(data.idToken); return { uid:user.uid, token:data.idToken as string };
   }
   async function call(token: string | null, body: object) {
     return fetch(process.env.PREFERENCE_API_URL!, {method:'POST',headers:{'Content-Type':'application/json',...(token ? {Authorization:`Bearer ${token}`} : {})},body:JSON.stringify(body)});
@@ -91,8 +100,8 @@ test('authenticated HTTP API isolates two verified students and rejects outsider
   try {
     assert.equal((await call(null,{action:'next'})).status,401);
     assert.equal((await call('invalid',{action:'next'})).status,401);
-    for (const student of [await account('unverified',false),await account('outsider',true,'example.org')]) assert.equal((await call(student.token,{action:'next'})).status,403);
-    const alice=await account('http-alice',true), bob=await account('http-bob',true);
+    for (const student of [await account('unmarked',false),await passwordAccount('password')]) assert.equal((await call(student.token,{action:'next'})).status,403);
+    const alice=await account('http-alice'), bob=await account('http-bob');
     for (const [student,desired] of [[alice,a.id],[bob,b.id]] as const) {
       const next=await call(student.token,{action:'next',constraints:comparisonConstraints({ ...defaultShoppingFilters, maxPrice:500, condition:'Good' })}); assert.equal(next.status,200);
       const issued=await next.json(); assert.ok(issued.comparison);

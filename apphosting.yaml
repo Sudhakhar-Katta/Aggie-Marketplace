@@ -34,3 +34,19 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  # Claude features (Tony's decision, 2026-12-02: turn everything on at launch). The key comes from Secret Manager;
+  # The live server account can read this one secret (granted 2026-12-02, at Tony's instruction). See README → Switch-over order.
+  - variable: ANTHROPIC_API_KEY
+    secret: anthropic-api-key
+    availability:
+      - RUNTIME
+  # Title, category and description suggestions. Tony chose to turn these on without the photo test (2026-12-02).
+  - variable: AI_LISTING_DETAILS
+    value: "on"
+    availability:
+      - RUNTIME
+  # Price guide: on, because PRICE_TESTED_MODELS lists claude-opus-5-5 (Tony's decision, 2026-12-02).
+  - variable: AI_PRICE_SUGGESTIONS
+    value: "on"
+    availability:
+      - RUNTIME

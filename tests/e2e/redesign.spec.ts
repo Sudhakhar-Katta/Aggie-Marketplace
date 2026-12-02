@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { preferenceKey } from './preference-key';
 
 for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 960 });
@@ -47,12 +48,13 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
 test('comparison error recovery, photo fallback, focus and narrow layouts', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
-  await page.evaluate(() => localStorage.setItem('aggie-preferences-v1-preview-student', 'invalid json'));
+  const key = await preferenceKey(page);
+  await page.evaluate(k => localStorage.setItem(k, 'invalid json'), key);
   await page.getByRole('button', { name: 'Compare' }).click();
   await page.getByRole('button', { name: 'Load another pair' }).click();
   await expect(page.locator('.inline-error[role="alert"]')).toBeVisible();
   await page.screenshot({ path: 'test-results/redesign-comparison-error.png', fullPage: true });
-  await page.evaluate(() => localStorage.removeItem('aggie-preferences-v1-preview-student'));
+  await page.evaluate(k => localStorage.removeItem(k), key);
   await page.getByRole('button', { name: 'Load another pair' }).click();
   await expect(page.locator('.preference-card')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

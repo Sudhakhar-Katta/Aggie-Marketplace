@@ -1,20 +1,30 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
-import { defaultFilters, filterListings, type Filters } from "@/lib/domain";
+import { browseListings, defaultFilters, type Filters } from "@/lib/domain";
 import { onboardingToFilters } from "@/lib/onboarding";
 import { FilterControls } from "./filter-controls";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, Icon, FurnitureGrid, Shell } from "./ui";
 import { SetupFilterChip } from "./setup-filter-chip";
 
+/**
+ * Reads `?q=` and hands it to Browse. It renders nothing and sits in its own <Suspense>: in a prerendered route,
+ * everything inside the boundary around `useSearchParams` is left out of the first HTML and drawn by the browser.
+ */
+function SearchFromUrl({ onQuery }: { onQuery: (query: string) => void }) {
+  const query = useSearchParams().get("q") ?? "";
+  // Before paint, so arriving with a search never shows the unfiltered results first.
+  useLayoutEffect(() => { if (query) onQuery(query); }, [query, onQuery]);
+  return null;
+}
+
 export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?: boolean; embedded?: boolean }) {
-  const { listings, saved, blocked, onboarding } = useMarketplace();
-  const searchParams = useSearchParams();
-  const initialQuery = savedOnly ? "" : searchParams.get("q") ?? "";
-  const [filters, setFilters] = useState<Filters>(() => ({ ...defaultFilters, search: initialQuery, ...onboardingToFilters(onboarding) }));
+  const { listings, saved, blocked, onboarding, demoExchanges } = useMarketplace();
+  const [filters, setFilters] = useState<Filters>(() => ({ ...defaultFilters, ...onboardingToFilters(onboarding) }));
+  const seedSearch = useCallback((search: string) => setFilters(current => ({ ...current, search })), []);
   const [showFilters, setShowFilters] = useState(false);
   // Apply saved setup defaults once they load (a member's profile snapshot arrives after mount).
   const seeded = useRef(false);
@@ -26,9 +36,10 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
   const update = (value: Partial<Filters>) => setFilters(current => ({ ...current, ...value }));
   const reset = () => setFilters(defaultFilters);
   const resetSetupFilters = () => setFilters(current => ({ ...current, maxPrice: null, area: "", condition: "" }));
-  const visible = filterListings(listings.filter(item => !blocked.includes(item.ownerId) && (!savedOnly || saved.includes(item.id))), filters, saved);
+  const visible = browseListings(listings, filters, { saved, blocked, savedOnly, soldExamples: new Set(demoExchanges.map(item => item.listingId)) });
   const activeFilters = Number(filters.category !== "All furniture") + Number(filters.maxPrice !== null) + Number(Boolean(filters.condition)) + Number(Boolean(filters.area));
   const content = <div className={`${embedded ? "browse-embedded" : "page-container"} ${savedOnly ? "saved-page" : ""} ${showFilters ? "filters-expanded" : ""}`}>
+    {!savedOnly && <Suspense><SearchFromUrl onQuery={seedSearch} /></Suspense>}
     {!savedOnly && !embedded ? <>
       <section className="hero"><div className="hero-copy"><span className="eyebrow"><span className="tiny-dot" />FOR AGGIES, BY AGGIES</span><h1>Make yourself<br />at home.</h1><p>Good furniture deserves a second home.<br className="desktop-break" /> Find yours, right here in Davis.</p><a href="#furniture" className="hero-link">Find your next favorite <Icon name="arrow" size={18} /></a></div><div className="hero-image"><Image src="/images/hero.png" alt="Illustrative student apartment with comfortable secondhand furniture" fill sizes="(max-width: 767px) 45vw, 50vw" priority /><div className="hero-caption"><Icon name="leaf" size={17} />More character. Less cost.</div></div></section>
       <div className="community-strip"><span><Icon name="shield" size={18} />UC Davis students only</span><span><Icon name="pin" size={18} />Find it close to campus</span><span><Icon name="leaf" size={18} />Good for your space. Better for the planet.</span></div>

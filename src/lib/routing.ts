@@ -3,7 +3,8 @@
  * Pure and unit-tested; the client gates (home/dashboard/login) apply these after auth loading
  * finishes so there's never a flash of the wrong page, and the table below has no redirect loops.
  *
- * Email verification is off by product decision: a signed-in account with a UC Davis email is a member.
+ * UC Davis Google is the only way in: `member` means this sign-in carries the server's mark
+ * (hasUcDavisAccess in access.ts), never anything about an email.
  */
 
 export interface AuthView {
@@ -11,15 +12,27 @@ export interface AuthView {
   demo: boolean;
   /** A Firebase user exists (connected mode only). */
   signedIn: boolean;
-  /** Signed in with a UC Davis (@ucdavis.edu) email. */
+  /** Signed in through /api/auth/google (the sign-in carries `ucdavis: true`). */
   member: boolean;
+  /** The account has a typed first name. Without one, sign-in asks for it (it can be skipped). */
+  named: boolean;
   /** Onboarding finished (completedAt set). */
   completed: boolean;
 }
 
+/** Step 2 of /welcome: the Google button, then the first name. */
+export const NAME_STEP = 2;
+
+/** Control characters (browsers strip tabs and newlines from URLs, so "/\t/evil.com" becomes "//evil.com") and backslashes. */
+const UNSAFE_URL_CHARACTERS = /[\u0000-\u001f\u007f\\]/;
+const SAME_ORIGIN_PROBE = "https://x.invalid";
+
 /** Only allow internal absolute paths as a post-auth redirect target; never an external/open redirect. */
 export function safeNext(next: string | null | undefined, fallback = "/dashboard"): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
+  if (!next || !next.startsWith("/") || next.startsWith("//") || UNSAFE_URL_CHARACTERS.test(next)) return fallback;
+  // Belt and braces: however a browser would read it, it must stay on this site.
+  try { if (new URL(next, SAME_ORIGIN_PROBE).origin !== SAME_ORIGIN_PROBE) return fallback; }
+  catch { return fallback; }
   return next;
 }
 
@@ -46,10 +59,30 @@ export function resolveDashboard(v: AuthView): PageResolution {
   return { kind: "render" };
 }
 
-/** Where a visit to `/login` or `/signup` goes (the page renders a sign-in form when returned "render"). */
+/** Sign-in pages are never a destination after signing in, so nothing can bounce between them. */
+const AUTH_PAGES = /^\/(login|signup|welcome)(?:[/?#]|$)/;
+const afterSignIn = (next: string | null | undefined) => {
+  const target = next ? safeNext(next, "") : "";
+  return target && !AUTH_PAGES.test(target) ? target : "";
+};
+
+/** The name step, keeping a safe `next` for afterwards. */
+export function nameStepPath(next?: string | null): string {
+  const target = afterSignIn(next);
+  return `/welcome?step=${NAME_STEP}${target ? `&next=${encodeURIComponent(target)}` : ""}`;
+}
+
+/** Where a visit to `/login` or `/signup` goes (the page renders the Google button when returned "render"). */
 export function resolveAuthPage(v: AuthView, next?: string | null): PageResolution {
   if (v.demo) return { kind: "render" };
-  // A non-UC Davis account renders the form too, so it can sign in with the right email (no loop).
+  // A session without the mark (e.g. an old password sign-in) renders the button too, so it can sign in again (no loop).
   if (!v.signedIn || !v.member) return { kind: "render" };
+  // Ask for a first name whenever the account has none, even when the student came from /login.
+  if (!v.named) return { kind: "redirect", to: nameStepPath(next) };
   return { kind: "redirect", to: safeNext(next, v.completed ? "/dashboard" : "/welcome") };
+}
+
+/** After the name step (saved or skipped): `next`, else the dashboard or the next onboarding step. */
+export function resolveAfterName(v: Pick<AuthView, "completed">, next: string | null | undefined, resumeStep: number): string {
+  return afterSignIn(next) || (v.completed ? "/dashboard" : `/welcome?step=${resumeStep}`);
 }

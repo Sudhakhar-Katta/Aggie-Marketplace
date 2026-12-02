@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
-import { priceLabel } from "@/lib/domain";
+import { AI_CONDITION_NOTE, priceLabel } from "@/lib/domain";
 
 export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box" | "home";
 export function Icon({ name, size = 22, ...props }: { name: IconName; size?: number } & React.SVGProps<SVGSVGElement>) {
@@ -56,7 +56,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </div></header>
     {demo && <div className="preview-banner">Local preview <span aria-hidden="true">·</span> Sample listings. Changes stay in this browser. <Link href="/welcome">Get started <span aria-hidden="true">↗</span></Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
-    <footer className="site-footer"><div><span className="footer-brand">Good furniture. New beginnings.</span><span>Made for the UC Davis community.</span></div><Link href="/profile#safety">Community & safety <Icon name="arrow" size={16} /></Link></footer>
+    <footer className="site-footer"><div><span className="footer-brand">Good furniture. New beginnings.</span><span>Made for the UC Davis community.</span></div><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community & safety <Icon name="arrow" size={16} /></Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
     {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
       {mobileLeft.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
       <Link href="/sell" className="mobile-sell" aria-current={pathname === "/sell" ? "page" : undefined}><span className="sell-circle"><Icon name="plus" /></span><span>Sell</span></Link>
@@ -76,10 +76,10 @@ export function ListingCard({ listing }: { listing: Listing }) {
   const isSaved = saved.includes(listing.id);
   return <article className="listing-card">
     <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><FurniturePhoto src={listing.imageUrls[0]} title={listing.title} /></Link>
-      {listing.price === 0 && <span className="free-badge">Free to a good home</span>}
+      {listing.status === "sold" ? <span className="free-badge sold-badge">Sold</span> : listing.price === 0 && <span className="free-badge">Free to a good home</span>}
       <button className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${listing.title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} fill={isSaved ? "currentColor" : "none"} /></button>
     </div>
-    <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p></div>
+    <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p>{listing.conditionSource && <p>{AI_CONDITION_NOTE}</p>}</div>
   </article>;
 }
 export function FurnitureGrid({ listings }: { listings: Listing[] }) {
@@ -95,6 +95,6 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   const { demo, member, loading } = useMarketplace();
   const pathname = usePathname();
   if (loading) return <LoadingState label="Loading marketplace" />;
-  if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<><Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link><p style={{ marginTop: 12 }}><Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="text-link">Sign in</Link></p></>}>Sign up with your UC Davis email to browse furniture and connect with other Aggies.</EmptyState>;
+  if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<><Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link><p style={{ marginTop: 12 }}><Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="text-link">Sign in</Link></p></>}>Sign in with your UC Davis Google account to browse furniture and connect with other Aggies.</EmptyState>;
   return children;
 }

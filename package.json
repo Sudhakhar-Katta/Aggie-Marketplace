@@ -10,19 +10,23 @@
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "check:env": "node scripts/check-env.mjs",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/trust.test.ts tests/trust-events.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/trust.test.ts tests/trust-events.test.ts tests/trust-route.test.ts tests/listing-suggestions.test.ts tests/price-record.test.ts tests/price-suggestions.test.ts tests/photo-test.test.ts tests/access.test.ts tests/lock-account.test.mjs tests/session-check.test.mjs",
     "test:preferences:integration": "node --experimental-strip-types --test tests/preferences.integration.test.ts",
     "test:e2e": "playwright test",
-    "test:rules": "node --test tests/rules.test.mjs"
+    "test:rules": "node --test tests/rules.test.mjs",
+    "test:signin:emulator": "node --experimental-strip-types --test tests/google-signin-route.emulator.test.ts tests/signin-tokens.emulator.test.ts",
+    "test:ops:emulator": "node --test tests/lock-account.emulator.test.mjs tests/session-check.emulator.test.mjs",
+    "lock-account": "node scripts/lock-account.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.9.0",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
+    "google-auth-library": "^11.3.4",
     "motion": "latest",
     "next": "latest",
     "react": "latest",
-    "react-dom": "latest",
-    "resend": "^6.38.1"
+    "react-dom": "latest"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "latest",

@@ -15,6 +15,8 @@ export interface Listing {
   price: number;
   category: Category;
   condition: Condition;
+  /** Set only when the condition is Claude's estimate from the photos. Missing when the seller chose it. */
+  conditionSource?: "ai-estimate";
   area: string;
   dimensions: string;
   imageUrls: string[];
@@ -36,7 +38,21 @@ export function afterReport(listing: Pick<Listing, "hidden" | "reportCount">): P
   const reportCount = listing.reportCount + 1;
   return { reportCount, hidden: listing.hidden || reportCount >= REPORTS_TO_HIDE };
 }
-export type ListingInput = Pick<Listing, "title" | "description" | "price" | "category" | "condition" | "area" | "dimensions">;
+export type ListingInput = Pick<Listing, "title" | "description" | "price" | "category" | "condition" | "conditionSource" | "area" | "dimensions">;
+/** Shown to buyers wherever an AI-estimated condition appears. */
+export const AI_CONDITION_NOTE = "AI estimate: confirm condition with the seller";
+/** The form's condition choice: not chosen yet, the seller's own rating, or Claude's estimate. */
+export type ConditionChoice = "" | Condition | "ai-estimate";
+/** Turns the form's choice into saved fields, or null if there's nothing to save yet. */
+export function resolveCondition(choice: ConditionChoice, estimate?: Condition): Pick<ListingInput, "condition" | "conditionSource"> | null {
+  if (choice === "ai-estimate") return estimate ? { condition: estimate, conditionSource: "ai-estimate" } : null;
+  return choice ? { condition: choice } : null;
+}
+/** Keeps the AI flag only if this save includes it. Otherwise, the field is left out, because Firestore rejects undefined. */
+export function withConditionSource(listing: Listing, input: ListingInput): Listing {
+  const { conditionSource: ignored, ...rest } = listing; void ignored;
+  return input.conditionSource ? { ...rest, conditionSource: input.conditionSource } : rest;
+}
 export interface ShoppingFilters {
   category: string;
   maxPrice: number | null;
@@ -102,13 +118,13 @@ export interface Conversation {
   failedMeetup?: FailedMeetup | null;
 }
 export interface Message { id: string; senderId: string; text: string; createdAt: number }
-/** Exact @ucdavis.edu address (case-insensitive, surrounding spaces ignored). Subdomains and look-alikes are rejected. */
-export function isUcDavisEmail(email: string | null | undefined): boolean {
-  return typeof email === "string" && /^[^\s@]+@ucdavis\.edu$/i.test(email.trim());
-}
-/** Product decision: a UC Davis-format email is enough to be a member — email verification is off. */
-export function isStudent(email: string | null | undefined): boolean {
-  return isUcDavisEmail(email);
+/**
+ * `demoExchanges/{listingId}`: a made-up chat for a sold demo listing, written only by the server (Admin SDK).
+ * Messages stay in this array, never in a `messages` subcollection, so the trust chat monitor never reads them.
+ */
+export interface DemoExchange {
+  listingId: string; buyerName: string; sellerName: string; completedAt: number;
+  messages: { from: "buyer" | "seller"; text: string; createdAt: number }[];
 }
 export function priceLabel(price: number): string {
   return price === 0 ? "Free" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: price % 1 ? 2 : 0 }).format(price);
@@ -123,22 +139,29 @@ export function validateListing(input: ListingInput): string | null {
   if (!input.dimensions.trim() || input.dimensions.length > 100) return "Add item dimensions (up to 100 characters).";
   return null;
 }
+/** Checked when saving, and before photos are sent to Claude. */
+export function validatePhotos(files: Pick<File, "type" | "size">[], hasSavedPhotos: boolean): string | null {
+  if (files.length > 4 || files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) return "Use up to four JPG, PNG, or WebP photos, each under 5 MB.";
+  if (!files.length && !hasSavedPhotos) return "Add at least one photo of your furniture.";
+  return null;
+}
 export function filterPriceError(filters: Pick<ShoppingFilters, 'minPrice' | 'maxPrice'>): string | null {
   if ([filters.minPrice, filters.maxPrice].some(value => value != null && (!Number.isFinite(value) || value < 0 || value > 10000))) return 'Enter a price between $0 and $10,000.';
   if (filters.minPrice != null && filters.maxPrice != null && filters.minPrice > filters.maxPrice) return 'Minimum price must not exceed maximum price.';
   return null;
 }
-export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters): boolean {
-  return !filterPriceError(filters) && item.status === 'available' && !item.hidden
+/** `soldExamples`: Browse only. Sold listings with these IDs (the ones with a `demoExchanges` doc) still match. */
+export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters, soldExamples?: ReadonlySet<string>): boolean {
+  return !filterPriceError(filters) && (item.status === 'available' || (item.status === 'sold' && !!soldExamples?.has(item.id))) && !item.hidden
     && (filters.category === 'All furniture' || item.category === filters.category)
     && (filters.minPrice == null || item.price >= filters.minPrice)
     && (filters.maxPrice === null || item.price <= filters.maxPrice)
     && (!filters.condition || item.condition === filters.condition)
     && (!filters.area || item.area === filters.area);
 }
-export function filterListings(listings: Listing[], filters: Filters, saved: string[] = []): Listing[] {
+export function filterListings(listings: Listing[], filters: Filters, saved: string[] = [], soldExamples?: ReadonlySet<string>): Listing[] {
   const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const results = listings.filter(item => matchesShoppingFilters(item, filters)
+  const results = listings.filter(item => matchesShoppingFilters(item, filters, soldExamples)
     && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
   );
   const preferred = new Set(listings.filter(item => saved.includes(item.id)).map(item => item.category));
@@ -148,6 +171,11 @@ export function filterListings(listings: Listing[], filters: Filters, saved: str
     if (filters.sort === "newest") return b.createdAt - a.createdAt;
     return Number(preferred.has(b.category)) - Number(preferred.has(a.category)) || a.price - b.price || b.createdAt - a.createdAt;
   });
+}
+/** What Browse and /saved show: no blocked sellers' listings, plus sold listings that have an example chat. */
+export function browseListings(listings: Listing[], filters: Filters, options: { saved: string[]; blocked: string[]; savedOnly?: boolean; soldExamples: ReadonlySet<string> }): Listing[] {
+  const { saved, blocked, savedOnly = false, soldExamples } = options;
+  return filterListings(listings.filter(item => !blocked.includes(item.ownerId) && (!savedOnly || saved.includes(item.id))), filters, saved, soldExamples);
 }
 export function canTransition(status: RequestStatus, next: RequestStatus, role: "buyer" | "seller"): boolean {
   // Accepted exchanges complete only through the two-party confirmation flow.

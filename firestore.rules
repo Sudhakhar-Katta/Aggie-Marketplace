@@ -2,9 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function student() {
-      // Email verification is off by product decision: a UC Davis-format address is enough.
+      // UC Davis Google is the only way in: the sign-in must come from our server (/api/auth/google), which marks
+      // each sign-in it creates with ucdavis: true. Both parts matter: a permanent ucdavis claim on a password or
+      // Google account fails the sign-in type. Keep in step with hasUcDavisAccess() in src/lib/access.ts.
       return request.auth != null
-        && request.auth.token.email.lower().matches('^[^@]+@ucdavis[.]edu$');
+        && request.auth.token.firebase.sign_in_provider == 'custom'
+        && request.auth.token.ucdavis == true;
     }
     function self(uid) { return student() && request.auth.uid == uid; }
     // Moderators: create admins/{uid} by hand in the Firebase console. Students can never write it.
@@ -14,7 +17,7 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/users/$(b)/blocks/$(a));
     }
     function validListing(data) {
-      return data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'createdAt', 'acceptedConversationId', 'hidden', 'reportCount'])
+      return data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'createdAt', 'acceptedConversationId', 'hidden', 'reportCount', 'conditionSource'])
         && data.hidden is bool && data.reportCount is int && data.reportCount >= 0
         && data.ownerId is string && data.ownerName is string && data.ownerName.size() > 0 && data.ownerName.size() <= 100
         && data.title is string && data.title.size() >= 5 && data.title.size() <= 100
@@ -22,6 +25,8 @@ service cloud.firestore {
         && data.price is number && data.price >= 0 && data.price <= 10000
         && data.category in ['Seating', 'Desks & tables', 'Beds', 'Storage', 'Lighting']
         && data.condition in ['Like new', 'Good', 'Fair']
+        // Optional. Only set when the condition is an AI estimate. Keep this while any listing has the field, or updates to it will fail.
+        && data.get('conditionSource', 'ai-estimate') == 'ai-estimate'
         && data.area in ['Central Davis', 'North Davis', 'South Davis', 'West Davis', 'On campus']
         && data.dimensions is string && data.dimensions.size() > 0 && data.dimensions.size() <= 100
         && data.imageUrls is list && data.imageUrls.size() >= 1 && data.imageUrls.size() <= 4
@@ -34,7 +39,7 @@ service cloud.firestore {
     function ownerListingUpdate(id) {
       let next = request.resource.data;
       return self(resource.data.ownerId)
-        && next.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'price', 'category', 'condition', 'area', 'dimensions', 'imageUrls', 'status', 'acceptedConversationId'])
+        && next.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'price', 'category', 'condition', 'conditionSource', 'area', 'dimensions', 'imageUrls', 'status', 'acceptedConversationId'])
         && (
           (next.status == resource.data.status && !next.diff(resource.data).affectedKeys().hasAny(['acceptedConversationId']))
           || (resource.data.status == 'available' && next.status == 'sold' && !next.diff(resource.data).affectedKeys().hasAny(['acceptedConversationId']))
@@ -43,7 +48,10 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.requestStatus == 'accepted'
             && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.listingId == id
             && getAfter(/databases/$(database)/documents/conversations/$(next.acceptedConversationId)).data.sellerId == request.auth.uid)
-        );
+        )
+        // The condition and its source can't change once an item is reserved or sold, or in the update that reserves or sells it.
+        && ((resource.data.status == 'available' && next.status == 'available')
+          || !next.diff(resource.data).affectedKeys().hasAny(['condition', 'conditionSource']));
     }
     function hasConfirmation(data, key) { return data.get(key, null) is timestamp; }
     function purchaseListingUpdate(id) {
@@ -88,7 +96,9 @@ service cloud.firestore {
     match /listings/{id} {
       // Hidden (reported) listings are visible only to their owner and admins. Browse queries must filter hidden == false.
       allow read: if student() && (resource.data.hidden == false || resource.data.ownerId == request.auth.uid || admin());
-      allow create: if student() && validListing(request.resource.data)
+      // Chat and trust event IDs include the listing ID and must fit Firestore's 1,500-byte limit. Only new listings
+      // are checked, so an existing listing with a longer ID can still be updated.
+      allow create: if student() && id.size() <= 128 && validListing(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'available'
         && request.resource.data.hidden == false && request.resource.data.reportCount == 0
         && !request.resource.data.keys().hasAny(['acceptedConversationId']);
@@ -271,8 +281,12 @@ service cloud.firestore {
       match /messages/{messageId} {
         function parent() { return get(/databases/$(database)/documents/conversations/$(id)).data; }
         allow read: if student() && request.auth.uid in parent().participantIds;
-        allow create: if student() && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
-          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+        // Chat flag IDs include the message ID and must fit Firestore's 1,500-byte limit.
+        allow create: if student() && messageId.size() <= 128
+          && request.auth.uid in parent().participantIds && unblocked(parent().buyerId, parent().sellerId)
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt', 'sentAt'])
+          // The chat monitor uses sentAt to find new messages. createdAt comes from the sender's browser, so it can be wrong or faked.
+          && request.resource.data.sentAt == request.time
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
           // Pickup only: no shipping/delivery requests. Must match shippingRulesPattern in src/lib/domain.ts.
@@ -280,6 +294,12 @@ service cloud.firestore {
           && request.resource.data.createdAt is number;
         allow update, delete: if false;
       }
+    }
+    // Made-up example chats for sold demo listings, written only by the server (Admin SDK). Kept apart from real
+    // conversations, which stay participant-only; messages are an array in the doc, never a messages subcollection.
+    match /demoExchanges/{listingId} {
+      allow get, list: if student();
+      allow write: if false;
     }
     match /reports/{id} {
       function reported() { return /databases/$(database)/documents/listings/$(request.resource.data.listingId); }

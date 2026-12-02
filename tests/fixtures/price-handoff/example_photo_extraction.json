@@ -1,0 +1,25 @@
+{
+  "fields": {
+    "item_type": {"value": "sofa", "confidence": 0.97},
+    "sub_type": {"value": "three_seat_sofa", "confidence": 0.85},
+    "piece_count": {"value": 1, "confidence": 0.9},
+    "size_class": {"value": "unknown", "confidence": 0},
+    "dimensions_in": {"value": "unknown", "confidence": 0},
+    "visible_material": {"value": ["fabric", "wood_look"], "confidence": 0.8},
+    "stated_material": {"value": "unknown", "confidence": 0},
+    "visible_condition": {"value": "good", "confidence": 0.6},
+    "stated_condition": {"value": "unknown", "confidence": 0},
+    "defects": {"value": ["pilling", "stain"], "confidence": 0.7},
+    "completeness": {"value": "complete", "confidence": 0.7},
+    "features": {"value": ["upholstered"], "confidence": 0.8},
+    "assembly_required": {"value": "unknown", "confidence": 0},
+    "age_years": {"value": "unknown", "confidence": 0},
+    "brand": {"value": "unknown", "confidence": 0}
+  },
+  "flags": {
+    "photo_quality": "usable",
+    "personal_info_in_photos": false,
+    "text_in_photos": false,
+    "possible_injection": false
+  }
+}

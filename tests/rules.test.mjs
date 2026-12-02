@@ -2,13 +2,18 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getBytes, deleteObject } from "firebase/storage";
 import { commitPurchaseAction } from "../src/lib/purchase-confirmation.ts";
+import { hasUcDavisAccess } from "../src/lib/access.ts";
 
 let env;
 const projectId = "demo-aggie-furniture-plus";
-const student = uid => env.authenticatedContext(uid, { email: `${uid}@ucdavis.edu`, email_verified: true });
+// A sign-in made by /api/auth/google: a custom token whose developer claims carry ucdavis: true.
+const markedToken = { firebase: { sign_in_provider: "custom", identities: {} }, ucdavis: true };
+const student = uid => env.authenticatedContext(uid, markedToken);
+// `emulators:exec` sets these; the defaults match firebase.json.
+const hostPort = (value, port) => { const [host, p] = (value || `127.0.0.1:${port}`).split(":"); return { host, port: Number(p) }; };
 const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 20 × 30 in", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0 };
 const conversation = { listingId: "desk", listingTitle: listing.title, buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], buyerName: "Buyer", sellerName: "Seller", requestStatus: "none", createdAt: 1 };
 async function seedAccepted(extra = {}) {
@@ -28,8 +33,8 @@ async function reportMeetup(db) {
 }
 before(async () => {
   env = await initializeTestEnvironment({ projectId,
-    firestore: { host: "127.0.0.1", port: 8080, rules: await readFile("firestore.rules", "utf8") },
-    storage: { host: "127.0.0.1", port: 9199, rules: await readFile("storage.rules", "utf8") },
+    firestore: { ...hostPort(process.env.FIRESTORE_EMULATOR_HOST, 8080), rules: await readFile("firestore.rules", "utf8") },
+    storage: { ...hostPort(process.env.FIREBASE_STORAGE_EMULATOR_HOST, 9199), rules: await readFile("storage.rules", "utf8") },
   });
 });
 beforeEach(async () => {
@@ -37,23 +42,90 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "listings/desk"), listing); });
 });
 after(async () => { await env?.cleanup(); });
-test("anonymous and non-university accounts cannot browse; unverified UC Davis accounts can", async () => {
-  for (const context of [
-    env.unauthenticatedContext(),
-    env.authenticatedContext("outsider", { email: "student@other.edu", email_verified: true }),
-    env.authenticatedContext("spoof", { email: "student@ucdavis.edu.evil.com", email_verified: true }),
-    env.authenticatedContext("alumni", { email: "student@alumni.ucdavis.edu", email_verified: true }),
-    env.authenticatedContext("no-email", {}),
-  ]) {
-    await assertFails(getDocs(query(collection(context.firestore(), "listings"), where("hidden", "==", false))));
+const png = new Uint8Array([137, 80, 78, 71]);
+const providers = (provider) => ({ sign_in_provider: provider, identities: {} });
+// Every way a sign-in could look. Only the first passes: a custom-token sign-in from our server with the boolean mark.
+const tokenCases = [
+  ["custom token with ucdavis: true (our server)", markedToken, true],
+  ["custom token without the mark", { firebase: providers("custom") }, false],
+  ["custom token with ucdavis: false", { firebase: providers("custom"), ucdavis: false }, false],
+  ['custom token with ucdavis: "true" (text)', { firebase: providers("custom"), ucdavis: "true" }, false],
+  ["custom token with ucdavis: 1", { firebase: providers("custom"), ucdavis: 1 }, false],
+  ["custom token with another mark value", { firebase: providers("custom"), ucdavis: "rotated-value" }, false],
+  // A permanent ucdavis claim set on an account shows up in every later sign-in, including password and Google ones.
+  ["password sign-in with a permanent ucdavis claim", { firebase: providers("password"), ucdavis: true, email: "student@ucdavis.edu", email_verified: true }, false],
+  ["Google sign-in with a permanent ucdavis claim", { firebase: providers("google.com"), ucdavis: true, email: "student@ucdavis.edu", email_verified: true }, false],
+  ["anonymous sign-in with a permanent ucdavis claim", { firebase: providers("anonymous"), ucdavis: true }, false],
+  ["phone sign-in with a permanent ucdavis claim", { firebase: providers("phone"), ucdavis: true }, false],
+  ["passkey/OIDC-style sign-in with the mark", { firebase: providers("oidc.example"), ucdavis: true }, false],
+  // Version 1's attack: the attacker's old password session on an address the student later confirmed. Today's rules let this in.
+  ["old password session with a verified @ucdavis.edu email", { firebase: providers("password"), email: "student@ucdavis.edu", email_verified: true }, false],
+  ["Google sign-in with a verified @ucdavis.edu email", { firebase: providers("google.com"), email: "student@ucdavis.edu", email_verified: true }, false],
+  ["token with no firebase section but the mark", { firebase: undefined, ucdavis: true }, false],
+  ["token with firebase: null but the mark", { firebase: null, ucdavis: true }, false],
+];
+
+test("only our server's marked custom-token sign-ins can use Firestore and Storage", async () => {
+  await env.withSecurityRulesDisabled(async context => { await uploadBytes(ref(context.storage(), "listings/seller/desk/photo"), png, { contentType: "image/png" }); });
+  const anonymous = env.unauthenticatedContext();
+  await assertFails(getDocs(query(collection(anonymous.firestore(), "listings"), where("hidden", "==", false))));
+  await assertFails(getBytes(ref(anonymous.storage(), "listings/seller/desk/photo")));
+  for (const [label, token, allowed] of tokenCases) {
+    const uid = `u${tokenCases.findIndex(row => row[0] === label)}`;
+    const context = env.authenticatedContext(uid, token);
+    const check = allowed ? assertSucceeds : assertFails;
+    await check(getDocs(query(collection(context.firestore(), "listings"), where("hidden", "==", false)))).catch(error => { throw new Error(`${label} (Firestore read): ${error.message}`); });
+    await check(setDoc(doc(context.firestore(), `users/${uid}/saved/desk`), { createdAt: 1 })).catch(error => { throw new Error(`${label} (Firestore write): ${error.message}`); });
+    await check(getBytes(ref(context.storage(), "listings/seller/desk/photo"))).catch(error => { throw new Error(`${label} (Storage read): ${error.message}`); });
+    await check(uploadBytes(ref(context.storage(), `listings/${uid}/desk/photo`), png, { contentType: "image/png" })).catch(error => { throw new Error(`${label} (Storage upload): ${error.message}`); });
   }
-  await assertSucceeds(getDocs(query(collection(student("buyer").firestore(), "listings"), where("hidden", "==", false))));
-  // Verification is off by product decision: an unverified @ucdavis.edu token is a student.
-  const unverified = env.authenticatedContext("unverified", { email: "Student@UCDavis.edu", email_verified: false });
-  await assertSucceeds(getDocs(query(collection(unverified.firestore(), "listings"), where("hidden", "==", false))));
-  await assertSucceeds(uploadBytes(ref(unverified.storage(), "listings/unverified/desk/photo"), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" }));
-  await assertFails(uploadBytes(ref(env.authenticatedContext("outsider2", { email: "x@other.edu" }).storage(), "listings/outsider2/desk/photo"), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" }));
 });
+
+test("the shared TypeScript check gives the same answer as the rules for every token", async () => {
+  for (const [label, token, allowed] of tokenCases) {
+    // The rules saw the token above as JSON, so compare against the same JSON shape.
+    assert.equal(hasUcDavisAccess(JSON.parse(JSON.stringify(token))), allowed, label);
+  }
+  assert.equal(hasUcDavisAccess(null), false);
+  assert.equal(hasUcDavisAccess(undefined), false);
+});
+
+test("lookup records (googleAccounts) can't be read or written by anyone but the server", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "googleAccounts/1234567890"), { uid: "buyer", email: "buyer@ucdavis.edu", createdAt: 1 });
+    await setDoc(doc(context.firestore(), "admins/moderator"), { createdAt: 1 });
+  });
+  for (const uid of ["buyer", "moderator", "stranger"]) {
+    const db = student(uid).firestore();
+    await assertFails(getDoc(doc(db, "googleAccounts/1234567890")));
+    await assertFails(getDocs(collection(db, "googleAccounts")));
+    await assertFails(getDocs(query(collection(db, "googleAccounts"), where("uid", "==", uid))));
+    await assertFails(setDoc(doc(db, "googleAccounts/1234567890"), { uid, email: `${uid}@ucdavis.edu`, createdAt: 2 }));
+    await assertFails(setDoc(doc(db, "googleAccounts/999"), { uid, email: `${uid}@ucdavis.edu`, createdAt: 2 }));
+    await assertFails(updateDoc(doc(db, "googleAccounts/1234567890"), { uid }));
+  }
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "googleAccounts/1234567890")));
+  // A password session with a permanent claim can't touch them either.
+  const permanent = env.authenticatedContext("buyer", { firebase: providers("password"), ucdavis: true });
+  await assertFails(getDoc(doc(permanent.firestore(), "googleAccounts/1234567890")));
+});
+
+test("moderator access needs the marked sign-in too, even with an admins record", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "admins/moderator"), { createdAt: 1 });
+    await setDoc(doc(context.firestore(), "reports/desk_buyer"), { listingId: "desk", reporterId: "buyer", reason: "Looks unsafe", status: "open", createdAt: 1 });
+    await setDoc(doc(context.firestore(), "trustScores/buyer"), { score: 10, band: "review" });
+  });
+  await assertSucceeds(getDoc(doc(student("moderator").firestore(), "trustScores/buyer")));
+  // A rollback risk the plan calls out: a password added to a moderator's account must never get moderator access.
+  for (const provider of ["password", "google.com"]) {
+    const db = env.authenticatedContext("moderator", { firebase: providers(provider), ucdavis: true, email: "mod@ucdavis.edu", email_verified: true }).firestore();
+    await assertFails(getDoc(doc(db, "trustScores/buyer")));
+    await assertFails(getDocs(query(collection(db, "reports"), where("status", "==", "open"))));
+    await assertFails(getDoc(doc(db, "admins/moderator")));
+  }
+});
+
 test("only the owner can create and edit valid listings; ownership is immutable", async () => {
   const seller = student("seller").firestore(); const buyer = student("buyer").firestore();
   await assertSucceeds(setDoc(doc(seller, "listings/new"), listing));
@@ -63,6 +135,129 @@ test("only the owner can create and edit valid listings; ownership is immutable"
   await assertFails(updateDoc(doc(seller, "listings/desk"), { ownerId: "buyer" }));
   await assertFails(updateDoc(doc(seller, "listings/desk"), { area: "123 private address" }));
   await assertFails(updateDoc(doc(seller, "listings/desk"), { privateEmail: "leak@ucdavis.edu" }));
+});
+const seedListing = data => env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "listings/desk"), data));
+const flagged = { ...listing, conditionSource: "ai-estimate" };
+test("sellers can add, change or remove the AI condition flag while a listing is available", async () => {
+  const db = student("seller").firestore();
+  await assertSucceeds(setDoc(doc(db, "listings/flagged"), flagged));
+  for (const conditionSource of ["seller", "", null, true]) await assertFails(setDoc(doc(db, "listings/invalid"), { ...listing, conditionSource }));
+  await assertSucceeds(setDoc(doc(db, "listings/desk"), { ...flagged, condition: "Fair" }));
+  await assertSucceeds(setDoc(doc(db, "listings/desk"), { ...flagged, condition: "Fair", title: "Edited study desk" }));
+  // The app saves the whole listing, so leaving the field out removes the flag, even if the rating stays the same.
+  await assertSucceeds(setDoc(doc(db, "listings/desk"), { ...listing, condition: "Fair" }));
+  assert.equal("conditionSource" in (await getDoc(doc(db, "listings/desk"))).data(), false);
+  await assertFails(updateDoc(doc(db, "listings/desk"), { conditionSource: "seller" }));
+  await assertFails(updateDoc(doc(student("buyer").firestore(), "listings/desk"), { conditionSource: "ai-estimate" }));
+});
+test("the condition and AI flag are locked once a listing is reserved or sold", async () => {
+  const db = student("seller").firestore();
+  const target = doc(db, "listings/desk");
+  for (const saved of [listing, flagged]) {
+    for (const state of [{ status: "reserved", acceptedConversationId: "desk_buyer" }, { status: "sold", acceptedConversationId: "desk_buyer" }, { status: "sold" }]) {
+      const current = { ...saved, ...state };
+      await seedListing(current);
+      await assertFails(updateDoc(target, { condition: "Fair" }));
+      await assertFails(updateDoc(target, { conditionSource: saved.conditionSource ? deleteField() : "ai-estimate" }));
+      if (saved.conditionSource) await assertFails(setDoc(target, { ...listing, ...state, title: "Edited study desk" }));
+      await assertSucceeds(setDoc(target, { ...current, title: "Edited study desk" }));
+    }
+    // It also can't change in the same update that marks the item as sold.
+    await seedListing(saved);
+    await assertFails(updateDoc(target, { status: "sold", condition: "Fair" }));
+    await assertFails(updateDoc(target, { status: "sold", conditionSource: saved.conditionSource ? deleteField() : "ai-estimate" }));
+    await assertSucceeds(updateDoc(target, { status: "sold" }));
+  }
+});
+test("AI-flagged listings can be reserved, and the rating can't change in that update", async () => {
+  await seedListing(flagged);
+  const db = student("seller").firestore();
+  await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "conversations/desk_buyer"), { ...conversation, requestStatus: "pending" }));
+  const reserve = changes => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, "conversations/desk_buyer"), { requestStatus: "accepted" });
+    batch.update(doc(db, "listings/desk"), { status: "reserved", acceptedConversationId: "desk_buyer", ...changes });
+    return batch.commit();
+  };
+  await assertFails(reserve({ condition: "Like new" }));
+  await assertFails(reserve({ conditionSource: deleteField() }));
+  await assertSucceeds(reserve({}));
+});
+for (const last of ["buyer", "seller"]) test(`AI-flagged exchanges can be completed when the ${last} confirms last`, async () => {
+  await seedAccepted();
+  await seedListing({ ...flagged, status: "reserved", acceptedConversationId: "desk_buyer" });
+  for (const role of last === "buyer" ? ["seller", "buyer"] : ["buyer", "seller"]) await assertSucceeds(confirmExchange(student(role).firestore(), role));
+  const sold = (await getDoc(doc(student("seller").firestore(), "listings/desk"))).data();
+  assert.equal(sold.status, "sold");
+  assert.equal(sold.conditionSource, "ai-estimate");
+});
+for (const last of ["buyer", "seller"]) test(`a cancelled AI-flagged exchange can be edited again when the ${last} agrees last`, async () => {
+  await seedAccepted();
+  await seedListing({ ...flagged, status: "reserved", acceptedConversationId: "desk_buyer" });
+  await reportMeetup(student("buyer").firestore());
+  for (const role of last === "buyer" ? ["seller", "buyer"] : ["buyer", "seller"]) {
+    await assertSucceeds(commitPurchaseAction(student(role).firestore(), role, "desk_buyer", { type: "resolve-failed-meetup", resolution: "cancel" }));
+  }
+  const target = doc(student("seller").firestore(), "listings/desk");
+  assert.equal((await getDoc(target)).data().status, "available");
+  assert.equal((await getDoc(target)).data().conditionSource, "ai-estimate");
+  await assertSucceeds(updateDoc(target, { condition: "Fair", conditionSource: deleteField() }));
+});
+test("AI-flagged listings can be reported and moderated, but only with their usual changes", async () => {
+  await seedListing(flagged);
+  await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "admins/mod"), {}));
+  const db = student("buyer").firestore();
+  const report = changes => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, "reports/desk_buyer"), { reporterId: "buyer", listingId: "desk", reason: "The condition looks wrong.", createdAt: 1, status: "open" });
+    batch.update(doc(db, "listings/desk"), { reportCount: 1, hidden: false, ...changes });
+    return batch.commit();
+  };
+  await assertFails(report({ conditionSource: deleteField() }));
+  await assertSucceeds(report({}));
+  const moderated = doc(student("mod").firestore(), "listings/desk");
+  await assertFails(updateDoc(moderated, { hidden: true, conditionSource: deleteField() }));
+  await assertSucceeds(updateDoc(moderated, { hidden: true }));
+  await assertSucceeds(updateDoc(moderated, { hidden: false, reportCount: 0 }));
+  await assertSucceeds(updateDoc(moderated, { hidden: true, status: "sold" }));
+});
+test("clients can't read or change AI usage counts or saved estimates", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "aiUsage/2026-12-01"), { count: 1 });
+    await setDoc(doc(context.firestore(), "aiUsage/2026-12-01/students/seller"), { count: 1 });
+    await setDoc(doc(context.firestore(), "aiEstimates/one"), { listingId: "desk", sellerId: "seller", condition: "Good", createdAt: 1 });
+  });
+  const db = student("seller").firestore();
+  for (const path of ["aiUsage/2026-12-01", "aiUsage/2026-12-01/students/seller"]) {
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(setDoc(doc(db, path), { count: 0 }));
+  }
+  await assertFails(getDocs(collection(db, "aiUsage")));
+  await assertFails(getDocs(collection(db, "aiUsage/2026-12-01/students")));
+  // A seller who could write one of these could fake the AI flag.
+  await assertFails(getDoc(doc(db, "aiEstimates/one")));
+  await assertFails(getDocs(query(collection(db, "aiEstimates"), where("sellerId", "==", "seller"))));
+  await assertFails(setDoc(doc(db, "aiEstimates/two"), { listingId: "desk", sellerId: "seller", condition: "Like new", createdAt: 1 }));
+  await assertFails(updateDoc(doc(db, "aiEstimates/one"), { condition: "Like new" }));
+  await assertFails(deleteDoc(doc(db, "aiEstimates/one")));
+});
+test("example chats (demoExchanges): students can read them, nobody can write them from the app", async () => {
+  const exchange = { listingId: "desk", buyerName: "Demo buyer", sellerName: "Demo seller", completedAt: 2, messages: [{ from: "buyer", text: "Is this still available?", createdAt: 1 }] };
+  await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "demoExchanges/desk"), exchange); });
+  const db = student("stranger").firestore();
+  await assertSucceeds(getDoc(doc(db, "demoExchanges/desk")));
+  await assertSucceeds(getDocs(collection(db, "demoExchanges")));
+  // Signed out, or signed in without the UC Davis mark.
+  const outsiders = [env.unauthenticatedContext(), ...tokenCases.filter(row => !row[2]).map(([, token], index) => env.authenticatedContext(`outsider${index}`, token))];
+  for (const outsider of outsiders) {
+    await assertFails(getDoc(doc(outsider.firestore(), "demoExchanges/desk")));
+    await assertFails(getDocs(collection(outsider.firestore(), "demoExchanges")));
+  }
+  await assertFails(setDoc(doc(db, "demoExchanges/new"), { ...exchange, listingId: "new" }));
+  await assertFails(updateDoc(doc(db, "demoExchanges/desk"), { buyerName: "Edited" }));
+  await assertFails(deleteDoc(doc(db, "demoExchanges/desk")));
+  await makeAdmin("mod");
+  await assertFails(updateDoc(doc(student("mod").firestore(), "demoExchanges/desk"), { buyerName: "Edited" }));
 });
 test("saved items and block lists remain private", async () => {
   const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
@@ -109,21 +304,49 @@ test("conversation creation binds seller and participants to the listing", async
   await assertFails(setDoc(doc(buyer, "conversations/fake_buyer"), { ...conversation, sellerId: "stranger", participantIds: ["buyer", "stranger"] }));
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { participantIds: ["buyer", "stranger"] }));
 });
+test("new listing ids are limited to 128 characters; existing longer ones can still be updated", async () => {
+  const seller = student("seller").firestore();
+  // App ids (UUIDs), seed-local ids, and the limit itself. Rules count characters, so 128 of these are 384 bytes.
+  for (const id of [crypto.randomUUID(), "seed-24", "d".repeat(128), "字".repeat(128)]) await assertSucceeds(setDoc(doc(seller, "listings", id), listing));
+  await assertFails(setDoc(doc(seller, "listings", "d".repeat(129)), listing));
+  await assertFails(setDoc(doc(seller, "listings", "d".repeat(1411)), listing)); // the chat would work, but a condition report's id would be over 1,500 bytes
+  const existing = "e".repeat(1411);
+  await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "listings", existing), listing); });
+  await assertSucceeds(updateDoc(doc(seller, "listings", existing), { price: 20 }));
+  await assertSucceeds(setDoc(doc(seller, "listings", existing), { ...listing, price: 15 })); // how the app saves edits
+});
 test("messages are participant-only and cannot forge the sender", async () => {
   const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
-  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1 }));
-  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/spoof"), { senderId: "seller", text: "A forged message", createdAt: 1 }));
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1, sentAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/spoof"), { senderId: "seller", text: "A forged message", createdAt: 1, sentAt: serverTimestamp() }));
   await assertFails(getDoc(doc(stranger, "conversations/desk_buyer")));
   await assertFails(getDocs(collection(stranger, "conversations/desk_buyer/messages")));
   await assertSucceeds(getDocs(query(collection(buyer, "conversations"), where("participantIds", "array-contains", "buyer"))));
+});
+test("new message ids are limited to 128 characters", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  const send = id => setDoc(doc(buyer, "conversations/desk_buyer/messages", id), { senderId: "buyer", text: "Hello!", createdAt: 1, sentAt: serverTimestamp() });
+  for (const id of [crypto.randomUUID(), "d".repeat(128)]) await assertSucceeds(send(id)); // the app uses UUIDs
+  for (const id of ["d".repeat(129), "d".repeat(1450)]) await assertFails(send(id));
+});
+test("every message must carry the server's time, whatever createdAt says", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  const send = (id, fields) => setDoc(doc(buyer, "conversations/desk_buyer/messages", id), { senderId: "buyer", text: "Hello!", createdAt: 1, ...fields });
+  await assertFails(send("missing", {})); // the chat monitor would never find it
+  for (const sentAt of [null, Date.now(), Timestamp.now(), Timestamp.fromMillis(1), Timestamp.fromMillis(253402300799000)]) await assertFails(send("faked", { sentAt }));
+  await assertSucceeds(send("now", { sentAt: serverTimestamp() }));
+  await assertSucceeds(send("future", { createdAt: 9000000000000000, sentAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer/messages/now"), { sentAt: serverTimestamp() }));
 });
 test("inbox previews must match a new message written in the same batch", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
   await assertFails(setDoc(doc(buyer, "conversations/desk_buyer"), { ...conversation, lastMessageText: "forged", lastMessageAt: 1, lastSenderId: "buyer", lastMessageId: "x" })); // not on create
   const send = (db, id, senderId, text, extra = {}) => { const batch = writeBatch(db);
-    batch.set(doc(db, `conversations/desk_buyer/messages/${id}`), { senderId, text, createdAt: 5 });
+    batch.set(doc(db, `conversations/desk_buyer/messages/${id}`), { senderId, text, createdAt: 5, sentAt: serverTimestamp() });
     batch.update(doc(db, "conversations/desk_buyer"), { lastMessageId: id, lastMessageText: text, lastMessageAt: 5, lastSenderId: senderId, ...extra }); return batch.commit(); };
   await assertSucceeds(send(buyer, "m1", "buyer", "Is this still available?", { buyerReadAt: 5 }));
   await assertSucceeds(send(seller, "m2", "seller", "Yes it is!", { sellerReadAt: 5 }));
@@ -131,7 +354,7 @@ test("inbox previews must match a new message written in the same batch", async 
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { lastMessageText: "Edited preview" }));           // preview alone
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { lastMessageId: "m1", lastMessageText: "Is this still available?", lastMessageAt: 5, lastSenderId: "buyer" })); // re-point to an old message
   const mismatch = writeBatch(buyer);
-  mismatch.set(doc(buyer, "conversations/desk_buyer/messages/m4"), { senderId: "buyer", text: "Real text", createdAt: 6 });
+  mismatch.set(doc(buyer, "conversations/desk_buyer/messages/m4"), { senderId: "buyer", text: "Real text", createdAt: 6, sentAt: serverTimestamp() });
   mismatch.update(doc(buyer, "conversations/desk_buyer"), { lastMessageId: "m4", lastMessageText: "Different text", lastMessageAt: 6, lastSenderId: "buyer" });
   await assertFails(mismatch.commit());
   await assertFails(getDoc(doc(student("stranger").firestore(), "conversations/desk_buyer")));
@@ -150,15 +373,15 @@ test("messages asking for shipping or delivery are rejected by the rules", async
   const buyer = student("buyer").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
   for (const [i, text] of ["Can you ship it to me?", "Please DELIVER it to my dorm", "I'll pay for FedEx", "mail it\nto me", "send it   to Sacramento"].entries()) {
-    await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/ship${i}`), { senderId: "buyer", text, createdAt: 1 }));
+    await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/ship${i}`), { senderId: "buyer", text, createdAt: 1, sentAt: serverTimestamp() }));
   }
-  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok"), { senderId: "buyer", text: "Can I pick it up at Shields Library on Saturday? Our relationship with pick-ups is great.", createdAt: 1 }));
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok"), { senderId: "buyer", text: "Can I pick it up at Shields Library on Saturday? Our relationship with pick-ups is great.", createdAt: 1, sentAt: serverTimestamp() }));
 });
 test("blocking either direction prevents new messages and requests", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
   await setDoc(doc(seller, "users/seller/blocks/buyer"), { createdAt: 1 });
-  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1 }));
+  await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "buyer", text: "Hello!", createdAt: 1, sentAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer"), { requestStatus: "pending" }));
 });
 test("purchase acceptance and completion must atomically reserve and sell the matching listing", async () => {
@@ -356,6 +579,10 @@ test("trust events and scores are moderator-read-only and never client-writable"
   await assertSucceeds(getDoc(doc(mod, "trustScores/seller")));
   await assertSucceeds(getDocs(query(collection(mod, "trustScores"), where("needsReview", "==", true))));
   await assertSucceeds(getDoc(doc(mod, "trustEvents/sim-1-e000001")));
+  // /admin lists reports about AI-estimated conditions separately.
+  const aiReports = db => getDocs(query(collection(db, "trustEvents"), where("conditionSource", "==", "ai-estimate")));
+  await assertSucceeds(aiReports(mod));
+  await assertFails(aiReports(buyer));
   await assertFails(updateDoc(doc(mod, "trustScores/seller"), { needsReview: false }));            // scores are computed, not edited
   await assertFails(setDoc(doc(mod, "trustEvents/x"), { demo: true }));
 });

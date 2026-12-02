@@ -1,4 +1,6 @@
 // Seeds the LOCAL Firestore emulator with clearly fictional furniture listings owned by two seed accounts.
+// UC Davis Google is the only way to sign in, so the seed accounts have no email or password: to act as one,
+// use the emulator test sign-in on /login or /welcome with its account ID (seed-seller-a or seed-seller-b).
 // Refuses to run unless FIRESTORE_EMULATOR_HOST is set and the project id starts with "demo-",
 // so sample data can never be written to the real aggie-furniture-plus project.
 //
@@ -14,10 +16,9 @@ if (problem) { console.error(`seed:local refused: ${problem}`); process.exit(1);
 const projectId = seedProjectId(process.env);
 
 const sellers = [
-  { uid: "seed-seller-a", email: "seed.seller.a@ucdavis.edu", displayName: "Sample Seller A" },
-  { uid: "seed-seller-b", email: "seed.seller.b@ucdavis.edu", displayName: "Sample Seller B" },
+  { uid: "seed-seller-a", displayName: "Sample Seller A" },
+  { uid: "seed-seller-b", displayName: "Sample Seller B" },
 ];
-const SEED_PASSWORD = "seed-password-12"; // emulator-only account
 
 const areas = ["Central Davis", "North Davis", "South Davis", "West Davis", "On campus"];
 const conditions = ["Like new", "Good", "Fair"];
@@ -41,10 +42,10 @@ const db = getFirestore(app);
 if (process.env.FIREBASE_AUTH_EMULATOR_HOST) {
   const auth = getAuth(app);
   for (const seller of sellers) {
-    try { await auth.createUser({ ...seller, password: SEED_PASSWORD }); }
-    catch (error) { if (error?.code !== "auth/uid-already-exists" && error?.code !== "auth/email-already-exists") throw error; }
+    try { await auth.createUser(seller); }
+    catch (error) { if (error?.code !== "auth/uid-already-exists") throw error; }
   }
-  console.log(`Seed accounts ready in the Auth emulator (password: ${SEED_PASSWORD}).`);
+  console.log("Seed accounts ready in the Auth emulator. Sign in as one with the emulator test sign-in: seed-seller-a or seed-seller-b.");
 } else console.log("FIREBASE_AUTH_EMULATOR_HOST not set: listings are seeded without creating sign-in accounts.");
 
 const now = Date.now();

@@ -1,0 +1,102 @@
+{
+ "schema_version": "0.2",
+ "listing_id": "example-001",
+ "fields": {
+  "item_type": {
+   "value": "sofa",
+   "confidence": 1.0,
+   "source": "both"
+  },
+  "sub_type": {
+   "value": "three_seat_sofa",
+   "confidence": 1.0,
+   "source": "both"
+  },
+  "piece_count": {
+   "value": 1,
+   "confidence": 1.0,
+   "source": "both"
+  },
+  "size_class": {
+   "value": "unknown",
+   "confidence": 0,
+   "source": "none"
+  },
+  "dimensions_in": {
+   "value": {
+    "width": 90,
+    "depth": "unknown",
+    "height": "unknown"
+   },
+   "confidence": 1,
+   "source": "person"
+  },
+  "visible_material": {
+   "value": [
+    "fabric",
+    "wood_look"
+   ],
+   "confidence": 0.8,
+   "source": "photo"
+  },
+  "stated_material": {
+   "value": [
+    "fabric"
+   ],
+   "confidence": 1,
+   "source": "person"
+  },
+  "visible_condition": {
+   "value": "good",
+   "confidence": 0.6,
+   "source": "photo"
+  },
+  "stated_condition": {
+   "value": "like_new",
+   "confidence": 1,
+   "source": "person"
+  },
+  "defects": {
+   "value": [
+    "pilling",
+    "stain"
+   ],
+   "confidence": 0.7,
+   "source": "photo"
+  },
+  "completeness": {
+   "value": "complete",
+   "confidence": 1.0,
+   "source": "both"
+  },
+  "features": {
+   "value": [
+    "upholstered"
+   ],
+   "confidence": 0.8,
+   "source": "photo"
+  },
+  "assembly_required": {
+   "value": "unknown",
+   "confidence": 0,
+   "source": "none"
+  },
+  "age_years": {
+   "value": 3,
+   "confidence": 1,
+   "source": "person"
+  },
+  "brand": {
+   "value": "ikea",
+   "confidence": 1,
+   "source": "person"
+  }
+ },
+ "flags": {
+  "photo_quality": "usable",
+  "personal_info_in_photos": false,
+  "text_in_photos": false,
+  "possible_injection": false,
+  "conflicts": []
+ }
+}

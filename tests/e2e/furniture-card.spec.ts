@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
+import { preferenceKey } from './preference-key';
 
 test('carousel transitions keep the frame stable and honor reduced motion', async ({ page }) => {
   const items = sampleListings.map(item => ({ ...item, id: `fade-${item.id}`, imageUrls: [item.imageUrls[0], '/images/desk.png'] }));
@@ -56,7 +57,7 @@ for (const mode of ['Compare', 'Swipe']) test(`mobile photo swipes navigate in $
   await expect(count).toHaveText('1 / 2');
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scrollBefore);
   await expect(card.locator('h2')).toHaveText(title);
-  const state = await page.evaluate(() => ({ marketplace: JSON.parse(localStorage.getItem('aggie-preview-v1')!), learning: localStorage.getItem('aggie-preferences-v1-preview-student') }));
+  const state = await page.evaluate(key => ({ marketplace: JSON.parse(localStorage.getItem('aggie-preview-v1')!), learning: localStorage.getItem(key) }), await preferenceKey(page));
   expect(state.marketplace.saved).toEqual([]);
   expect(state.marketplace.skipped).toEqual([]);
   expect(state.learning).toBeNull();
@@ -106,6 +107,6 @@ test('card appearance remains intact without the Discover page styling wrapper',
   await expect(card.locator('h2')).toHaveCSS('font-size', '18px');
   await expect(card.locator('.furniture-card-title strong')).toHaveCSS('color', 'rgb(32, 58, 79)');
   await expect(card.locator('.furniture-card-copy p').first()).toHaveCSS('font-size', '14px');
-  await expect(card.locator('.furniture-card-photo img')).toHaveCSS('object-fit', 'cover');
+  await expect(card.locator('.furniture-card-photo img')).toHaveCSS('object-fit', 'contain');
   await card.screenshot({ path: 'test-results/furniture-card-standalone.png' });
 });

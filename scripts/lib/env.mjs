@@ -11,8 +11,8 @@ export const CLIENT = [
 ];
 /** Server-only service account used by /api/preferences (Discover learning). */
 export const SERVER = ["FIREBASE_ADMIN_CLIENT_EMAIL", "FIREBASE_ADMIN_PRIVATE_KEY"];
-/** Optional: only the unused verification-email route reads these (verification is off). */
-export const OPTIONAL = ["RESEND_API_KEY", "RESEND_FROM_EMAIL"];
+/** Public Google OAuth client ID for "Continue with UC Davis Google" (not a secret). Without it only the emulator test sign-in works. */
+export const GOOGLE = ["NEXT_PUBLIC_GOOGLE_CLIENT_ID"];
 /** Only required when pointing the browser/route at local emulators. */
 export const EMULATOR = ["FIREBASE_AUTH_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST"];
 
