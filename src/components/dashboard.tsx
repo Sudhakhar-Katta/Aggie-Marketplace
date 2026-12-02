@@ -155,7 +155,7 @@ export function Dashboard() {
           <Link className="button dashboard-action" href="/sell"><Icon name="plus" size={20} />Sell</Link>
           <Link className="button dashboard-action" href="/welcome?edit=1"><Icon name="user" size={20} />Edit your setup</Link>
         </div>
-        {demo && <p className="field-help" style={{ marginTop: 16 }}>Exploring the preview? <button type="button" className="text-button" onClick={() => { resetPreview(); window.location.assign("/"); }}>Reset preview</button> to start over as a new visitor with fresh Compare pairs.</p>}
+        {demo && <p className="field-help dashboard-reset">Exploring the preview? <button type="button" className="text-button" onClick={() => { resetPreview(); window.location.assign("/"); }}>Reset preview</button> to start over as a new visitor with fresh Compare pairs.</p>}
       </section>
     </div>
   </Shell>;
