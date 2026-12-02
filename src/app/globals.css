@@ -1464,3 +1464,10 @@ h2 { font-weight:800; }
 @keyframes skeleton-sheen { from { background-position:100% 0; } to { background-position:-100% 0; } }
 @media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } }
 @media(max-width:600px) { .standalone { margin:8vh 16px; } }
+
+/* ===== Direction C · Motion (150–200ms, one easing; all removed under reduced motion) ===== */
+.button,.chip,.category-tile,.nav-links a,.bottom-nav a,.save-button,.option-card,.text-link { transition:background-color var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease),border-color var(--dur-fast) var(--ease),box-shadow var(--dur-base) var(--ease),transform var(--dur-fast) var(--ease); }
+.toast { animation:toast-in var(--dur-base) var(--ease) both; }
+@keyframes toast-in { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+.category-tile:active,.option-card:active { transform:scale(.98); }
+.request-steps li::before { transition:background var(--dur-base) var(--ease); }
