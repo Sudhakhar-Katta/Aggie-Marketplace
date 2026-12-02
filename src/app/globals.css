@@ -1509,3 +1509,19 @@ html { scroll-behavior:smooth; }
 .card-status { position:absolute; top:10px; left:10px; z-index:2; }
 .card-ai-note { margin:0; font-size:13px; color:var(--text-muted); }
 .site-footer .footer-links a { font-weight:700; color:var(--navy); }
+
+/* ── First HTML ────────────────────────────────────────────────────────────────────────────────────────────────
+   A page's first HTML is its signed-out view with no query string. The script in <head> (src/lib/first-paint.ts)
+   marks <html> before the first paint when that view is the wrong one, and these rules draw a loading state in
+   its place until the page has caught up. With JavaScript off, nothing here applies. */
+.pending-view { display:none; }
+/* This browser was last signed in as a member: no landing page, sign-in form or "Sign in" links while Firebase loads. */
+html[data-member-hint] :is(.landing, .auth-page) { display:none; }
+html[data-member-hint] .pending-view { display:block; }
+html[data-member-hint] .signed-out-actions { visibility:hidden; }
+/* `/?q=` is on its way to Browse. */
+html[data-url-keys~="q"] .landing { display:none; }
+html[data-url-keys~="q"] .landing + .pending-view { display:block; }
+/* `/welcome?step=` and `?edit=` aren't step 1, and `/sell?edit=` isn't "Sell furniture". */
+html:is([data-url-keys~="step"], [data-url-keys~="edit"]) :is(.onboarding-progress, .onboarding-step),
+html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }

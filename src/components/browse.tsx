@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
@@ -18,11 +18,21 @@ const categoryTiles: { label: string; kind: "category" | "free"; image?: string 
   { label: "Free", kind: "free" },
 ];
 
+/**
+ * Reads `?q=` and hands it to Browse. It renders nothing and sits in its own <Suspense>: in a prerendered route,
+ * everything inside the boundary around `useSearchParams` is left out of the first HTML and drawn by the browser.
+ */
+function SearchFromUrl({ onQuery }: { onQuery: (query: string) => void }) {
+  const query = useSearchParams().get("q") ?? "";
+  // Before paint, so arriving with a search never shows the unfiltered results first.
+  useLayoutEffect(() => { if (query) onQuery(query); }, [query, onQuery]);
+  return null;
+}
+
 export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?: boolean; embedded?: boolean }) {
   const { listings, saved, blocked, onboarding, demoExchanges } = useMarketplace();
-  const searchParams = useSearchParams();
-  const initialQuery = savedOnly ? "" : searchParams.get("q") ?? "";
-  const [filters, setFilters] = useState<Filters>(() => ({ ...defaultFilters, search: initialQuery, ...onboardingToFilters(onboarding) }));
+  const [filters, setFilters] = useState<Filters>(() => ({ ...defaultFilters, ...onboardingToFilters(onboarding) }));
+  const seedSearch = useCallback((search: string) => setFilters(current => ({ ...current, search })), []);
   const [showFilters, setShowFilters] = useState(false);
   // Apply saved setup defaults once they load (a member's profile snapshot arrives after mount).
   const seeded = useRef(false);
@@ -41,6 +51,7 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
   const findsLabel = savedOnly ? (visible.length === 1 ? "saved find" : "saved finds") : (visible.length === 1 ? "find" : "finds");
   const closeFilters = () => setShowFilters(false);
   const content = <div className={`${embedded ? "browse-embedded" : "page-container"} browse-page ${savedOnly ? "saved-page" : ""} ${showFilters ? "filters-expanded" : ""}`}>
+    {!savedOnly && <Suspense><SearchFromUrl onQuery={seedSearch} /></Suspense>}
     {!embedded && <header className="browse-intro">
       <h1>{savedOnly ? "Saved" : "Find your kind of furniture"}</h1>
       <p>{savedOnly ? (savedEmpty ? "Furniture you heart shows up here." : `${saved.length} ${saved.length === 1 ? "piece" : "pieces"} you're keeping an eye on.`) : "Secondhand pieces from UC Davis students, picked up around Davis."}</p>

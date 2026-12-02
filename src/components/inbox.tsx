@@ -1,14 +1,14 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
 import { getFirebase } from "@/lib/firebase";
 import { groupByDay, isUnread, previewText, quickReplies, shortTime, sortConversations, type Conversation, type Message, type RequestStatus } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { PurchaseConfirmation } from "./purchase-confirmation";
 import { TrustFeedback } from "./trust-feedback";
-import { AccessGate, EmptyState, Icon, Shell } from "./ui";
+import { AccessGate, EmptyState, Icon, LoadingState, Shell } from "./ui";
+import { useUrlParams } from "./url-params";
 
 function Chat({ conversation }: { conversation: Conversation }) {
   const { uid, demo, blocked, listings, transitionRequest, confirmPurchase, recordTrust, block, notify, sendMessage, markRead } = useMarketplace();
@@ -89,10 +89,13 @@ function Chat({ conversation }: { conversation: Conversation }) {
 const requestLabel: Record<RequestStatus, string> = { none: "", pending: "Request sent", accepted: "Reserved", declined: "Declined", cancelled: "Cancelled", completed: "Sold" };
 export function InboxPage() {
   const { conversations, uid } = useMarketplace();
-  const selected = useSearchParams().get("conversation");
+  const { params, reader } = useUrlParams();
+  const selected = params?.get("conversation") ?? null;
   const accessible = sortConversations(conversations.filter(conversation => conversation.participantIds.includes(uid)));
   const active = accessible.find(conversation => conversation.id === selected) ?? accessible[0];
-  return <Shell><div className="page-container"><header className="page-heading"><h1>Inbox</h1><p>Questions, pickup plans and purchase requests with other students.</p></header><AccessGate>{accessible.length ? <div className="inbox-layout"><nav className="conversation-list" aria-label="Your conversations">{accessible.map(conversation => { const unread = isUnread(conversation, uid) && active?.id !== conversation.id; return <Link key={conversation.id} href={`/inbox?conversation=${conversation.id}`} className={unread ? "unread" : undefined} aria-current={active?.id === conversation.id ? "true" : undefined}>
+  return <Shell>{reader}<div className="page-container"><header className="page-heading"><h1>Inbox</h1><p>Questions, pickup plans and purchase requests with other students.</p></header><AccessGate>{
+    // Opening a chat marks it read, so no chat opens until the URL has said which one.
+    !params ? <LoadingState label="Loading conversations" /> : accessible.length ? <div className="inbox-layout"><nav className="conversation-list" aria-label="Your conversations">{accessible.map(conversation => { const unread = isUnread(conversation, uid) && active?.id !== conversation.id; return <Link key={conversation.id} href={`/inbox?conversation=${conversation.id}`} className={unread ? "unread" : undefined} aria-current={active?.id === conversation.id ? "true" : undefined}>
           <span className="conversation-top"><strong>{conversation.listingTitle}</strong>{conversation.lastMessageAt && <time dateTime={new Date(conversation.lastMessageAt).toISOString()}>{shortTime(conversation.lastMessageAt)}</time>}</span>
           <span className="conversation-preview">{unread && <span className="unread-dot" aria-label="Unread" role="img" />}{previewText(conversation, uid)}</span>
           <span>{uid === conversation.buyerId ? conversation.sellerName : conversation.buyerName}{conversation.requestStatus !== "none" && <> · {requestLabel[conversation.requestStatus]}</>}</span></Link>; })}</nav>{active && <Chat key={active.id} conversation={active} />}</div> : <EmptyState icon="message" title="Your next conversation starts with a find." action={<Link href="/browse" className="button primary">Browse furniture<Icon name="arrow" size={18} /></Link>}>Open a listing and message the seller to get started. Your conversations and purchase requests will appear here.</EmptyState>}</AccessGate></div></Shell>;

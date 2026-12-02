@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { preferenceKey } from './preference-key';
+import { previewBrowseCount } from './sample-preview';
 
 for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 960 });
@@ -15,8 +16,9 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
   await expect(page.locator('.swipe-card-motion')).toHaveCSS('opacity', '1');
   await inspect('swipe');
   await page.getByRole('navigation', { name: width < 768 ? 'Mobile navigation' : 'Main navigation', exact: true }).getByRole('link', { name: 'Browse', exact: true }).click();
-  await expect(page.locator('.listing-card')).toHaveCount(8);
-  await page.getByRole('searchbox', { name: 'Search furniture' }).fill('solid wood');
+  await expect(page.locator('.listing-card')).toHaveCount(previewBrowseCount);
+  // A whole title, because several sample listings mention "solid wood".
+  await page.getByRole('searchbox', { name: 'Search furniture' }).fill('Solid wood study desk');
   await expect(page.locator('.listing-card')).toHaveCount(1);
   await inspect('discover-grid');
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
@@ -70,7 +72,7 @@ test('comparison error recovery, photo fallback, focus and narrow layouts', asyn
     return page.locator('.detail-photo').getAttribute('src');
   }).toMatch(/furniture-placeholder/);
   await expect.poll(() => page.locator('.detail-photo').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-  await page.goto('/missing-page'); await expect(page.getByRole('link', { name: 'Back to browsing' })).toBeVisible();
+  await page.goto('/missing-page'); await expect(page.getByRole('link', { name: 'Browse furniture' })).toBeVisible();
 });
 
 test('listing photo fits on a short laptop screen', async ({ page }) => {

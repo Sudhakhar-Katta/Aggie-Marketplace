@@ -29,6 +29,11 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  - variable: NEXT_PUBLIC_GOOGLE_CLIENT_ID
+    value: "591894350321-k3fl7ddgnbij7uo45eq8hosmdhv1ifpp.apps.googleusercontent.com"
+    availability:
+      - BUILD
+      - RUNTIME
   - variable: NEXT_PUBLIC_SITE_URL
     value: "https://aggiemarketplace.com"
     availability:

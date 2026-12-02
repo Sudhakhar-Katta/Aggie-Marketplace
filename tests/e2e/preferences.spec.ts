@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { startWithSampleListings } from './sample-preview';
 for (const width of [375,768,1280]) test(`comparison learning persists and fits ${width}px`, async ({ page }) => {
   await page.setViewportSize({width,height:900});
   await page.goto('/discover');
@@ -26,6 +27,8 @@ for (const width of [375,768,1280]) test(`comparison learning persists and fits 
 });
 
 test('Compare shows same-category pairs first, then mixes categories, repeats a pair instead of stopping, and needs two listings', async ({ page }) => {
+  // Small enough to run out of pairs: the 8 sample listings.
+  await startWithSampleListings(page);
   await page.goto('/discover');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
   const cards = page.locator('.preference-card'), titles = page.locator('.preference-card h2');

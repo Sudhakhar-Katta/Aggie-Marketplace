@@ -119,13 +119,13 @@ test("choosing the AI estimate labels the listing, and new photos clear it", asy
   await submit(page).click();
   await published(page);
   expect(calls).toHaveLength(2); // Publishing reuses the result.
-  await expect(page.locator(".detail-facts")).toContainText(buyerNote);
+  await expect(page.locator(".detail-copy")).toContainText(buyerNote);
   await page.getByRole("link", { name: "Edit listing", exact: true }).click();
   await expect(condition(page)).toHaveValue("ai-estimate");
   await expect(condition(page).locator("option:checked")).toHaveText("Keep AI estimate (Good)");
   await condition(page).selectOption("Good");
   await submit(page).click();
-  await expect(page.locator(".detail-facts")).not.toContainText(buyerNote);
+  await expect(page.locator(".detail-copy")).not.toContainText(buyerNote);
 });
 
 test("estimates are always requested for the listing that gets saved", async ({ page }) => {
@@ -152,7 +152,7 @@ test("estimates are always requested for the listing that gets saved", async ({ 
   await expect.poll(() => calls.map(call => call.listingId)).toEqual([id, id]);
   // Each new listing gets its own ID, even without reloading the page.
   await page.getByRole("link", { name: "Sell furniture" }).click();
-  await expect(page.getByRole("heading", { name: "Make room for something new." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Sell furniture" })).toBeVisible();
   await addPhoto(page);
   await suggest.click();
   await expect.poll(() => calls.length).toBe(3);
@@ -196,8 +196,8 @@ for (const width of [375, 1280]) test(`a lower AI rating gives the seller a priv
   await submit(page).press("Enter");
   await published(page);
   expect(calls).toHaveLength(1);
-  await expect(page.locator(".detail-facts")).toContainText("Good");
-  await expect(page.locator(".detail-facts")).not.toContainText(buyerNote);
+  await expect(page.locator(".detail-copy .condition-badge")).toHaveText("Good");
+  await expect(page.locator(".detail-copy")).not.toContainText(buyerNote);
   await expect(page.getByText("Stain on the seat")).toHaveCount(0);
 });
 
@@ -332,7 +332,7 @@ test("live updates don't erase edits, and the form locks if the item is reserved
   await expect(page.getByLabel("Listing title")).toHaveValue("Unsaved title");
   await submit(page).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Unsaved title");
-  await expect(page.locator(".detail-facts")).toContainText("Good");
+  await expect(page.locator(".detail-copy .condition-badge")).toHaveText("Good");
 });
 
 /** Makes preparing photos take longer, so a test can act before anything is sent. */

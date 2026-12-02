@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
 import { comparisonConstraints, noConstraints } from "@/lib/preferences";
 import { budgetOptions, defaultOnboarding, firstUnfinishedStep, moveTimingLabels, moveTimings, onboardingCategories, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding } from "@/lib/onboarding";
@@ -12,6 +12,7 @@ import { DEFAULT_NAME, useMarketplace } from "./marketplace-provider";
 import { GoogleSignIn } from "./google-sign-in";
 import { FurnitureGrid, Icon } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
+import { useUrlParams } from "./url-params";
 
 const GUIDELINES = [
   "Share a general pickup area, never your exact address.",
@@ -38,9 +39,16 @@ function OnboardingShell({ step, edit, children }: { step: number; edit: boolean
   );
 }
 
+const NO_PARAMS = new URLSearchParams();
+
+/** `/welcome`. With no query string it is step 1 for everyone, signed in or not, so step 1 is the first HTML. */
 export function WelcomeFlow() {
+  const { params, reader } = useUrlParams();
+  return <>{reader}<WelcomeSteps searchParams={params ?? NO_PARAMS} /></>;
+}
+
+function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { demo, user, member, displayName, loading, onboarding, saveOnboarding, listings, blocked, notify } = useMarketplace();
 
   // 1 Welcome · 2 UC Davis Google, then first name · 3 What brings you here · 4 Your setup · 5 Guidelines. Edit mode = steps 3–4.
@@ -91,7 +99,8 @@ export function WelcomeFlow() {
           <li><Icon name="sparkles" size={20} /><span><strong>Discover learns your taste</strong><span>Compare a few pieces and your picks get better.</span></span></li>
         </ul>
         <div className="onboarding-actions">
-          <button type="button" className="button primary" onClick={() => goStep(2)}>Create account<Icon name="arrow" size={18} /></button>
+          {/* A link, not a button: step 1 is in the first HTML, and a link works before the page's JavaScript has loaded. */}
+          <Link href={buildHref(2)} className="button primary">Create account<Icon name="arrow" size={18} /></Link>
           <Link href="/login" className="button">I already have an account</Link>
         </div>
       </OnboardingShell>
@@ -105,7 +114,7 @@ export function WelcomeFlow() {
     if (!demo && member && !named) {
       return <OnboardingShell step={step} edit={edit}><NameStep headingRef={headingRef} onDone={() => router.replace(afterName)} /></OnboardingShell>;
     }
-    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} oldSession={!!user && !member} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
+    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 3 — What brings you here?
@@ -130,15 +139,14 @@ export function WelcomeFlow() {
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;
 }
 
-function SignInStep({ demo, oldSession, onPreviewContinue, back, headingRef }: {
-  demo: boolean; oldSession: boolean; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
+function SignInStep({ demo, onPreviewContinue, back, headingRef }: {
+  demo: boolean; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1>
       <p>Use your UC Davis Google account. New here? Signing in creates your account. We don&rsquo;t save your Google name or photo.</p>
       {demo && <p className="onboarding-note">Student sign-in is unavailable in this preview. Google&rsquo;s button is shown switched off and nobody is signed in. Continue to walk through setup with sample furniture.</p>}
-      {oldSession && <p className="onboarding-note">This browser has an older kind of sign-in that can&rsquo;t be used here any more. Continue with UC Davis Google instead.</p>}
       {/* After sign-in this step re-renders: the name box if the account has no name, otherwise the next step. */}
       <GoogleSignIn
         disabled={demo}

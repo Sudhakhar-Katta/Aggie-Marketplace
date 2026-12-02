@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import { HomeGate } from "@/components/route-gates";
 
@@ -15,5 +14,5 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Suspense><HomeGate /></Suspense>;
+  return <HomeGate />;
 }
