@@ -1250,8 +1250,6 @@ h2 { font-weight:800; }
 .mockup-discovery.compare-mode .discovery-header { margin-bottom:24px!important; }
 .discovery-columns { grid-template-columns:220px minmax(0,1fr) 240px; gap:24px; }
 .mockup-discovery.compare-mode .discovery-columns { grid-template-columns:220px minmax(0,1fr); }
-/* Filters are never clipped: no inner scroll box. */
-.mockup-discovery.compare-mode .discovery-filter { position:static!important; max-height:none!important; overflow:visible!important; }
 .mockup-discovery .comparison-workspace .preference-pair { gap:20px; }
 .mockup-discovery .comparison-footer .button { border:0; box-shadow:var(--shadow-rest); color:var(--navy); font-size:16px; font-weight:800; min-height:48px; padding:10px 22px; background:white; }
 .mockup-discovery .comparison-footer p,.mockup-discovery .preference-status { font-size:14px!important; color:var(--text-muted); }
@@ -1297,7 +1295,8 @@ h2 { font-weight:800; }
   .preference-card .furniture-card-title strong { font-size:18px; }
   .preference-card .furniture-card-copy p:not(.furniture-location) { display:none; }
   .preference-card .furniture-card-copy .furniture-location { font-size:13px; }
-  .preference-card .furniture-thumbnails,.preference-card .furniture-photo-controls { display:none; }
+  .preference-card .furniture-thumbnails,.preference-card .furniture-photo-controls .button { display:none; }
+  .preference-card .furniture-photo-controls { padding:2px 8px; font-size:12px; }
   .preference-card .furniture-card-actions { flex-direction:column; align-items:stretch; gap:4px; }
   .preference-card .furniture-card-actions .button { width:100%; padding:8px 10px; }
   .preference-card .furniture-card-actions .text-link { justify-content:center; font-size:13px; }

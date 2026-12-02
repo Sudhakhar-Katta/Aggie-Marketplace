@@ -8,7 +8,7 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
     await page.screenshot({ path: `test-results/redesign-${name}-${width}.png`, fullPage: true });
   }
   await page.goto('/');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 246, 243)'); // DESIGN.md canvas
   await inspect('home');
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-card-motion')).toHaveCSS('opacity', '1');
@@ -24,8 +24,8 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
   const cards = await page.locator('.preference-card').all();
   const a = await cards[0].boundingBox(), b = await cards[1].boundingBox();
   expect(Math.abs(a!.width - b!.width)).toBeLessThan(2);
-  if (width > 600) expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
-  else expect(b!.y).toBeGreaterThan(a!.y + a!.height);
+  // Direction C keeps the pair side by side at every width so both Choose buttons stay above the tab bar.
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
   await inspect('compare');
   await page.goto('/saved'); await inspect('saved-empty');
   await page.goto('/listings/sample-1');
