@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
+import { preferenceKey } from './preference-key';
 
 for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and shortlist at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 });
@@ -68,12 +69,13 @@ test('desktop comparison keeps lower filters accessible inside a bounded sidebar
   await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-location')).toContainText('South Davis');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'No new same-category pairs match your filters.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
 });
 
 test('comparison trains once, neither preserves model and retry storage failure remains recoverable', async ({ page }) => {
   await page.goto('/discover');
-  const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('aggie-preferences-v1-preview-student') ?? 'null'));
+  const key = await preferenceKey(page);
+  const state = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
   await page.getByRole('button', { name: 'Choose This: A', exact: true }).dblclick();
   await expect(page.locator('.preference-status')).toContainText('1 comparisons learned.');
   const before = (await state()).state;
@@ -100,7 +102,7 @@ test('shared category, price, condition, location and reset filters constrain bo
   await page.goto('/discover');
   const rail = page.locator('.discovery-filter');
   await rail.getByRole('radio', { name: 'Beds', exact: true }).check();
-  await expect(page.getByRole('heading', { name: 'No new same-category pairs match your filters.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
   await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-stage .comparison-category')).toHaveText('Beds');
   await rail.getByLabel('Minimum price', { exact: true }).fill('100');
@@ -154,7 +156,7 @@ test('mobile filter drawer traps and restores focus; typing does not submit a de
   await expect(drawer.getByRole('button', { name: 'Show furniture' })).toBeFocused();
   await drawer.getByLabel('Minimum price').fill('1');
   await page.keyboard.press('ArrowRight');
-  expect(await page.evaluate(() => localStorage.getItem('aggie-preferences-v1-preview-student'))).toBeNull();
+  expect(await page.evaluate(key => localStorage.getItem(key), await preferenceKey(page))).toBeNull();
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
   await expect(trigger).toBeFocused();

@@ -18,24 +18,51 @@ for (const width of [375,768,1280]) test(`comparison learning persists and fits 
   if (width <= 1100) await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByLabel('Maximum price', {exact: true}).fill('0');
   if (width <= 1100) await page.getByRole('button', { name: 'Show furniture', exact: true }).click();
-  await page.getByRole('button',{name:'Load another pair'}).click();
-  await expect(page.getByText('No new same-category pairs match your filters.',{exact:false})).toBeVisible();
+  // Only the free bookcase is left, and Compare needs two listings.
+  await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
+  await expect(page.getByRole('button',{name:'Load another pair'})).toBeDisabled();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.locator('.preference-card')).toHaveCount(2);
 });
 
-test('Compare strictly keeps every pair in the same category and stops instead of mixing categories', async ({ page }) => {
+test('Compare shows same-category pairs first, then mixes categories, repeats a pair instead of stopping, and needs two listings', async ({ page }) => {
   await page.goto('/discover');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const cards = page.locator('.preference-card'), titles = page.locator('.preference-card h2');
+  const categories = () => page.locator('.preference-card .comparison-category').allTextContents();
+  let shown: string[] = [];
+  // Waits for the next pair: the pair just answered never comes straight back while another pair exists.
+  const nextPair = async () => {
+    await expect(cards).toHaveCount(2);
+    if (shown.length) await expect(titles).not.toHaveText(shown);
+    shown = await titles.allTextContents();
+    return categories();
+  };
+  // The sample listings hold exactly three same-category pairs. They all come before any mixed pair.
+  const sameCategory: string[] = [];
   for (let i = 0; i < 3; i++) {
-    await expect(page.locator('.preference-card')).toHaveCount(2);
-    const categories = await page.locator('.preference-card .comparison-category').allTextContents();
-    expect(categories).toHaveLength(2);
-    expect(categories[0]).toBe(categories[1]);
+    const pair = await nextPair();
+    expect(pair).toHaveLength(2);
+    expect(pair[0]).toBe(pair[1]);
+    sameCategory.push(pair[0]);
     await page.getByRole('button', { name: 'Neither', exact: true }).click();
   }
-  await expect(page.locator('.preference-card')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'No new same-category pairs match your filters.' })).toBeVisible();
-  await page.getByRole('radio', {name: 'Lighting', exact: true}).check();
-  await page.getByRole('button', { name: 'Load another pair' }).click();
-  await expect(page.locator('.preference-card')).toHaveCount(0);
-  await expect(page.getByText('Compare requires two available listings in the same category.', { exact: false })).toBeVisible();
+  expect(sameCategory.sort()).toEqual(['Desks & tables', 'Seating', 'Storage']);
+  // With those used up, Compare mixes categories instead of stopping.
+  const mixed = await nextPair();
+  expect(mixed[0]).not.toBe(mixed[1]);
+  await expect(page.locator('.preference-status')).toContainText(`${mixed[0]} vs ${mixed[1]}`);
+  // Seating has one pair and it was answered above, so it comes back marked as a repeat.
+  await page.getByRole('radio', { name: 'Seating', exact: true }).check();
+  await expect(page.getByText('seen this pair before')).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  expect(await categories()).toEqual(['Seating', 'Seating']);
+  // One Lighting listing is not enough to compare.
+  await page.getByRole('radio', { name: 'Lighting', exact: true }).check();
+  await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Load another pair' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'All furniture', exact: true })).toBeChecked();
+  await expect(cards).toHaveCount(2);
 });
