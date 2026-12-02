@@ -1471,3 +1471,13 @@ h2 { font-weight:800; }
 @keyframes toast-in { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
 .category-tile:active,.option-card:active { transform:scale(.98); }
 .request-steps li::before { transition:background var(--dur-base) var(--ease); }
+
+/* ===== Direction C · Leftovers ===== */
+html { scroll-behavior:smooth; }
+.preview-banner { color:var(--navy); }
+.preview-banner a { color:var(--navy); font-weight:800; }
+/* On navy surfaces the focus ring turns lime so it stays visible. */
+.bottom-nav :focus-visible,.discover-prompt:focus-visible,.landing-sell :focus-visible,.category-tile.is-free:focus-visible,.message.mine :focus-visible,.brand-mark:focus-visible { outline:3px solid var(--lime); outline-offset:3px; }
+.category-tile:focus-visible { outline:3px solid var(--navy); outline-offset:3px; }
+.category-tile.is-free:focus-visible { outline-color:var(--navy); box-shadow:0 0 0 6px var(--lime); }
+@media(max-width:767px) { .toast-region { top:auto; bottom:calc(var(--tabbar-clearance) + 8px); right:12px; left:12px; display:flex; flex-direction:column; align-items:center; } }
