@@ -418,6 +418,8 @@ After the "What moved the price" merge (`eb9e169`): typecheck and build pass; `n
 
 After the price guide's turn-on merge (`68ac285`): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key, so the price guide stayed hidden and no paid calls were made. The other suites weren't rerun, for the same reason.
 
+After the price type note merge (`b8e5c07`, a comment and README line only): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key.
+
 ## Current limits and remaining verification
 
 - Live Firebase project access, deployed rules, connected uploads, and multi-user workflows require real project configuration and authenticated QA. They have not been verified.
