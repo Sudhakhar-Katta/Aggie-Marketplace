@@ -6,12 +6,12 @@ Read `SKILL.md` for environment/authentication requirements and `AGGIE_DESIGN.md
 
 ## This branch: PR #12 with Google-only sign-in
 
-**Status (2026-12-02): not deployed.** PR #12's branch, `claude/combine-prs-8-11-fcd43c`, merges `claude/google-only-signin` (UC Davis Google as the only way to sign in) at `922cbac`, then the switched-off price suggestions (`claude/price-suggestions-6417be`) and their "What moved the price" list (`claude/price-drivers-6417be`). Tony chose to put all PRs into one PR, #12. It's a draft that won't be merged as is; it goes to `main` later, and merging or deploying still needs Tony's yes.
+**Status (2026-12-02): not deployed.** PR #12's branch, `claude/combine-prs-8-11-fcd43c`, merges `claude/google-only-signin` (UC Davis Google as the only way to sign in) at `922cbac`, then the price suggestions (`claude/price-suggestions-6417be`), their "What moved the price" list (`claude/price-drivers-6417be`) and the change that turns the price guide on (`claude/price-on-6417be`). Tony chose to put all PRs into one PR, #12. It's a draft that won't be merged as is; it goes to `main` later, and merging or deploying still needs Tony's yes.
 
-- **Included:** `main` (PRs #6 and #7), [PR #10](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/10) (trust scoring for AI-estimated conditions), [PR #11](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/11) (AI listing suggestions), [PR #13](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/13) and [PR #15](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/15) (whole photos), [PR #14](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/14) (trust monitoring fixes, `sentAt`, ID limits), the Google-only sign-in, the locking script and the old-session check, and AI price suggestions for sellers (switched off; see **AI price suggestions**).
+- **Included:** `main` (PRs #6 and #7), [PR #10](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/10) (trust scoring for AI-estimated conditions), [PR #11](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/11) (AI listing suggestions), [PR #13](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/13) and [PR #15](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/15) (whole photos), [PR #14](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/14) (trust monitoring fixes, `sentAt`, ID limits), the Google-only sign-in, the locking script and the old-session check, and AI price suggestions for sellers (turned on at launch by Tony's decision; see **AI price suggestions**).
 - **Replaced:** [PR #8](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/8)'s email verification (the `send-verification` route, the "check your inbox" step, Resend, the `emailVerifications` counters) and [PR #9](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/9)'s bot check (App Check with reCAPTCHA Enterprise, the moderator bypass and `botCheckBypasses`, the refused-student contact email). Google-only sign-in replaces both. Their settings were removed from `apphosting.yaml`, `check:env` and `package.json` (`resend`). The Resend secret in Secret Manager is left alone; removing it is a separate step that needs Tony's OK.
 - **Access:** every route (`/api/preferences`, `/api/trust/events`, `/api/listing-suggestions`, `/api/price-suggestion`) and the app use `hasUcDavisAccess` on the whole decoded token. `student()` in both rulesets is the Google-only rule; PR #11's `conditionSource` rules, PR #14's 128-character ID limits and `sentAt == request.time`, and PR #6's trust rules are kept.
-- **Not done or not tested:** the live site, and regular Firebase sign-in (`FIREBASE_AUTH`, like live). On 2026-12-02 Tony decided no more Google sign-in testing is needed. Real Google and Firebase were tested only in a throwaway test project that uses Identity Platform: a real UC Davis sign-in passed in Chrome and Safari, and the rules, server signing and rollback tests passed. The PR description has the details. The privacy policy and terms are drafts; the privacy draft was updated on 2026-12-02 to cover the AI features and the trust review's current limits; `NEXT_PUBLIC_GOOGLE_CLIENT_ID` isn't in `apphosting.yaml` (it's added at plan step 3.3); the photo test for AI suggestions; a passing price test for price suggestions; real Claude calls. Test results are under **Verification**.
+- **Not done or not tested:** the live site, and regular Firebase sign-in (`FIREBASE_AUTH`, like live). On 2026-12-02 Tony decided no more Google sign-in testing is needed. Real Google and Firebase were tested only in a throwaway test project that uses Identity Platform: a real UC Davis sign-in passed in Chrome and Safari, and the rules, server signing and rollback tests passed. The PR description has the details. The privacy policy and terms are drafts; the privacy draft was updated on 2026-12-02 to cover the AI features and the trust review's current limits; `NEXT_PUBLIC_GOOGLE_CLIENT_ID` isn't in `apphosting.yaml` (it's added at plan step 3.3); the photo test for AI suggestions; a passing price test for price suggestions; real Claude calls on the live site (the price guide's own request was live-tested locally on 2026-12-02; see **AI price suggestions**). Test results are under **Verification**.
 
 ## Run locally
 
@@ -132,7 +132,7 @@ Then open http://127.0.0.1:3000/welcome, choose **Create account**, and use **Em
 | `src/components/emulator-sign-in.tsx`, `src/lib/emulator-sign-in.ts` | Emulator-only test sign-in (left out of production builds) |
 | `scripts/lock-account.mjs`, `scripts/session-check.js` | Locking/recovery script and the read-only old-session check |
 | `src/app/api/listing-suggestions/route.ts`, `src/lib/listing-suggestions*.ts` | AI listing suggestions and condition estimates (PR #11; off by default) |
-| `src/app/api/price-suggestion/route.ts`, `src/lib/price-*.ts`, `src/lib/py-json.ts`, `src/components/price-guide.tsx` | AI price suggestions for sellers (off by default; a port of the PC prototype's tested Python) |
+| `src/app/api/price-suggestion/route.ts`, `src/lib/price-*.ts`, `src/lib/py-json.ts`, `src/components/price-guide.tsx` | AI price suggestions for sellers (turned on at launch by Tony's decision; a port of the PC prototype's tested Python) |
 | `src/lib/domain.ts` | Typed models, search/filter ranking, validation, purchase state transitions |
 | `src/lib/purchase-confirmation.ts` | Shared confirmation planner, atomic Firestore updates, preview updates and timestamp restoration |
 | `src/lib/firebase.ts` | Lazily initialized Firebase SDK and optional emulator connections |
@@ -255,7 +255,7 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
 
 ## AI listing suggestions
 
-Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Title, category and description suggestions are turned on in `apphosting.yaml`** (Tony's decision on 2026-12-02, without the photo test), so they start working at the switch-over's app deploy once the server can read the key. **Condition estimates and the photo check stay off** until `CLAUDE_MODEL` passes the photo test. Preview mode never uses it. Without it, sellers fill in the form themselves.
+Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Title, category and description suggestions are turned on in `apphosting.yaml`** (Tony's decision on 2026-12-02, without the photo test), so they start working at the switch-over's app deploy (the server can already read the key). **Condition estimates and the photo check stay off** until `CLAUDE_MODEL` passes the photo test. Preview mode never uses it. Without it, sellers fill in the form themselves.
 
 **What sellers see:** a short title, a category and a description of up to 5 short bullets, which they can use or copy. With condition estimates on, they also see a suggested condition and any reasons for it. They can change or ignore every suggestion. Claude never suggests a price, size or pickup area.
 
@@ -275,7 +275,7 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 
 | Feature | How to turn it on |
 |---|---|
-| Title, category and description | `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` are already in `apphosting.yaml` (Tony's decision, 2026-12-02, without the photo test). They work once the server can read the key. |
+| Title, category and description | `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` are already in `apphosting.yaml` (Tony's decision, 2026-12-02, without the photo test). They work after the app deploy; the server can already read the key. |
 | Condition estimates and the photo check | Set `ANTHROPIC_API_KEY`. After `CLAUDE_MODEL` passes the photo test, add it to `CONDITION_TESTED_MODELS` in `src/lib/listing-suggestions-server.ts`. Read **Saved estimates** and the three limits after it first. |
 
 - **Keep the key on the server.** Never put it in a `NEXT_PUBLIC_` variable or commit it. `npm run dev:local` clears every setting named in `.env.local`, even if it's also set in the terminal. To use a local value, remove that name from `.env.local`, then set it in the terminal.
@@ -316,7 +316,12 @@ To pass the condition test, at least 32 of the 40 ratings must match, with no mo
 
 ## AI price suggestions
 
-Sellers can ask Claude for a rough price guide while they write a listing. **It can't turn on until a price test of this app's own request passes.** `AI_PRICE_SUGGESTIONS=on` is already in `apphosting.yaml` (Tony's decision, 2026-12-02), but it does nothing until `claude-opus-5-5` is in `PRICE_TESTED_MODELS`. Preview mode never uses it.
+Sellers can ask Claude for a rough price guide while they write a listing. Preview mode never uses it.
+
+**Tony decided it can be turned on** (2026-12-02, after being told it hadn't passed its price test): "it is fine to turn on the claude features -- we need to test and ensure that they work."
+- **In code:** `PRICE_TESTED_MODELS` lists `claude-opus-5-5`.
+- **In hosting:** `apphosting.yaml` already sets `AI_PRICE_SUGGESTIONS=on` and binds `ANTHROPIC_API_KEY` to the `anthropic-api-key` secret (Tony's decision, 2026-12-02).
+- **In production,** it turns on once this change and an app deploy land, which happens in the switch-over. The server account can already read that secret (access granted on 2026-12-02). Each step needs Tony's yes.
 
 **What sellers see:** a **Suggest a price** button below the description. It shows a typical price, a range and Claude's short reason, and says it's a rough guide that hasn't been checked against Davis prices. It never fills in the price field. The guide isn't saved, isn't on the listing and is never shown to buyers.
 
@@ -341,17 +346,24 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
 - `src/lib/py-json.ts` copies Python's JSON, rounding and whitespace rules, so the prompt text matches the tested one byte for byte.
 
 **Status (2026-12-02)**
-- **Built** on its own branch from PR #12's head, then merged into PR #12's branch. It isn't deployed, and it's off.
-- **Tested** with stand-in Claude replies only. The prototype's 32 Python tests are ported, and parity tests compare the port with the Python's own output for made-up inputs. No real Claude call has been made.
-- **Not tested:** the app's own request with Claude, accuracy (there are no Davis prices to check against), the form in a browser, Safari and screen readers.
-- **Route:** `PRICE_ROUTE` is route (d), with one photo. In the prototype's comparison on 2023 listings, it was clearly better than route (c), which ran about 30% low. Route (c) is still supported until the prototype's app-route test, which uses Claude's own details, reports.
+- **Built** on its own branch from PR #12's head, then merged into PR #12's branch. It isn't deployed.
+- **Behaviour tested:**
+  - **Unit tests:** stand-in Claude replies, the prototype's 32 Python tests ported, and parity tests against the Python's own output for made-up inputs.
+  - **A live test of this app's own request on 2026-12-02,** approved by Tony and under $2, using real calls and local emulators only. It produced **9 guides with 0 misses**: 8 of the AI demo listings and 1 made-up listing.
+  - **Browser checks, all passed:** the guide, drivers and note show; the price field never changes; editing the title hides the guide; the switch off, an empty tested list and both daily limits show nothing; and nothing is saved.
+  - **This is a test of behaviour, not accuracy.**
+- **Accuracy:** on 142 held-out 2023 Northeast Craigslist listings, the prototype's app-route test (route d, with Claude reading the details itself) had **about 50% typical error, about 12% low**. **The plan's 40% limit wasn't met, and there's no Davis check.**
+- **Not tested:** accuracy on Davis prices, the live site, phones, Safari and screen readers.
+- **Route:** `PRICE_ROUTE` is route (d), with one photo.
+  - In the prototype's comparison on 2023 listings, route (d) was clearly better than route (c), which ran about 30% low.
+  - The app-route test confirmed route (d). Route (c) is still supported.
 - **Range wording:** the guide shows "range $L–$H" and makes no claim about how often the price falls in it. Claude was asked for an 8-in-10 range, but its range held 72% of prices.
 - **Drivers:** shown since Tony's decision. This is display only: the prompts, mapping, request, route and checks are unchanged, so `PRICE_TESTED_MODELS` didn't need clearing. The labels are `FIELD_LABELS` and `EFFECT_LABELS` in `src/lib/price-suggestions.ts`.
-- **Undecided:** the price type and market are set in `priceContext()` and wait for Tony. The placeholder is "asking price" and "Davis, California, <current month>".
+- **Price type and market:** set in `priceContext()`. They go live as "asking price" and "Davis, California, <current month>" unless Tony chooses "sale price".
 
 | Feature | How to turn it on |
 |---|---|
-| Price guide | Only after a price test of this app's own request passes: add `claude-opus-5-5` to `PRICE_TESTED_MODELS` in `src/lib/price-suggestions-server.ts`, then deploy the app (`ANTHROPIC_API_KEY` and `AI_PRICE_SUGGESTIONS=on` are already in `apphosting.yaml`) |
+| Price guide | Nothing more to set. `PRICE_TESTED_MODELS` lists `claude-opus-5-5`, and `ANTHROPIC_API_KEY` and `AI_PRICE_SUGGESTIONS=on` are already in `apphosting.yaml` (both are Tony's decisions). It works after the app deploy; the server can already read the key. Each step needs Tony's yes |
 
 - **Daily limits (UTC):** 10 requests per student and 100 for the whole site.
   - They're counted in `priceUsage`, separately from listing suggestions' `aiUsage`.

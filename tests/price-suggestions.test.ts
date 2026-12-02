@@ -54,9 +54,15 @@ test('the feature needs a key, its own switch and a tested model', () => {
   assert.equal(priceSuggestionsEnabled({ ANTHROPIC_API_KEY: 'test-key', AI_LISTING_DETAILS: 'on' }, tested), false);
 });
 
-test('price suggestions are off until a price test passes, even with the key and switch', () => {
-  assert.deepEqual(PRICE_TESTED_MODELS, []);
-  assert.equal(priceSuggestionsEnabled({ ANTHROPIC_API_KEY: 'test-key', AI_PRICE_SUGGESTIONS: 'on' }), false);
+test("Tony's decision lists claude-opus-5-5 only, and the key and switch still decide", () => {
+  assert.deepEqual(PRICE_TESTED_MODELS, ['claude-opus-5-5']);
+  assert.equal(priceSuggestionsEnabled({ ANTHROPIC_API_KEY: 'test-key', AI_PRICE_SUGGESTIONS: 'on' }), true);
+  // Listing the model alone turns nothing on: hosting must also set the key and the switch.
+  assert.equal(priceSuggestionsEnabled({}), false);
+  assert.equal(priceSuggestionsEnabled({ ANTHROPIC_API_KEY: 'test-key' }), false);
+  assert.equal(priceSuggestionsEnabled({ AI_PRICE_SUGGESTIONS: 'on' }), false);
+  // An empty list still keeps it off.
+  assert.equal(priceSuggestionsEnabled({ ANTHROPIC_API_KEY: 'test-key', AI_PRICE_SUGGESTIONS: 'on' }, []), false);
 });
 
 test('the settings are the tested ones: Opus 5.5, effort high, route (d) and the placeholder context', () => {
@@ -103,7 +109,11 @@ test("a reply is used only if it finished and every model that answered is teste
   assert.equal(replyText(message('{"a": 1}'), tested), '{"a": 1}');
   for (const stop_reason of ['refusal', 'max_tokens', 'pause_turn']) assert.equal(replyText(message('{}', { stop_reason }), tested), null);
   assert.equal(replyText(message('{}'), []), null);
-  assert.equal(replyText(message('{}'), PRICE_TESTED_MODELS), null);
+  // The real list uses only claude-opus-5-5's replies, so an untested model or untested fallback still shows nothing.
+  assert.equal(replyText(message('{}'), PRICE_TESTED_MODELS), '{}');
+  assert.equal(replyText(message('{}', { model: 'claude-opus-5' }), PRICE_TESTED_MODELS), null);
+  assert.equal(replyText(message('{}', { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } }), PRICE_TESTED_MODELS), null);
+  for (const stop_reason of ['refusal', 'max_tokens']) assert.equal(replyText(message('{}', { stop_reason }), PRICE_TESTED_MODELS), null);
   assert.equal(replyText(message('{}', { model: 'claude-opus-5' }), tested), null);
   assert.equal(replyText(message('{}', { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } }), tested), null);
   // Text blocks are joined, as in PR 11. Two JSON objects joined together can't be parsed, so that's a miss.
@@ -416,8 +426,12 @@ test('a miss under the strict reply rule (3.6% of tested replies) shows no sugge
   assert.equal((await run({ callClaude: answers(message(details), message('```json\n' + good + '\n```')) })).status, 200);
 });
 
-test('with the real, empty tested list, Claude replies are never used', async () => {
-  assert.deepEqual(await run({}, undefined, PRICE_TESTED_MODELS), { ...unavailable, calls: [verified, counted, askedDetails] });
+test('with the real tested list, a valid request shows the guide; with an empty list, Claude replies are never used', async () => {
+  assert.deepEqual(await run({}, undefined, PRICE_TESTED_MODELS), { status: 200, body: shown, calls: [verified, counted, askedDetails, askedPrice] });
+  assert.deepEqual(await run({}, undefined, []), { ...unavailable, calls: [verified, counted, askedDetails] });
+  // The real list still refuses a reply from another model.
+  assert.deepEqual(await run({ callClaude: answers(message(details, { model: 'claude-opus-5' }), message(price)) }, undefined, PRICE_TESTED_MODELS),
+    { ...unavailable, calls: [verified, counted, askedDetails] });
 });
 
 test("if the seller leaves before the count or between the calls, nothing more is used", async () => {
