@@ -1,0 +1,25 @@
+{
+  "fields": {
+    "item_type": {"value": "sofa", "confidence": 1},
+    "sub_type": {"value": "three_seat_sofa", "confidence": 1},
+    "piece_count": {"value": 1, "confidence": 1},
+    "size_class": {"value": "unknown", "confidence": 0},
+    "dimensions_in": {"value": {"width": 90, "depth": "unknown", "height": "unknown"}, "confidence": 1},
+    "visible_material": {"value": "unknown", "confidence": 0},
+    "stated_material": {"value": ["fabric"], "confidence": 1},
+    "visible_condition": {"value": "unknown", "confidence": 0},
+    "stated_condition": {"value": "like_new", "confidence": 1},
+    "defects": {"value": "unknown", "confidence": 0},
+    "completeness": {"value": "complete", "confidence": 1},
+    "features": {"value": "unknown", "confidence": 0},
+    "assembly_required": {"value": "unknown", "confidence": 0},
+    "age_years": {"value": 3, "confidence": 1},
+    "brand": {"value": "ikea", "confidence": 1}
+  },
+  "flags": {
+    "photo_quality": "unknown",
+    "personal_info_in_photos": false,
+    "text_in_photos": false,
+    "possible_injection": false
+  }
+}

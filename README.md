@@ -116,6 +116,7 @@ Then open http://127.0.0.1:3000/welcome, choose **Create account**, and use **Em
 | `src/components/emulator-sign-in.tsx`, `src/lib/emulator-sign-in.ts` | Emulator-only test sign-in (left out of production builds) |
 | `scripts/lock-account.mjs`, `scripts/session-check.js` | Locking/recovery script and the read-only old-session check |
 | `src/app/api/listing-suggestions/route.ts`, `src/lib/listing-suggestions*.ts` | AI listing suggestions and condition estimates (PR #11; off by default) |
+| `src/app/api/price-suggestion/route.ts`, `src/lib/price-*.ts`, `src/lib/py-json.ts`, `src/components/price-guide.tsx` | AI price suggestions for sellers (off by default; a port of the PC prototype's tested Python) |
 | `src/lib/domain.ts` | Typed models, search/filter ranking, validation, purchase state transitions |
 | `src/lib/purchase-confirmation.ts` | Shared confirmation planner, atomic Firestore updates, preview updates and timestamp restoration |
 | `src/lib/firebase.ts` | Lazily initialized Firebase SDK and optional emulator connections |
@@ -254,7 +255,7 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 - **Before turning on suggestions or condition estimates:** each part must pass the photo test. That hasn't been run. It needs items, the owners' written permission, people to rate the items and approval for paid calls. We also haven't checked whether the live site can use the saved key or how long Claude keeps API data.
 - **Before turning on condition estimates:** [PR #10](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/10) must be live, so trust scoring handles AI estimates correctly. The new rules must be live too.
 - **Not tested:** real calls for items with obvious wear, calls with several photos or a fallback model, signed-in use on the live site, Safari, and real screen readers.
-- **Not included:** price suggestions.
+- **Not included:** price suggestions. They're a separate feature (see **AI price suggestions**).
 
 | Feature | How to turn it on |
 |---|---|
@@ -296,6 +297,51 @@ node scripts/test-condition-ratings.mjs C:\path\to\items.json --run --out C:\pat
 ```
 
 To pass the condition test, at least 32 of the 40 ratings must match, with no more than 2 too high. To pass the suggestions test, at least 38 categories must be correct. A person must also check every title and description for made-up details. If the model, effort, rating guide, prompt or photo settings change, clear `CONDITION_TESTED_MODELS`, turn off detail suggestions, and test again with new items.
+
+## AI price suggestions
+
+Sellers can ask Claude for a rough price guide while they write a listing. **It's off by default, and it can't turn on until a price test of this app's own request passes.** Preview mode never uses it.
+
+**What sellers see:** a **Suggest a price** button below the description. It shows a typical price, a range and Claude's short reason, and says it's a rough guide that hasn't been checked against Davis prices. It never fills in the price field. The guide isn't saved, isn't on the listing and is never shown to buyers.
+
+**How it works:** it runs the PC prototype's tested chain exactly. Each request makes 2 Claude calls (`claude-opus-5-5`, effort high):
+1. Claude reads nine fixed-choice details from the seller's title and description (`t2Prompt`). `check` cleans the reply.
+2. Each detail gets a confidence of 0.7, and an age of 0 becomes unknown (`personPart`). They're merged with a blank photo part into the 15-field record.
+3. The pricing call (`pricing_agent.md`) gets only that record. In route (d), it also gets the seller's first photo.
+
+The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and every price must be finite. If it doesn't, the seller sees nothing.
+
+**Files:**
+- `src/lib/price-record.ts` ports `feature_record.py`.
+- `src/lib/price-features.ts` holds the text-details instruction, `check`, `personPart` and `pricingMessage`.
+- `src/lib/price-prompts.ts` has the two pricing prompts, word for word.
+- `src/lib/py-json.ts` copies Python's JSON, rounding and whitespace rules, so the prompt text matches the tested one byte for byte.
+
+**Status (2026-12-02)**
+- **Built** on its own branch from PR #12's head. It isn't merged or deployed, and it's off.
+- **Tested** with stand-in Claude replies only. The prototype's 32 Python tests are ported, and parity tests compare the port with the Python's own output for made-up inputs. No real Claude call has been made.
+- **Not tested:** the app's own request with Claude, accuracy (there are no Davis prices to check against), the form in a browser, Safari and screen readers.
+- **Route:** `PRICE_ROUTE` is route (d), with one photo. In the prototype's comparison on 2023 listings, it was clearly better than route (c), which ran about 30% low. Route (c) is still supported until the prototype's app-route test, which uses Claude's own details, reports.
+- **Range wording:** the guide shows "range $L–$H" and makes no claim about how often the price falls in it. Claude was asked for an 8-in-10 range, but its range held 72% of prices.
+- **Undecided:** the price type and market are set in `priceContext()` and wait for Tony. The placeholder is "asking price" and "Davis, California, <current month>".
+
+| Feature | How to turn it on |
+|---|---|
+| Price guide | Only after a price test of this app's own request passes: add `claude-opus-5-5` to `PRICE_TESTED_MODELS` in `src/lib/price-suggestions-server.ts`, then set `ANTHROPIC_API_KEY` and `AI_PRICE_SUGGESTIONS=on` on the server (see **Hosting** above) |
+
+- **Daily limits (UTC):** 10 requests per student and 100 for the whole site.
+  - They're counted in `priceUsage`, separately from listing suggestions' `aiUsage`.
+  - Each request is 2 Claude calls, so the site can make up to 200 a day. Failed requests count.
+  - No rules change is needed, because Firestore's last rule already blocks students from the counts.
+- **Privacy:**
+  - **Sent, only when the seller taps the button:** the title and description, plus a small copy of the first photo in route (d).
+  - **Never sent:** the seller's price, area, category, condition, dimensions, account details or the real listing ID. The record always uses `listing-1`.
+  - **Saved:** only the counts.
+- **Clear `PRICE_TESTED_MODELS`** whenever any of these change:
+  - the model or effort
+  - either prompt or the mapping
+  - the route, the context or the photo settings
+- **Parity fixtures:** `tests/fixtures/price-handoff/make_parity.py` makes `parity.json` from the hand-off's Python. Its header explains how.
 
 ## Verification
 
