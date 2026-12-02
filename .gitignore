@@ -10,3 +10,17 @@ playwright-report/
 test-results/
 .firebase/
 .local/
+
+# impeccable-ignore-start
+# Impeccable: commit PRODUCT.md, DESIGN.md, .impeccable/config.json, .impeccable/design.json, .impeccable/surfaces/
+.impeccable/config.local.json
+.impeccable/*.cache.json
+.impeccable/baseline-*.json
+.impeccable/after-*.json
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/critique/snapshots/
+.impeccable/shots/
+.impeccable/live/
+# impeccable-ignore-end

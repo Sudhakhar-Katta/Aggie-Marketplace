@@ -1,0 +1,14 @@
+﻿[
+  {
+    "antipattern": "unbalanced-heading",
+    "name": "Unbalanced heading",
+    "description": "This heading wraps with its last line far shorter than the line above, often one word alone. Set text-wrap: balance on headings so the lines come out near even, or rewrite it to fit. Keep it if the break carries weight on purpose.",
+    "severity": "advisory",
+    "category": "quality",
+    "file": "http://127.0.0.1:3000/welcome",
+    "line": 0,
+    "snippet": "last of 2 lines is 31% as wide as the line above",
+    "advisory": true,
+    "selector": "h1"
+  }
+]

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AI_CONDITION_NOTE, priceLabel, type Listing } from '@/lib/domain';
 import { useMarketplace } from './marketplace-provider';
-import { FurniturePhoto, Icon } from './ui';
+import { ConditionBadge, FurniturePhoto, Icon } from './ui';
 
 export interface FurnitureCardProps {
   item: Listing;
@@ -79,14 +79,14 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
       onPointerCancel={() => { photoTouch.current = null; }}
       onLostPointerCapture={() => { photoTouch.current = null; }}>
       {photos.length > 1 ? <CarouselImage key={`${currentPhoto}-${photos[currentPhoto]}`} src={photos[currentPhoto]} title={`${item.title}, photo ${currentPhoto + 1}`} eager={eager} /> : <FurniturePhoto src={photos[0] ?? '/images/furniture-placeholder.svg'} title={photos.length ? `${item.title}, photo 1` : `${item.title}, photo unavailable`} eager={eager} />}
-      <span className="condition-badge">{item.condition}</span>
+      <ConditionBadge condition={item.condition} />
       <button type="button" className="save-button" onPointerDown={e => e.stopPropagation()} aria-label={`${isSaved ? 'Unsave' : 'Save'} ${side ?? item.title}`} aria-pressed={isSaved} disabled={busy || saving} onClick={() => void save()}>
         <Icon name="heart" fill={isSaved ? 'currentColor' : 'none'} />
       </button>
       {photos.length > 1 && <div className="furniture-photo-controls" role="group" aria-label={`Photo navigation${photoSuffix}`} onPointerDown={e => e.stopPropagation()}>
-        <button type="button" className="button" aria-label={`Previous photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto - 1 + photos.length) % photos.length)}>‹</button>
+        <button type="button" className="button" aria-label={`Previous photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto - 1 + photos.length) % photos.length)}><Icon name="chevron" size={20} style={{ transform: 'rotate(180deg)' }} /></button>
         <span role="status" aria-label={`Current photo${photoSuffix}`}>{currentPhoto + 1} / {photos.length}</span>
-        <button type="button" className="button" aria-label={`Next photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto + 1) % photos.length)}>›</button>
+        <button type="button" className="button" aria-label={`Next photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto + 1) % photos.length)}><Icon name="chevron" size={20} /></button>
       </div>}
     </div>
     {photos.length > 1 && <div className="furniture-thumbnails" role="group" aria-label={`Photos${photoSuffix}`} onPointerDown={e => e.stopPropagation()}>

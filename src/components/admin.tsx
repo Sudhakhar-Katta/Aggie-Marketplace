@@ -185,7 +185,7 @@ export function AdminPage() {
   const hidden = flagged.filter(item => item.hidden && item.status !== "sold");
   const visible = flagged.filter(item => !item.hidden);
   const takenDown = flagged.filter(item => item.hidden && item.status === "sold");
-  return <Shell><div className="page-container"><header className="page-heading"><span className="eyebrow">KEEPING THE COMMUNITY SAFE</span><h1>Moderation.</h1><p>Listings are hidden automatically after {REPORTS_TO_HIDE} reports from different students. Review them here.</p></header>
+  return <Shell><div className="page-container"><header className="page-heading"><h1>Moderation</h1><p>Listings are hidden automatically after {REPORTS_TO_HIDE} reports from different students. Review them here.</p></header>
     <AccessGate>{moderationError && <div role="alert" className="inline-error">{moderationError}</div>}{!admin ? <EmptyState icon="shield" title="This page isn’t here." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>The page may have moved, or the link may be incorrect.</EmptyState> : <>
       {demo && <p className="info-note">Local preview: reports and moderation actions stay in this browser. In connected mode only students with an <code>admins/&#123;uid&#125;</code> document see this page.</p>}
       <section className="review-section" aria-labelledby="hidden-heading"><h2 id="hidden-heading">Hidden, waiting for review ({hidden.length})</h2>

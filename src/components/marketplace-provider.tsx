@@ -8,7 +8,7 @@ import { firebaseConfigured, getFirebase } from "@/lib/firebase";
 import { afterReport, canTransition, checkMessage, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type DemoExchange, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
-import { sampleListings } from "@/lib/sample-data";
+import { previewListings } from "@/lib/sample-data";
 import { storageSetupError } from "@/lib/storage-errors";
 import { hasUcDavisAccess } from "@/lib/access";
 import { disableGoogleAutoSelect } from "@/lib/google-identity";
@@ -88,7 +88,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const demo = !firebaseConfigured;
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(!demo);
-  const [listings, setListings] = useState<Listing[]>(demo ? sampleListings : []);
+  const [listings, setListings] = useState<Listing[]>(demo ? previewListings : []);
   const [ownListings, setOwnListings] = useState<Listing[]>([]);
   const [flaggedListings, setFlaggedListings] = useState<Listing[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -136,7 +136,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         const state = JSON.parse(raw);
         if (Array.isArray(state.listings)) setListings(state.listings.map((stored: Listing) => {
           const item = { ...stored, hidden: stored.hidden ?? false, reportCount: stored.reportCount ?? 0 };
-          const fixture = sampleListings.find(sample => sample.id === item.id);
+          const fixture = previewListings.find(sample => sample.id === item.id);
           return fixture ? { ...item, imageUrls: fixture.imageUrls, area: fixture.area } : item;
         }));
         if (Array.isArray(state.saved)) setSaved(state.saved);
@@ -549,7 +549,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       for (const key of Object.keys(localStorage)) if (key.startsWith("aggie-")) localStorage.removeItem(key);
       sessionStorage.removeItem("aggie-onboarding-redirected");
     } catch { /* ignore */ }
-    setListings(sampleListings); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]); setReports([]);
+    setListings(previewListings); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]); setReports([]);
     onboardingRef.current = null; setOnboarding(null);
     rotatePreviewUser();
     notify("Preview reset. You're starting fresh as a new visitor.");
