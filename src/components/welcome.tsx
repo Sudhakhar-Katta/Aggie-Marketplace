@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { User } from "firebase/auth";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
 import { comparisonConstraints, noConstraints } from "@/lib/preferences";
-import { budgetOptions, moveTimingLabels, moveTimings, onboardingCategories, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding } from "@/lib/onboarding";
-import { useMarketplace } from "./marketplace-provider";
-import { AuthForm } from "./auth-form";
+import { budgetOptions, defaultOnboarding, firstUnfinishedStep, moveTimingLabels, moveTimings, onboardingCategories, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding } from "@/lib/onboarding";
+import { resolveAfterName } from "@/lib/routing";
+import { DEFAULT_NAME, useMarketplace } from "./marketplace-provider";
+import { GoogleSignIn } from "./google-sign-in";
 import { FurnitureGrid, Icon } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
 
@@ -41,13 +41,18 @@ function OnboardingShell({ step, edit, children }: { step: number; edit: boolean
 export function WelcomeFlow() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { demo, user, member, onboarding, saveOnboarding, listings, blocked, notify } = useMarketplace();
+  const { demo, user, member, displayName, loading, onboarding, saveOnboarding, listings, blocked, notify } = useMarketplace();
 
-  // 1 Welcome · 2 Create account · 3 What brings you here · 4 Your setup · 5 Guidelines. Edit mode = steps 3–4.
+  // 1 Welcome · 2 UC Davis Google, then first name · 3 What brings you here · 4 Your setup · 5 Guidelines. Edit mode = steps 3–4.
   const INTENT = stepNumber("intent"), SETUP = stepNumber("setup"), GUIDELINES_STEP = stepNumber("guidelines");
   const edit = searchParams.get("edit") === "1";
+  const next = searchParams.get("next");
   const rawStep = Number(searchParams.get("step"));
   const step = edit ? Math.min(SETUP, Math.max(INTENT, rawStep || INTENT)) : Math.min(STEP_COUNT, Math.max(1, rawStep || 1));
+  const named = displayName.length > 0;
+  // Where the name box leads (saved or skipped): `next`, else the dashboard or the first unfinished later step.
+  const afterName = resolveAfterName({ completed: onboarding?.completedAt != null }, next,
+    Math.max(INTENT, firstUnfinishedStep(onboarding ?? defaultOnboarding, { signedIn: true, member: true })));
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
@@ -60,13 +65,14 @@ export function WelcomeFlow() {
   // Move focus to the step heading whenever the step changes.
   useEffect(() => { headingRef.current?.focus(); setError(""); }, [step]);
 
-  // Never trap a signed-out visitor on a post-account step; a signed-in member skips the account step.
+  // Never trap a signed-out visitor on a post-account step; a named member skips the account step.
+  // Waits for `loading`: sign-in state (and the saved setup) arrive after mount.
   useEffect(() => {
-    if (demo) return;
+    if (demo || loading) return;
     if (edit && !member) { router.replace("/profile"); return; }
     if (!edit && step > 2 && !member) router.replace(user ? buildHref(2) : buildHref(1));
-    if (!edit && step === 2 && member) router.replace(buildHref(INTENT));
-  }, [demo, edit, step, user, member]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!edit && step === 2 && member && named) router.replace(afterName);
+  }, [demo, loading, edit, step, user, member, named, afterName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = (n: number, label = "Back") => (
     <button type="button" className="button" onClick={() => goStep(n)}>{label}</button>
@@ -77,10 +83,10 @@ export function WelcomeFlow() {
     return (
       <OnboardingShell step={step} edit={edit}>
         <h1 ref={headingRef} tabIndex={-1}>Furniture, from one Aggie to the next.</h1>
-        <p>Set up your account and tell us what you&rsquo;re after. It takes about a minute.</p>
+        <p>Sign in with your UC Davis Google account and tell us what you&rsquo;re after. It takes about a minute.</p>
         <div className="onboarding-photo"><Image src="/images/hero.png" alt="" fill sizes="(max-width: 767px) 100vw, 720px" style={{ objectFit: "cover" }} priority /></div>
         <ul className="onboarding-values">
-          <li><Icon name="shield" size={20} /><span><strong>UC Davis emails only</strong><span>Everyone signs up with an @ucdavis.edu address.</span></span></li>
+          <li><Icon name="shield" size={20} /><span><strong>UC Davis Google only</strong><span>Everyone signs in with their UC Davis Google account. No new password to remember.</span></span></li>
           <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby — no shipping, no couriers.</span></span></li>
           <li><Icon name="sparkles" size={20} /><span><strong>Discover learns your taste</strong><span>Compare a few pieces and your picks get better.</span></span></li>
         </ul>
@@ -92,9 +98,14 @@ export function WelcomeFlow() {
     );
   }
 
-  // Step 2 — Create account / sign in. No verification email: an @ucdavis.edu account goes straight on.
+  // Step 2 — UC Davis Google sign-in, then the first name (asked whenever the account has none, even from /login).
   if (step === 2) {
-    return <OnboardingShell step={step} edit={edit}><AuthStep demo={demo} onSignedUp={() => goStep(INTENT, true)} onSignedIn={() => goStep(INTENT, true)} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
+    // While loading, or while a named member is being sent on, show a status instead of the button.
+    if (!demo && (loading || (member && named))) return <OnboardingShell step={step} edit={edit}><h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1><p role="status">Loading…</p></OnboardingShell>;
+    if (!demo && member && !named) {
+      return <OnboardingShell step={step} edit={edit}><NameStep headingRef={headingRef} onDone={() => router.replace(afterName)} /></OnboardingShell>;
+    }
+    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} oldSession={!!user && !member} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 3 — What brings you here?
@@ -119,21 +130,47 @@ export function WelcomeFlow() {
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;
 }
 
-function AuthStep({ demo, onSignedUp, onSignedIn, onPreviewContinue, back, headingRef }: {
-  demo: boolean; onSignedUp: (user: User) => void; onSignedIn: (user: User) => void; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
+function SignInStep({ demo, oldSession, onPreviewContinue, back, headingRef }: {
+  demo: boolean; oldSession: boolean; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   return (
     <>
-      <h1 ref={headingRef} tabIndex={-1}>Create your account</h1>
-      <AuthForm
-        initialMode="signup"
+      <h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1>
+      <p>Use your UC Davis Google account. New here? Signing in creates your account. We don&rsquo;t save your Google name or photo.</p>
+      {demo && <p className="onboarding-note">Student sign-in is unavailable in this preview. Google&rsquo;s button is shown switched off and nobody is signed in. Continue to walk through setup with sample furniture.</p>}
+      {oldSession && <p className="onboarding-note">This browser has an older kind of sign-in that can&rsquo;t be used here any more. Continue with UC Davis Google instead.</p>}
+      {/* After sign-in this step re-renders: the name box if the account has no name, otherwise the next step. */}
+      <GoogleSignIn
         disabled={demo}
-        note={demo ? <p className="onboarding-note">Student sign-in is unavailable in this preview. The form is shown here, but you can&rsquo;t create a real account — continue to walk through setup with sample furniture.</p> : undefined}
         leading={back}
         disabledAction={<button type="button" className="button primary" onClick={onPreviewContinue}>Continue in preview<Icon name="arrow" size={18} /></button>}
-        onSignedUp={onSignedUp}
-        onSignedIn={onSignedIn}
       />
+    </>
+  );
+}
+
+/** The first name other students see. Never filled in from Google; skipping it shows "Aggie student". */
+function NameStep({ onDone, headingRef }: { onDone: () => void; headingRef: React.RefObject<HTMLHeadingElement | null> }) {
+  const { saveDisplayName } = useMarketplace();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: React.FormEvent) {
+    event.preventDefault(); setError("");
+    if (!name.trim()) { setError("Enter a first name, or choose Skip."); return; }
+    setBusy(true);
+    try { await saveDisplayName(name); onDone(); }
+    catch (e) { setError((e as Error).message); setBusy(false); }
+  }
+  return (
+    <>
+      <h1 ref={headingRef} tabIndex={-1}>What should other students call you?</h1>
+      <p>You&rsquo;re signed in. Add the first name you&rsquo;d like other students to see.</p>
+      <form className="auth-form" onSubmit={submit}>
+        <label className="form-field">First name<input maxLength={40} autoComplete="given-name" value={name} onChange={e => setName(e.target.value)} /><small>Shown on your listings and messages. If you skip this, you&rsquo;ll appear as &ldquo;{DEFAULT_NAME}&rdquo;.</small></label>
+        {error && <div role="alert" className="inline-error">{error}</div>}
+        <div className="onboarding-actions"><button type="button" className="button" disabled={busy} onClick={onDone}>Skip</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Please wait…" : "Continue"}<Icon name="arrow" size={18} /></button></div>
+      </form>
     </>
   );
 }
@@ -276,7 +313,7 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>A few community guidelines</h1>
-      <p>A UC Davis email keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety — these keep pickups smooth.</p>
+      <p>UC Davis Google sign-in keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety — these keep pickups smooth.</p>
       <ul className="safety-list" style={{ marginTop: 16 }}>{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ul>
       <label className="onboarding-agree"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />I understand and agree to these community guidelines.</label>
       {error && <div role="alert" className="inline-error">{error}</div>}

@@ -3,7 +3,7 @@ import { areas, categories, conditions, type ShoppingFilters } from "./domain.ts
 /** Bump only with an explicit migration; firestore.rules pins onboardingVersion to this value. */
 export const ONBOARDING_VERSION = 1;
 
-/** One screen per step; progress reads "Step N of 5". Email verification is off, so there's no inbox step. */
+/** One screen per step; progress reads "Step N of 5". Step 2 is UC Davis Google sign-in, then the first name. */
 export const onboardingSteps = ["welcome", "account", "intent", "setup", "guidelines"] as const;
 export type OnboardingStepId = (typeof onboardingSteps)[number];
 export const STEP_COUNT = onboardingSteps.length;
@@ -157,11 +157,12 @@ export function isSetupTouched(onboarding: Onboarding): boolean {
 
 /**
  * Resume point for a member who hasn't finished. Steps 1–2 are welcome/account and are complete
- * once a UC Davis account is signed in; the later steps are inferred from saved data.
+ * once signed in with UC Davis Google and named (`named: false` goes back to the name box in step 2);
+ * the later steps are inferred from saved data.
  */
-export function firstUnfinishedStep(onboarding: Onboarding, context: { signedIn: boolean; member: boolean }): number {
+export function firstUnfinishedStep(onboarding: Onboarding, context: { signedIn: boolean; member: boolean; named?: boolean }): number {
   if (!context.signedIn) return stepNumber("welcome");
-  if (!context.member) return stepNumber("account");
+  if (!context.member || context.named === false) return stepNumber("account");
   if (onboarding.completedAt !== null || onboarding.guidelinesAcceptedAt > 0) return stepNumber("guidelines");
   const setupDone = onboarding.skippedSteps.includes("setup") || isSetupTouched(onboarding);
   const intentDone = onboarding.skippedSteps.includes("intent") || setupDone;

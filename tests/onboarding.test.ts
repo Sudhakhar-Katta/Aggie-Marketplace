@@ -90,8 +90,12 @@ test("onboarding is five steps in order, with no inbox/verification step", () =>
 test("firstUnfinishedStep resumes at the earliest unfinished step", () => {
   const member = { signedIn: true, member: true };
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, { signedIn: false, member: false }), 1);
-  // Signed in with a non-UC Davis account: back to the account step, never an inbox step.
+  // Signed in without the UC Davis Google mark: back to the account step, never an inbox step.
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, { signedIn: true, member: false }), 2);
+  // Signed in with UC Davis Google but no first name yet: the name box in step 2, even with later steps done.
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, { ...member, named: false }), 2);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent"] }, { ...member, named: false }), 2);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent"] }, { ...member, named: true }), 4);
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, member), 3);
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding, intent: "sell" }, member), 3);
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent"] }, member), 4);

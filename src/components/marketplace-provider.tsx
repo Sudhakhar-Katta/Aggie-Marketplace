@@ -1,15 +1,17 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import { onIdTokenChanged, signOut, updateProfile, type User } from "firebase/auth";
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
-import { afterReport, canTransition, checkMessage, isStudent, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, isUnread, readField, reportId, unreadCount, validateListing, type Conversation, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { sampleListings } from "@/lib/sample-data";
 import { storageSetupError } from "@/lib/storage-errors";
+import { hasUcDavisAccess } from "@/lib/access";
+import { disableGoogleAutoSelect } from "@/lib/google-identity";
 import type { TrustEventInput } from "@/lib/trust-events";
 
 const PREVIEW_ID = "preview-student";
@@ -21,8 +23,17 @@ export const PREVIEW_USER_KEY = "aggie-preview-user-v1";
 export const preferenceStorageKey = (id: string) => `aggie-preferences-v1-${id}`;
 function newPreviewUserId() { return `preview-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`; }
 export type ModerationAction = "restore" | "hide" | "remove";
+/** Shown to other students when someone hasn't typed a first name. */
+export const DEFAULT_NAME = "Aggie student";
 interface MarketplaceContextValue {
+  /** `member`: this sign-in came from /api/auth/google (read from the ID token, never from an email). */
   demo: boolean; user: User | null; member: boolean; uid: string; loading: boolean;
+  /** The first name the student typed (never Google's name); "" until they add one. */
+  displayName: string;
+  /** Saves the typed first name on the account and refreshes the app's copy before anything is posted with it. */
+  saveDisplayName: (name: string) => Promise<void>;
+  /** Moderator lists that failed to load, so /admin shows the error instead of an empty list. */
+  moderationError: string;
   /** Who Compare/preference state belongs to: the signed-in uid, or the preview visitor's random id ("" until restored). */
   preferenceUid: string;
   /** Preview only: wipe all local preview state and start as a brand-new visitor (new preference id). */
@@ -88,8 +99,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
   const [previewUserId, setPreviewUserId] = useState("");
-  // Verification is off by product decision: any signed-in UC Davis-format email is a member.
-  const member = isStudent(user?.email);
+  // Read from the ID token: only sign-ins made by /api/auth/google carry the mark (see src/lib/access.ts).
+  const [member, setMember] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [moderationError, setModerationError] = useState("");
+  // Whose saved setup has loaded. Until it's this member's, `onboarding` can't tell "not finished" from "not loaded".
+  const [onboardingUid, setOnboardingUid] = useState("");
   const uid = demo ? PREVIEW_ID : user?.uid ?? "";
   const preferenceUid = demo ? previewUserId : user?.uid ?? "";
   const admin = demo || (member && isAdmin);
@@ -153,11 +168,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (demo) return;
-    return onAuthStateChanged(getFirebase().auth, next => {
-      setUser(next); setLoading(false);
-      if (!isStudent(next?.email)) {
+    const { auth } = getFirebase();
+    // onIdTokenChanged also runs when a token is renewed, so `member` follows the token the rules will see.
+    return onIdTokenChanged(auth, async next => {
+      let access = false;
+      if (next) {
+        try { access = hasUcDavisAccess((await next.getIdTokenResult()).claims); }
+        catch { notify("Unable to connect to student sign-in. Please try again."); }
+      }
+      if (auth.currentUser !== next) return; // signed out or switched accounts meanwhile
+      setUser(next); setMember(access); setDisplayName(next?.displayName?.trim() ?? ""); setLoading(false);
+      if (!access) {
         setListings([]); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]);
-        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null);
+        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null); setOnboardingUid("");
       }
     }, () => { setLoading(false); notify("Unable to connect to student sign-in. Please try again."); });
   }, [demo, notify]);
@@ -175,8 +198,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       onSnapshot(query(collection(db, "listings"), where("ownerId", "==", user.uid)), snapshot => {
         setOwnListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
       }, fail),
-      onSnapshot(doc(db, "admins", user.uid), snapshot => setIsAdmin(snapshot.exists()), () => setIsAdmin(false)),
-      onSnapshot(doc(db, "users", user.uid), snapshot => setOnboarding(snapshot.exists() ? normalizeOnboarding(snapshot.data()) : null), fail),
+      onSnapshot(doc(db, "admins", user.uid), snapshot => setIsAdmin(snapshot.exists()), () => { setIsAdmin(false); setModerationError("Unable to check moderator access. Reload the page to try again."); }),
+      onSnapshot(doc(db, "users", user.uid), snapshot => { setOnboarding(snapshot.exists() ? normalizeOnboarding(snapshot.data()) : null); setOnboardingUid(user.uid); }, () => { setOnboardingUid(user.uid); fail(); }),
       onSnapshot(collection(db, "users", user.uid, "saved"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSaved(snapshot.docs.slice().sort((a, b) => (a.data().createdAt ?? 0) - (b.data().createdAt ?? 0) || a.id.localeCompare(b.id)).map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "skipped"), { includeMetadataChanges: true }, snapshot => { if (!snapshot.metadata.hasPendingWrites) setSkipped(snapshot.docs.map(item => item.id)); }, fail),
       onSnapshot(collection(db, "users", user.uid, "blocks"), snapshot => setBlocked(snapshot.docs.map(item => item.id)), fail),
@@ -190,7 +213,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   useEffect(() => {
     if (demo || !member || !isAdmin) { if (!demo) { setFlaggedListings([]); setReports([]); } return; }
     const { db } = getFirebase();
-    const fail = () => notify("Unable to load moderation data. Check that your admins document exists.");
+    setModerationError("");
+    const fail = () => { setModerationError("Unable to load reported listings. Reload the page to try again."); notify("Unable to load moderation data. Check that your admins document exists."); };
     const unsubscribers = [
       onSnapshot(query(collection(db, "listings"), where("reportCount", ">", 0)), snapshot => {
         setFlaggedListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
@@ -202,7 +226,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [demo, member, isAdmin, notify]);
 
-  function requireMember() { if (!demo && !member) throw new Error("Sign in with your UC Davis email to continue."); }
+  function requireMember() { if (!demo && !member) throw new Error("Sign in with UC Davis Google to continue."); }
   // Commit preview storage before exposing a successful decision.
   function persistDecision(nextSaved: string[], nextSkipped: string[]) {
     localStorage.setItem("aggie-preview-v1", JSON.stringify({ listings, saved: nextSaved, skipped: nextSkipped, conversations, blocked }));
@@ -261,7 +285,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         }
       }
       const listing: Listing = { ...existing, ...input, title: input.title.trim(), description: input.description.trim(), dimensions: input.dimensions.trim(),
-        id, ownerId: uid, ownerName: existing?.ownerName ?? (demo ? "You (preview)" : user?.displayName || "Aggie student"), imageUrls,
+        id, ownerId: uid, ownerName: existing?.ownerName ?? (demo ? "You (preview)" : displayName || DEFAULT_NAME), imageUrls,
         createdAt: existing?.createdAt ?? Date.now(), status: existing?.status ?? "available",
         hidden: existing?.hidden ?? false, reportCount: existing?.reportCount ?? 0 };
       if (demo) setListings(current => [listing, ...current.filter(item => item.id !== id)]);
@@ -289,7 +313,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (listing.status !== "available") throw new Error("This furniture is no longer available.");
     const id = `${listing.id}_${uid}`;
     const conversation: Conversation = { id, listingId: listing.id, listingTitle: listing.title, buyerId: uid, sellerId: listing.ownerId,
-      participantIds: [uid, listing.ownerId], buyerName: demo ? "You (preview)" : user?.displayName || "Aggie student", sellerName: listing.ownerName,
+      participantIds: [uid, listing.ownerId], buyerName: demo ? "You (preview)" : displayName || DEFAULT_NAME, sellerName: listing.ownerName,
       createdAt: Date.now(), requestStatus: "none" };
     if (demo) setConversations(current => current.some(item => item.id === id) ? current : [conversation, ...current]);
     else {
@@ -377,7 +401,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
   }
   async function postTrust(conversationId: string, input: TrustEventInput) {
-    if (!user) throw new Error("Sign in with your UC Davis email to continue.");
+    if (!user) throw new Error("Sign in with UC Davis Google to continue.");
     const response = await fetch("/api/trust/events", { method: "POST", cache: "no-store",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` },
       body: JSON.stringify({ conversationId, ...input }) });
@@ -466,14 +490,30 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return count;
   }
   const saveOnboarding = useCallback(async (partial: Partial<Onboarding>) => {
-    if (!demo && !member) throw new Error("Sign in with your UC Davis email to continue.");
+    if (!demo && !member) throw new Error("Sign in with UC Davis Google to continue.");
     const next = normalizeOnboarding({ ...(onboardingRef.current ?? defaultOnboarding), ...partial, updatedAt: Date.now() });
     onboardingRef.current = next;
     setOnboarding(next);
     if (demo) { try { localStorage.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(next)); } catch { notify("Browser storage is full or unavailable. Your setup may not survive a refresh."); } }
     else if (user) await setDoc(doc(getFirebase().db, "users", user.uid), next);
   }, [demo, member, user, notify]);
-  async function logOut() { if (!demo) await signOut(getFirebase().auth); }
+  async function logOut() {
+    if (demo) return;
+    // Signing out here doesn't sign anyone out of Google; at least stop Google's automatic sign-in on this computer.
+    disableGoogleAutoSelect();
+    await signOut(getFirebase().auth);
+  }
+  async function saveDisplayName(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed || trimmed.length > 40) throw new Error("Use a first name of 1 to 40 characters.");
+    if (demo) return;
+    const current = getFirebase().auth.currentUser;
+    if (!member || !current) throw new Error("Sign in with UC Davis Google to continue.");
+    await updateProfile(current, { displayName: trimmed });
+    // Refresh the app's copy of the account so the next listing or message uses the typed name.
+    await current.reload();
+    setDisplayName(current.displayName?.trim() ?? "");
+  }
   /** Mint a new preview visitor id and drop the old one's Compare state. */
   function rotatePreviewUser() {
     const id = newPreviewUserId();
@@ -500,5 +540,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     rotatePreviewUser();
     notify("Preview reset. You're starting fresh as a new visitor.");
   }
-  return <Context.Provider value={{ demo, user, member, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading, admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, displayName, saveDisplayName, moderationError, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
 }

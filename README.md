@@ -19,24 +19,37 @@ With no Firebase configuration, the application runs a clearly labeled **local p
 
 1. Complete human browser authentication per `SKILL.md`; verify that `firebase.cmd projects:list` includes `aggie-furniture-plus`. Do not replace other accounts or global defaults.
 2. Inspect the existing Firebase web app and enabled services before making cloud changes.
-3. Create `.env.local` with the **existing web app's public configuration** from Firebase project settings (the five `NEXT_PUBLIC_FIREBASE_*` values) and the server service account (`FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY`, used by `/api/preferences`). Do not invent API keys, storage bucket names, or app IDs, and never commit or paste these values anywhere. `npm run check:env` reports which names are missing (names only).
-4. Email/Password Authentication must be enabled. See **Accounts** below for what a sign-up requires.
-5. Review the security rules before deploying them. `firestore.rules` and `storage.rules` must be deployed to protect the live data model. Firestore rules and indexes are deployed to `aggie-furniture-plus` (us-west2); redeploy with `firebase deploy --only firestore --project aggie-furniture-plus` whenever they change. Storage rules are not deployed because the project has no Storage bucket yet — add `,storage` only once a bucket exists. **Do not use the live data model under permissive rules.**
+3. Create `.env.local` with the **existing web app's public configuration** from Firebase project settings (the five `NEXT_PUBLIC_FIREBASE_*` values) and the server service account (`FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY`, used by the server routes). Do not invent API keys, storage bucket names, or app IDs, and never commit or paste these values anywhere. `npm run check:env` reports which names are missing (names only).
+4. Sign-in is UC Davis Google only (see **Sign-in: UC Davis Google only** below). It also needs the public `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, and the server must be able to sign Firebase custom tokens. Firebase's own Google sign-in provider stays **off**.
+5. Review the security rules before deploying them. **Never run a bare `firebase deploy` or `--only firestore`** (that also pushes indexes and can't be split from the rules). Rules go out together, and only as part of a reviewed, approved rollout: `firebase deploy --only firestore:rules,storage --project aggie-furniture-plus`. Index changes are a separate step: `firebase deploy --only firestore:indexes --project aggie-furniture-plus`. **Do not use the live data model under permissive rules.**
 6. Restart the Next.js server after changing environment values; public configuration is embedded at build time.
 
-All five Firebase environment fields are required to enter connected mode. With configuration present, signed-out users (and non-UC Davis accounts) see the student sign-in gate. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
+All five Firebase environment fields are required to enter connected mode. With configuration present, signed-out users (and sessions that didn't come from UC Davis Google sign-in) see the student sign-in gate. Live mode never seeds or mixes in sample data. `.firebaserc` sets the default project to `aggie-furniture-plus`; no global account selection was changed.
 
 If the project has no Storage bucket, creating a listing with photos shows "Photo uploads aren't set up yet. Ask the site admin to enable Firebase Storage." instead of a raw Firebase error. Upload rules and limits are unchanged.
 
-## Accounts
+## Sign-in: UC Davis Google only
 
-- **Email verification is off by product decision.** Anyone with a UC Davis-format address (`something@ucdavis.edu`, exact domain, any case) and a 12+ character password can create an account and use the whole site immediately. There is no "check your inbox" step and no verification email.
-- That means the app does not prove someone controls the address they signed up with. Password reset still goes to the **real** inbox, so the actual owner of an address can always reclaim the account with "Forgot your password?".
-- Enforcement matches everywhere: the client (`isStudent` / `isUcDavisEmail` in `src/lib/domain.ts`), `/api/preferences` (domain check on a revocation-checked ID token), and `student()` in `firestore.rules` / `storage.rules` (`request.auth != null` plus the lowercased `^[^@]+@ucdavis[.]edu$` match). Subdomains such as `@alumni.ucdavis.edu` and look-alikes such as `@ucdavis.edu.evil.com` are rejected.
-- Until the updated rules are deployed, the live rules still require `email_verified`, so a new account can sign in but can't read any data.
-- `POST /api/auth/send-verification` and the `RESEND_*` settings are kept but unused; `npm run check:env` lists `RESEND_*` as optional.
+**Status (2026-12-01): built and tested locally on branch `claude/google-only-signin`, not deployed.** It follows version 2 of the Google-only sign-in plan (kept outside the repo). Nothing live has changed: the live site still runs `main`'s email-based rules and password sign-in until the owner runs the approved switch-over. The privacy policy and terms (`/privacy`, `/terms`) are **drafts** that Tony and Satya must approve before any deploy, and their contact address is a placeholder.
 
-## Locking an account (`npm run lock-account`)
+How it works:
+
+1. `/login` and step 2 of `/welcome` show Google's own button ("Continue with UC Davis Google", Google Identity Services, popup, never automatic sign-in, with a `ucdavis.edu` hint that only helps people pick the right account).
+2. The page posts Google's proof (its ID token) in the request body to `POST /api/auth/google` (no cookies, never in the address).
+3. The route checks, in order: the Google client ID is set (before looking at the proof) and the Firebase server tools start (503); Google's keys download (503), then the proof's signature, issuer, expiry and audience (401); `email_verified === true`, `hd === "ucdavis.edu"` and an exact `@ucdavis.edu` email (403). Then, in one Firestore transaction, it finds or creates `googleAccounts/{Google account ID}` = `{ uid, email, createdAt }` with a **random** account ID (500 on failure; a record with a missing or invalid `uid` is an error, never a new account). Finally it creates a custom token for that account with the developer claim `ucdavis: true` and sends it with `Cache-Control: no-store` (503 if signing fails). Bodies over 8 KB are refused. It logs only a fixed reason, or the account ID on success.
+4. The page calls `signInWithCustomToken`. New accounts have no email, name or photo; the student types a first name (step 2 asks whenever the account has none, even when they came from `/login`; skipping shows "Aggie student"). Google's name and photo are never saved.
+
+The access rule, the same everywhere: `request.auth.token.firebase.sign_in_provider == 'custom' && request.auth.token.ucdavis == true` (`student()` in `firestore.rules` and `storage.rules`, `hasUcDavisAccess()` in `src/lib/access.ts` for the app, `/api/preferences`, `/api/trust/events` and `purchase-confirmation.ts`). It takes the whole decoded token, never an email. Only `/api/auth/google` may create custom tokens with `ucdavis`, and `ucdavis` must never be set as a permanent claim on an account. `googleAccounts` has no rule, so the rules refuse every client read and write; only the server uses it.
+
+- **`/profile`** says "Signed in with UC Davis Google" and shows the person's own account ID (moderator records use it), never an email. The password and "Forgot your password?" forms are gone, and `/api/auth/send-verification` and the `resend` package were removed.
+- **Sign-out** also turns off Google's automatic sign-in on that browser. The help text near the button covers in-app browsers ("If this doesn't open, use Safari or Chrome") and shared computers.
+- **Preview mode** shows Google's button switched off plus "Continue in preview". Nobody is signed in.
+- **`NEXT_PUBLIC_GOOGLE_CLIENT_ID`** (public) is read at build and run time. It is **not** in `apphosting.yaml` yet, because the live client doesn't exist; it gets added at plan step 3.3, after Tony and Satya pass the local test with that client. Without it the page says sign-in isn't set up (the emulator test sign-in still works locally).
+- **Emulator test sign-in:** when `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` in a non-production build, the sign-in step also shows "Emulator test sign-in (local only)". The page builds its own unsigned custom token with the same mark; the Auth emulator accepts unsigned tokens and real Firebase refuses them, so the server needs no shortcut. `next build` leaves this code out entirely (checked by building with the emulator flag set).
+- **Moderators** start fresh: the old password accounts get no access under the new rules. After someone signs in with Google, create `admins/<their account ID from /profile>`.
+- **Limits:** this proves someone controls a UC Davis Google account, not that they're a current student. There's no backup way to sign in if UC Davis blocks the app or someone loses their account. Copied sign-ins and banned people need the locking script below; ending sessions alone isn't enough. Real-Firebase behavior (token renewal keeping the mark, the server's signing permission, disabled and deleted accounts) was tested only partly, on a throwaway project, and must be retested before launch.
+
+### Locking an account (`npm run lock-account`)
 
 `scripts/lock-account.mjs` (logic in `scripts/lib/lock-account.mjs`):
 
@@ -45,13 +58,9 @@ If the project has no Storage bucket, creating a listing with photos shows "Phot
 - `--unlock` ends sessions first, then turns the account back on. Restore any moderator record last, by hand.
 - Without `--live` it refuses unless `FIREBASE_AUTH_EMULATOR_HOST` is set and the project starts with `demo-`. With `--live --project <id>` it shows the project and account ID and makes you type both; it uses Application Default Credentials (`gcloud auth application-default login`) and refuses downloaded keys. Each live use needs Tony's yes.
 
-## Old-session check (switch-over steps 3 and 6)
+### Old-session check (switch-over steps 3 and 6)
 
 `scripts/session-check.js` is a read-only snippet for the browser profile that holds the **old password** sign-in. Open a static file on the site in that profile (for example `/images/sofa.png`), fill in `SETTINGS` (the expected account ID, sign-in type `password`, and the expected codes: step 3 = Firestore 200 and Storage 404, step 6 = both 403), then paste the file into the DevTools console. It reads the saved session, never shows, saves or refreshes the token, requests `users/<uid>` and a made-up photo at `listings/check/check/check`, and prints only the account ID, sign-in type, expiry and the two response codes, with PASS or FAIL. It fails if the account or sign-in type is wrong or the token has expired. Only paste this reviewed file from the repo. It's a console snippet because step 3 runs before the new app is deployed, so the check has to read the old session where it's stored.
-
-Tests: `npm test` runs the unit tests (`tests/lock-account.test.mjs`, `tests/session-check.test.mjs`); the emulator tests run with
-`firebase emulators:exec --project demo-aggie-furniture-plus --only auth,firestore,storage "npm run test:ops:emulator"`.
-These tools are for the planned UC Davis Google sign-in switch-over (2026-12-01); nothing live has been run with them.
 
 ## Run locally against emulators (`npm run dev:local`)
 
@@ -61,7 +70,9 @@ Prerequisites: **Java 21+** on `PATH` (the Firestore emulator needs it) and the 
 npm run dev:local
 ```
 
-This starts the Auth, Firestore and Storage emulators for `demo-aggie-furniture-plus`, waits for their ports, then runs `next dev` on http://127.0.0.1:3000 with a demo web config. Every name in `.env.local` is blanked for this process, so the **real** values there are ignored (nothing is read out or printed) — you never touch `aggie-furniture-plus`. Emulator UI: http://127.0.0.1:4000. Ctrl+C stops everything.
+This starts the Auth, Firestore and Storage emulators for `demo-aggie-furniture-plus`, waits for their ports, then runs `next dev` on http://127.0.0.1:3000 with a demo web config. Every name in `.env.local` is blanked for this process, so the **real** values there are ignored (nothing is read out or printed) — you never touch `aggie-furniture-plus`. Emulator UI: http://127.0.0.1:4000. Ctrl+C stops everything. The app's browser code connects to the emulators on the default ports (9099, 8080, 9199), so stop anything else using them first.
+
+To try a real UC Davis Google sign-in locally (plan step 3.3), set `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in the shell (not in `.env.local`, whose names are blanked here) to a client that allows `http://localhost`. The route then checks the real Google proof and signs in to the Auth emulator.
 
 To fill the emulator with sample furniture, in a second terminal:
 
@@ -69,9 +80,9 @@ To fill the emulator with sample furniture, in a second terminal:
 $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"; npm run seed:local
 ```
 
-`seed:local` writes 24 clearly fictional listings (at least four per category, using `public/images`) owned by two seed accounts (`seed.seller.a@ucdavis.edu`, `seed.seller.b@ucdavis.edu`, password `seed-password-12`, emulator only). It exits with an error unless `FIRESTORE_EMULATOR_HOST` is set and the project id starts with `demo-`, so it can never write to the real project.
+`seed:local` writes 24 clearly fictional listings (at least four per category, using `public/images`) owned by two seed accounts (`seed-seller-a`, `seed-seller-b`, emulator only, with no email or password). It exits with an error unless `FIRESTORE_EMULATOR_HOST` is set and the project id starts with `demo-`, so it can never write to the real project.
 
-Then open http://127.0.0.1:3000/welcome, choose **Create account**, and sign up with any `@ucdavis.edu` address and a 12-character password; you go straight to "What brings you here?" (step 3 of 5).
+Then open http://127.0.0.1:3000/welcome, choose **Create account**, and use **Emulator test sign-in (local only)** with any test account ID (or `seed-seller-a` to act as a seed seller). A new account is asked for a first name, then goes to "What brings you here?" (step 3 of 5). `node scripts/verify-emulator-signup.mjs` walks this flow in Chrome while `dev:local` runs.
 
 ## Architecture
 
@@ -86,7 +97,12 @@ Then open http://127.0.0.1:3000/welcome, choose **Create account**, and sign up 
 | `src/components/listing-detail.tsx` | Listing photos/details, seller contact, reporting and blocking |
 | `src/components/inbox.tsx` | Participant-only messages and purchase request controls |
 | `src/components/purchase-confirmation.tsx` | Buyer/seller handoff and payment acknowledgments, failed-meetup resolution |
-| `src/components/profile.tsx` | Student authentication, own listings, blocked students and safety guidance |
+| `src/components/profile.tsx` | Account ID and name, sign-out, own listings, blocked students and safety guidance |
+| `src/components/google-sign-in.tsx`, `src/lib/google-identity.ts` | "Continue with UC Davis Google" (Google Identity Services), the exchange with `/api/auth/google`, sign-in help text |
+| `src/app/api/auth/google/route.ts`, `src/lib/google-signin-server.ts`, `src/lib/google-signin.ts` | The sign-in route: Google proof checks, `googleAccounts` lookup, custom token with `ucdavis: true` |
+| `src/lib/access.ts` | `hasUcDavisAccess()`, the one access check (mirrors `student()` in the rules) |
+| `src/components/emulator-sign-in.tsx`, `src/lib/emulator-sign-in.ts` | Emulator-only test sign-in (left out of production builds) |
+| `scripts/lock-account.mjs`, `scripts/session-check.js` | Locking/recovery script and the read-only old-session check |
 | `src/lib/domain.ts` | Typed models, search/filter ranking, validation, purchase state transitions |
 | `src/lib/purchase-confirmation.ts` | Shared confirmation planner, atomic Firestore updates, preview updates and timestamp restoration |
 | `src/lib/firebase.ts` | Lazily initialized Firebase SDK and optional emulator connections |
@@ -101,6 +117,7 @@ Firestore collections:
 - `conversations/{id}/messages`: immutable, sender-attributed messages; only participants can read. Blocking in either direction prevents sending and new request transitions.
 - `reports/{listingId_uid}`: one report per student per listing, never on your own listing. Written in the same batch that adds 1 to the listing's `reportCount`; the third open report must set `hidden: true`. Students cannot read reports; admins can read them and close them as `dismissed` or `actioned`.
 - `admins/{uid}`: marks a moderator. Create it by hand in the Firebase console (any field, e.g. `createdAt`); nobody can write it from the app.
+- `googleAccounts/{Google account ID}`: `{ uid, email, createdAt }`, written only by `/api/auth/google`. `email` is the latest address Google proved, for support only; never use it to decide who can sign in. Never delete or edit these records: the next sign-in would get a new account, or someone else's.
 - `listings.hidden` / `listings.reportCount`: hidden listings are readable only by their owner and admins, so browse queries filter `hidden == false` (composite index in `firestore.indexes.json`).
 - Storage `listings/{ownerId}/{listingId}/{imageId}`: student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
 
@@ -117,9 +134,11 @@ Listings are hidden automatically after 3 reports from different students. Admin
 - **Restore listing / Dismiss reports**: make it visible again and close its reports. Those students can't report it a second time.
 - **Hide**: hide a reported listing before it reaches 3 reports.
 - **Take down**: archive it (marked sold, stays hidden), closing its reports.
-- **Hide all from seller**: hide every other listing from that seller. To stop someone from signing in, disable their account in Firebase console → Authentication (the page shows their user ID).
+- **Hide all from seller**: hide every other listing from that seller. To stop someone from signing in, the owner locks their account ID with the locking script (see **Locking an account**); the page shows the ID.
 
-To make someone an admin: they sign in once, then in Firebase console → Firestore create a document `admins/<their uid>` (the uid is in Authentication → Users). In the local preview, everyone can open `/admin` and reports stay in the browser.
+`/admin` shows an error, not an empty list, when reported listings, trust scores, Claude's findings or flagged messages fail to load.
+
+To make someone an admin: they sign in with UC Davis Google once and read their account ID on `/profile`; check it in person, then in Firebase console → Firestore create `admins/<that account ID>`. In the local preview, everyone can open `/admin` and reports stay in the browser.
 
 Other safety rule: chat messages asking to ship, mail or deliver an item are rejected both in the app and by `firestore.rules`.
 
@@ -168,35 +187,34 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
 - The simulator also writes fake chats (`ml/trust/sim_context.py`) so the Claude layer can be tested offline. They don't change the simulated events or the evaluation numbers.
 - Privacy: no names, emails or ids are sent to Claude. Students appear as THEM/OTHER and conversations as letters. Student text is fenced and escaped so a message can't give Claude instructions. Because Claude reads student chats, say so in the community guidelines before turning `--chats` or reviews on for real users.
 - The model is `claude-opus-5-5` by default (set `TRUST_AGENT_MODEL` to change it).
-- Deploy needed (owner): `firebase deploy --only firestore --project aggie-furniture-plus` pushes the new rules and the `messages.createdAt` index the chat monitor queries.
+- Deploy needed (owner, as part of the approved switch-over): the `messages.createdAt` index with `firebase deploy --only firestore:indexes --project aggie-furniture-plus`, then the rules with `--only firestore:rules,storage`. Never use `--only firestore`.
 
 ## Verification
 
-```powershell
-npm.cmd run typecheck
-npm.cmd test
-npm.cmd run build
+```bash
+npm run typecheck
+npm test
+npm run build
 ```
 
-Browser tests use installed Google Chrome. The 18 scenarios cover 375/768/1280px layouts, overflow, image loading, search/filter reset, saved-item persistence, Discover keyboard/focus behavior, mouse dragging, phone touch swiping, listing create/edit/archive, messaging, requests, reporting, blocking, both roles' purchase confirmations, free exchanges, failed-meetup cancellation, and confirmation persistence. Sample images are bundled locally and rendered through Next.js image optimization. Purchase screenshots use isolated preview fixtures for the other student's activity.
+Browser tests use installed Google Chrome and run in preview mode. `playwright.config.ts` starts its server with `npm.cmd` (Windows); elsewhere, start `npx next dev --hostname 127.0.0.1 --port <port>` yourself and set `PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port>` before `npm run test:e2e -- --trace off`.
 
-For reliable Windows test shutdown, run the dev server in one terminal and the tests in another:
+Emulator suites need Java 21+ and the Firebase CLI, and run in separate emulator runs:
 
-```powershell
-$env:PLAYWRIGHT_BASE_URL = 'http://127.0.0.1:3000'
-npm.cmd run test:e2e
+```bash
+firebase emulators:exec --project demo-aggie-furniture-plus --only firestore,storage "npm run test:rules"
+firebase emulators:exec --project demo-aggie-furniture-plus --only firestore "npm run test:preferences:integration"
+firebase emulators:exec --project demo-aggie-furniture-plus --only auth,firestore,storage "npm run test:signin:emulator"
+firebase emulators:exec --project demo-aggie-furniture-plus --only auth,firestore,storage "npm run test:ops:emulator"
 ```
 
-Security tests require Java 21+ and Firebase CLI:
+If the default emulator ports are in use, copy `firebase.json` to a scratch folder with other ports and absolute rules paths and pass `--config <that file>`; the tests read the hosts `emulators:exec` sets.
 
-```powershell
-$env:FIREBASE_EMULATORS_PATH = Join-Path (Get-Location) '.local\emulators'
-firebase.cmd emulators:exec --project demo-aggie-furniture-plus --only firestore,storage "npm.cmd run test:rules"
-```
+- `test:rules` (mock tokens): only a custom-token sign-in with the boolean `ucdavis: true` passes, in Firestore and Storage; missing, false, text or other mark values, a permanent claim on a password, Google, anonymous or phone sign-in, and an old verified-email password session are refused; the TypeScript check agrees with the rules for every case; nobody can read or write `googleAccounts`; moderator access needs the marked sign-in. Plus the existing listing, messaging, purchase, report and trust rules tests.
+- `test:signin:emulator`: the route with real RSA-signed test proofs (only Google's key download is replaced, by a local server), covering every row of the checks table, a missing or blank client ID, wrong audience/issuer/key/algorithm/expiry, missing or wrong `hd`, unverified and look-alike emails, failed key downloads, a signing failure, oversized bodies, 25 simultaneous first sign-ins, changed and reused addresses, invalid lookup records, key reuse and log contents. Then real Auth-emulator sessions: renewal and the name change keep the mark, and permanent claims, added passwords or linked Google accounts get refused.
+- `test:ops:emulator`: the locking script (existing, missing, deleted and recreated accounts, an added password and email removed by `--recover`) and the old-session check under today's rules and the new ones.
 
-The `demo-` project is isolated from production. The 17 emulator-backed security tests cover anonymous/non-UC Davis denial (unverified UC Davis accounts are allowed), ownership forgery, private saves, conversation isolation, sender spoofing, blocking, atomic request transitions, both confirmation orders, simultaneous confirmations, forged confirmation/timestamp denial, failed-meetup resolution and cancellation, write-only reports, and Storage ownership/type/size restrictions. Live Firebase behavior and deployed rules still require separate verification.
-
-To manually use the emulator-backed UI, run `npm run dev:local` (see "Run locally against emulators" above). No real university email is sent.
+The `demo-` project is isolated from production. Live Firebase behavior and deployed rules still require separate verification.
 
 ## Current limits and remaining verification
 
@@ -208,6 +226,7 @@ To manually use the emulator-backed UI, run `npm run dev:local` (see "Run locall
 - Product photo URLs obtained from Firebase Storage include download tokens. Do not upload confidential images or put private information in furniture photos; tokens can be shared by recipients. Private identity information remains outside listing documents.
 - Replacing listing photos does not remove old successful uploads; a retention/cleanup process is still needed. Failed partial uploads are cleaned up where possible.
 - No cloud resources were provisioned, rules deployed, site published, or existing user configuration replaced.
+- UC Davis Google sign-in (2026-12-01) was **not** tested with a real Google account, a real Google client, real Firebase, Safari, Firefox, a phone or an in-app browser; the server's permission to sign tokens on live doesn't exist yet. The emulator doesn't enforce every part of ending sessions or custom-token expiry. Screens at 320px and the Google button's own layout weren't checked with a real client ID.
 
 ## Imagery
 

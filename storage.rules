@@ -2,9 +2,12 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function student() {
-      // Email verification is off by product decision: a UC Davis-format address is enough.
+      // UC Davis Google is the only way in: the sign-in must come from our server (/api/auth/google), which marks
+      // each sign-in it creates with ucdavis: true. Both parts matter: a permanent ucdavis claim on a password or
+      // Google account fails the sign-in type. Keep in step with hasUcDavisAccess() in src/lib/access.ts.
       return request.auth != null
-        && request.auth.token.email.lower().matches('^[^@]+@ucdavis[.]edu$');
+        && request.auth.token.firebase.sign_in_provider == 'custom'
+        && request.auth.token.ucdavis == true;
     }
     match /listings/{uid}/{listingId}/{imageId} {
       allow read: if student();

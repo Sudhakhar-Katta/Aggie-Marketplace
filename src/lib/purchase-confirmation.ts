@@ -1,6 +1,7 @@
 import { deleteField, doc, getDoc, runTransaction, serverTimestamp, Timestamp, type FieldValue, type Firestore, type UpdateData } from "firebase/firestore";
 import { getFirebase } from "./firebase.ts";
-import { failedMeetupReasons, isStudent, type Conversation, type FailedMeetup, type Listing, type PurchaseAction } from "./domain.ts";
+import { failedMeetupReasons, type Conversation, type FailedMeetup, type Listing, type PurchaseAction } from "./domain.ts";
+import { hasUcDavisAccess } from "./access.ts";
 
 export interface PurchaseUpdate {
   conversation: UpdateData<Conversation>;
@@ -112,8 +113,8 @@ export function planPurchaseAction(
 export async function updatePurchaseConfirmation(conversationId: string, action: PurchaseAction): Promise<void> {
   const { auth, db } = getFirebase();
   const user = auth.currentUser;
-  if (!user || !isStudent(user.email)) {
-    throw new Error("Sign in with your UC Davis email to continue.");
+  if (!user || !hasUcDavisAccess((await user.getIdTokenResult()).claims)) {
+    throw new Error("Sign in with UC Davis Google to continue.");
   }
   await commitPurchaseAction(db, user.uid, conversationId, action);
 }

@@ -5,13 +5,13 @@ import { useMarketplace } from "./marketplace-provider";
 import { Icon, Shell } from "./ui";
 
 const steps = [
-  { icon: "shield", title: "Sign up with your UC Davis email", copy: "An @ucdavis.edu address keeps the community to Aggies." },
+  { icon: "shield", title: "Sign in with UC Davis Google", copy: "Your UC Davis Google account keeps the community to Aggies. No new password." },
   { icon: "sofa", title: "Find or list furniture", copy: "Browse secondhand pieces or post your own in minutes." },
   { icon: "pin", title: "Meet up around Davis", copy: "Arrange a safe local pickup — no shipping, no strangers far off." },
 ] as const;
 
 const safety = [
-  { icon: "shield", copy: "@ucdavis.edu accounts only." },
+  { icon: "shield", copy: "UC Davis Google accounts only." },
   { icon: "pin", copy: "Pickup only, around Davis — no shipping." },
   { icon: "close", copy: "Report and block anything that feels off." },
   { icon: "check", copy: "Moderators review every report." },
@@ -85,6 +85,7 @@ export function Landing() {
         <h2 className="landing-section-title">Ready when you are.</h2>
         <Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link>
         <p className="landing-footer-line">Made for the UC Davis community.</p>
+        <p className="landing-footer-line"><Link href="/privacy" className="text-link">Privacy policy</Link> · <Link href="/terms" className="text-link">Terms of use</Link></p>
       </section>
     </div>
   </Shell>;

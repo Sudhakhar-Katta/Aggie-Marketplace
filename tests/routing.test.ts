@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveAuthPage, resolveDashboard, resolveHome, safeNext, type AuthView, type PageResolution } from "../src/lib/routing.ts";
+import { nameStepPath, resolveAfterName, resolveAuthPage, resolveDashboard, resolveHome, safeNext, type AuthView, type PageResolution } from "../src/lib/routing.ts";
 import { STEP_COUNT } from "../src/lib/onboarding.ts";
 
-const view = (over: Partial<AuthView>): AuthView => ({ demo: false, signedIn: false, member: false, completed: false, ...over });
+// `named` defaults to true so the original rows read as before; the name rows set it to false.
+const view = (over: Partial<AuthView>): AuthView => ({ demo: false, signedIn: false, member: false, named: true, completed: false, ...over });
 const RESUME = 4;
 
 test("safeNext only accepts internal absolute paths", () => {
@@ -19,7 +20,7 @@ test("safeNext only accepts internal absolute paths", () => {
   assert.equal(safeNext(undefined, "/welcome"), "/welcome");
 });
 
-// One assertion block per row of the 5-step routing table (no verification step anywhere).
+// One assertion block per row of the 5-step routing table. `member` = signed in through /api/auth/google (the token carries the mark).
 
 test("signed out", () => {
   const v = view({});
@@ -28,7 +29,7 @@ test("signed out", () => {
   assert.deepEqual(resolveAuthPage(v), { kind: "render" });
 });
 
-test("signed in with a non-UC Davis account", () => {
+test("signed in without the mark (e.g. an old password session)", () => {
   const v = view({ signedIn: true });
   assert.deepEqual(resolveHome(v, RESUME), { kind: "landing" });
   assert.deepEqual(resolveDashboard(v), { kind: "redirect", to: "/login?next=/dashboard" });
@@ -66,9 +67,37 @@ test("preview, done", () => {
   assert.deepEqual(resolveAuthPage(v), { kind: "render" });
 });
 
-test("no resolver ever points at a verification/inbox step", () => {
+test("member without a name is asked for one, even from /login, and keeps a safe next", () => {
+  const v = view({ signedIn: true, member: true, named: false });
+  assert.deepEqual(resolveAuthPage(v), { kind: "redirect", to: "/welcome?step=2" });
+  assert.deepEqual(resolveAuthPage(v, "/saved"), { kind: "redirect", to: "/welcome?step=2&next=%2Fsaved" });
+  assert.deepEqual(resolveAuthPage(v, "//evil.com"), { kind: "redirect", to: "/welcome?step=2" });
+  assert.deepEqual(resolveAuthPage({ ...v, completed: true }, "/sell"), { kind: "redirect", to: "/welcome?step=2&next=%2Fsell" });
+  // Sign-in pages are never a destination afterwards, so the name step can't bounce back to /login.
+  assert.equal(nameStepPath("/login?next=/saved"), "/welcome?step=2");
+  assert.equal(nameStepPath("/welcome?step=2"), "/welcome?step=2");
+  // The dashboard and home don't depend on the name.
+  assert.deepEqual(resolveDashboard(v), { kind: "render" });
+  assert.deepEqual(resolveHome(v, 2), { kind: "resume-or-dashboard", step: 2 });
+});
+
+test("after the name step: next, else the dashboard or the next onboarding step", () => {
+  assert.equal(resolveAfterName({ completed: true }, null, 3), "/dashboard");
+  assert.equal(resolveAfterName({ completed: false }, null, 3), "/welcome?step=3");
+  assert.equal(resolveAfterName({ completed: false }, "/saved", 3), "/saved");
+  assert.equal(resolveAfterName({ completed: true }, "https://evil.com", 3), "/dashboard");
+  assert.equal(resolveAfterName({ completed: true }, "/login", 3), "/dashboard");
+  assert.equal(resolveAfterName({ completed: false }, "/signup?next=/x", 4), "/welcome?step=4");
+});
+
+const allViews = () => {
   const all: AuthView[] = [];
-  for (const demo of [false, true]) for (const signedIn of [false, true]) for (const member of [false, true]) for (const completed of [false, true]) all.push({ demo, signedIn, member, completed });
+  for (const demo of [false, true]) for (const signedIn of [false, true]) for (const member of [false, true]) for (const named of [false, true]) for (const completed of [false, true]) all.push({ demo, signedIn, member, named, completed });
+  return all;
+};
+
+test("no resolver ever points at a verification/inbox step", () => {
+  const all = allViews();
   for (const v of all) {
     for (const res of [resolveHome(v, RESUME), resolveDashboard(v), resolveAuthPage(v), resolveAuthPage(v, "/saved")]) {
       if (res.kind === "redirect") assert.doesNotMatch(res.to, /step=(6|verify)/);
@@ -83,13 +112,13 @@ test("no redirect loops: following redirects always ends on a rendered page", ()
     const [route, query = ""] = path.split("?");
     const next = new URLSearchParams(query).get("next");
     if (route === "/dashboard") return resolveDashboard(v);
-    if (route === "/login") return resolveAuthPage(v, next);
+    if (route === "/login" || route === "/signup") return resolveAuthPage(v, next);
+    // The name step renders its form for an unnamed member and otherwise moves on automatically.
+    if (route === "/welcome" && new URLSearchParams(query).get("step") === "2" && v.member && v.named) return { kind: "redirect", to: resolveAfterName(v, next, 3) };
     if (route === "/") { const home = resolveHome(v, RESUME); return home.kind === "landing" ? { kind: "render" } : home.kind === "redirect" ? home : { kind: "redirect", to: "/dashboard" }; }
     return { kind: "render" };
   };
-  const all: AuthView[] = [];
-  for (const demo of [false, true]) for (const signedIn of [false, true]) for (const member of [false, true]) for (const completed of [false, true]) all.push({ demo, signedIn, member, completed });
-  for (const v of all) for (const start of ["/", "/dashboard", "/login", "/login?next=/dashboard", "/login?next=/saved"]) {
+  for (const v of allViews()) for (const start of ["/", "/dashboard", "/login", "/login?next=/dashboard", "/login?next=/saved", "/login?next=/login", "/signup?next=/welcome?step=2", "/welcome?step=2&next=/login"]) {
     let path = start; const visited = new Set<string>();
     for (;;) {
       assert.ok(!visited.has(path), `loop for ${JSON.stringify(v)} starting at ${start}: ${[...visited].join(" -> ")}`);

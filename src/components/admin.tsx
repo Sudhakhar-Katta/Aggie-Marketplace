@@ -30,7 +30,7 @@ function ReviewCard({ listing }: { listing: Listing }) {
         {listing.status !== "sold" && <button className="button danger" disabled={busy} onClick={() => void act("remove")}>Take down</button>}
         <button className="button danger" disabled={busy} onClick={() => void run(() => hideSellerListings(listing.ownerId))}>Hide all from seller</button>
       </div>
-      <details className="review-help"><summary>Block this seller from signing in</summary><p>In the Firebase console, open Authentication → Users, search for this user ID and choose “Disable account”: <code>{listing.ownerId}</code></p></details>
+      <details className="review-help"><summary>Block this seller from signing in</summary><p>Ask the site owner to lock this account ID with the locking script (README, “Locking an account”). It turns the account off and ends its sessions. Never delete the account: signing in again would bring it back without the ban. <code>{listing.ownerId}</code></p></details>
     </div>
   </article>;
 }
@@ -69,7 +69,7 @@ function TrustCard({ row, finding, onDecide }: { row: TrustRow; finding?: TrustF
       <ul className="review-reasons">{row.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
       {finding ? <FindingPanel finding={finding} onDecide={decision => onDecide(row.uid, decision)} />
         : <p className="field-help">Claude hasn't reviewed this student yet. It runs when the trust agent is running (<code>python -m ml.trust.agent</code>).</p>}
-      <details className="review-help"><summary>How to act</summary><p>Read their conversations and reports before acting. Nothing has been restricted automatically. To stop them signing in, open Authentication → Users in the Firebase console and disable this user ID: <code>{row.uid}</code></p></details>
+      <details className="review-help"><summary>How to act</summary><p>Read their conversations and reports before acting. Nothing has been restricted automatically. To stop them signing in, ask the site owner to lock this account ID with the locking script (README, “Locking an account”); never delete it: <code>{row.uid}</code></p></details>
     </div>
   </article>;
 }
@@ -79,6 +79,8 @@ function TrustReviewSection() {
   const { demo, admin, uid } = useMarketplace();
   const [rows, setRows] = useState<TrustRow[] | null>(null);
   const [findings, setFindings] = useState<Record<string, TrustFinding>>({});
+  // A failed read must never look like an empty list: the switch-over checks rely on this page.
+  const [loadError, setLoadError] = useState("");
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     if (!admin) return;
@@ -92,8 +94,9 @@ function TrustReviewSection() {
     const stops = [
       onSnapshot(query(collection(db, "trustScores"), where("band", "in", ["review", "watch"])),
         snapshot => setRows(snapshot.docs.map(item => ({ uid: item.id, displayName: item.id, score: 0, behaviors: [], reasons: [], eventCount: 0, accountAgeDays: 0, demo: false, ...item.data() }) as TrustRow).sort((a, b) => b.score - a.score)),
-        () => setRows([])),
-      onSnapshot(collection(db, "trustFindings"), snapshot => setFindings(Object.fromEntries(snapshot.docs.map(item => [item.id, { uid: item.id, ...item.data() } as TrustFinding]))), () => undefined),
+        () => setLoadError("Unable to load trust scores. Reload the page to try again.")),
+      onSnapshot(collection(db, "trustFindings"), snapshot => setFindings(Object.fromEntries(snapshot.docs.map(item => [item.id, { uid: item.id, ...item.data() } as TrustFinding]))),
+        () => setLoadError("Unable to load Claude's reviews. Reload the page to try again.")),
     ];
     return () => stops.forEach(stop => stop());
   }, [demo, admin]);
@@ -107,7 +110,7 @@ function TrustReviewSection() {
   const reviewed = rows ? rows.filter(row => findings[row.uid]).length : 0;
   return <section className="review-section" aria-labelledby="trust-heading"><h2 id="trust-heading">People to review{rows ? ` (${rows.length})` : ""}</h2>
     <p className="info-note">The trust agent scores no-shows, fake payments, condition overstated by a grade or more, price raised at pickup and unsafe meetups, then Claude reads the flagged person's chats, reports and listing photos and suggests what to do. You decide; no one is blocked automatically.{demo ? " In the preview these are simulated students." : ""}{rows ? ` Claude has reviewed ${reviewed} of ${rows.length}.` : ""}</p>
-    {ordered === null ? <p className="field-help">Loading trust scores…</p> : ordered.length === 0 ? <p className="info-note">No one needs review right now.</p> : <>
+    {loadError ? <div role="alert" className="inline-error">{loadError}</div> : ordered === null ? <p className="field-help">Loading trust scores…</p> : ordered.length === 0 ? <p className="info-note">No one needs review right now.</p> : <>
       {shown!.map(row => <TrustCard key={row.uid} row={row} finding={findings[row.uid]} onDecide={decide} />)}
       {ordered.length > TRUST_PREVIEW_COUNT && <button className="button" onClick={() => setShowAll(value => !value)}>{showAll ? "Show fewer" : `Show all ${ordered.length}`}</button>}
     </>}
@@ -118,11 +121,12 @@ function TrustReviewSection() {
 function ChatFlagsSection() {
   const { demo, admin, notify } = useMarketplace();
   const [flags, setFlags] = useState<(ChatFlag & { id: string })[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   useEffect(() => {
     if (!admin) return;
     if (demo) { setFlags(previewChatFlags.map(flag => ({ ...flag, id: `${flag.conversationId}_${flag.messageId}` }))); return; }
     return onSnapshot(query(collection(getFirebase().db, "chatFlags"), where("status", "==", "open")),
-      snapshot => setFlags(snapshot.docs.map(item => ({ id: item.id, ...item.data() }) as ChatFlag & { id: string })), () => setFlags([]));
+      snapshot => setFlags(snapshot.docs.map(item => ({ id: item.id, ...item.data() }) as ChatFlag & { id: string })), () => setLoadError("Unable to load flagged messages. Reload the page to try again."));
   }, [demo, admin]);
   async function close(id: string, status: "dismissed" | "handled") {
     try {
@@ -131,6 +135,7 @@ function ChatFlagsSection() {
     } catch (error) { notify((error as Error).message); }
   }
   const open = flags?.filter(flag => flag.status === "open") ?? [];
+  if (loadError) return <section className="review-section" aria-labelledby="chat-flags-heading"><h2 id="chat-flags-heading">Risky messages</h2><div role="alert" className="inline-error">{loadError}</div></section>;
   if (!flags || (!open.length && demo)) return null;
   return <section className="review-section" aria-labelledby="chat-flags-heading"><h2 id="chat-flags-heading">Risky messages ({open.length})</h2>
     {open.length === 0 ? <p className="info-note">No risky messages right now.</p> : open.map(flag => <article key={flag.id} className="review-card trust-card" aria-label={`Flagged message in ${flag.conversationId}`}>
@@ -146,18 +151,18 @@ function ChatFlagsSection() {
 }
 
 export function AdminPage() {
-  const { demo, admin, listings } = useMarketplace();
+  const { demo, admin, listings, moderationError } = useMarketplace();
   const flagged = listings.filter(item => item.hidden || item.reportCount > 0);
   const hidden = flagged.filter(item => item.hidden && item.status !== "sold");
   const visible = flagged.filter(item => !item.hidden);
   const takenDown = flagged.filter(item => item.hidden && item.status === "sold");
   return <Shell><div className="page-container"><header className="page-heading"><span className="eyebrow">KEEPING THE COMMUNITY SAFE</span><h1>Moderation.</h1><p>Listings are hidden automatically after {REPORTS_TO_HIDE} reports from different students. Review them here.</p></header>
-    <AccessGate>{!admin ? <EmptyState icon="shield" title="This page isn’t here." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>The page may have moved, or the link may be incorrect.</EmptyState> : <>
+    <AccessGate>{moderationError && <div role="alert" className="inline-error">{moderationError}</div>}{!admin ? <EmptyState icon="shield" title="This page isn’t here." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>The page may have moved, or the link may be incorrect.</EmptyState> : <>
       {demo && <p className="info-note">Local preview: reports and moderation actions stay in this browser. In connected mode only students with an <code>admins/&#123;uid&#125;</code> document see this page.</p>}
       <section className="review-section" aria-labelledby="hidden-heading"><h2 id="hidden-heading">Hidden, waiting for review ({hidden.length})</h2>
-        {hidden.length ? hidden.map(listing => <ReviewCard key={listing.id} listing={listing} />) : <p className="info-note">Nothing to review right now.</p>}</section>
+        {hidden.length ? hidden.map(listing => <ReviewCard key={listing.id} listing={listing} />) : moderationError ? null : <p className="info-note">Nothing to review right now.</p>}</section>
       <section className="review-section" aria-labelledby="visible-heading"><h2 id="visible-heading">Reported but still visible ({visible.length})</h2>
-        {visible.length ? visible.map(listing => <ReviewCard key={listing.id} listing={listing} />) : <p className="info-note">No other reported listings.</p>}</section>
+        {visible.length ? visible.map(listing => <ReviewCard key={listing.id} listing={listing} />) : moderationError ? null : <p className="info-note">No other reported listings.</p>}</section>
       {takenDown.length > 0 && <section className="review-section" aria-labelledby="removed-heading"><h2 id="removed-heading">Taken down ({takenDown.length})</h2>
         {takenDown.map(listing => <ReviewCard key={listing.id} listing={listing} />)}</section>}
       <TrustReviewSection />

@@ -3,10 +3,10 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { resolveAuthPage, resolveDashboard, resolveHome, safeNext, type AuthView } from "@/lib/routing";
-import { firstUnfinishedStep, stepNumber } from "@/lib/onboarding";
+import { resolveAuthPage, resolveDashboard, resolveHome, type AuthView } from "@/lib/routing";
+import { defaultOnboarding, firstUnfinishedStep } from "@/lib/onboarding";
 import { useMarketplace } from "./marketplace-provider";
-import { AuthForm } from "./auth-form";
+import { GoogleSignIn } from "./google-sign-in";
 import { Dashboard } from "./dashboard";
 import { Landing } from "./landing";
 import { Icon, LoadingState, Shell } from "./ui";
@@ -14,9 +14,10 @@ import { Icon, LoadingState, Shell } from "./ui";
 const RESUME_KEY = "aggie-onboarding-redirected";
 
 function useView(): { view: AuthView; loading: boolean; demo: boolean; resumeStep: number } {
-  const { demo, user, member, loading, onboarding } = useMarketplace();
-  const view: AuthView = { demo, signedIn: !!user, member, completed: onboarding?.completedAt != null };
-  const resumeStep = onboarding ? firstUnfinishedStep(onboarding, { signedIn: true, member: true }) : stepNumber("intent");
+  const { demo, user, member, displayName, loading, onboarding } = useMarketplace();
+  const named = demo || displayName.length > 0;
+  const view: AuthView = { demo, signedIn: !!user, member, named, completed: onboarding?.completedAt != null };
+  const resumeStep = firstUnfinishedStep(onboarding ?? defaultOnboarding, { signedIn: true, member: true, named });
   return { view, loading, demo, resumeStep };
 }
 
@@ -82,16 +83,14 @@ export function LoginGate() {
   if (loading) return <LoadingState label="Loading" />;
   if (resolveAuthPage(view, next).kind !== "render") return <LoadingState label="Loading" />;
 
-  return <Shell><div className="page-container narrow-page"><header className="page-heading"><span className="eyebrow">WELCOME BACK</span><h1>Sign in</h1><p>Use your UC Davis email and password.</p></header><section className="profile-panel">
-    <AuthForm
-      initialMode="signin"
+  // After Google sign-in the provider sees the new member, and the effect above sends them on (to the name box if they have no name).
+  return <Shell><div className="page-container narrow-page"><header className="page-heading"><span className="eyebrow">WELCOME BACK</span><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
+    {demo && <PreviewNote />}
+    {view.signedIn && !view.member && !demo && <p className="info-note">This browser has an older kind of sign-in that can&rsquo;t be used here any more. Continue with UC Davis Google instead.</p>}
+    <GoogleSignIn
       disabled={demo}
-      note={demo ? <PreviewNote /> : undefined}
       disabledAction={<Link href="/browse" className="button primary">Continue in preview<Icon name="arrow" size={18} /></Link>}
-      showForgot
       actionsClassName="form-actions"
-      onSignedIn={() => window.location.assign(safeNext(next, "/dashboard"))}
-      onSignedUp={() => window.location.assign(`/welcome?step=${stepNumber("intent")}`)}
     />
     <p className="field-help" style={{ marginTop: 16 }}>New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
   </section></div></Shell>;

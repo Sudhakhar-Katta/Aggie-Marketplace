@@ -56,7 +56,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </div></header>
     {demo && <div className="preview-banner">Local preview <span aria-hidden="true">·</span> Sample listings. Changes stay in this browser. <Link href="/welcome">Get started <span aria-hidden="true">↗</span></Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
-    <footer className="site-footer"><div><span className="footer-brand">Good furniture. New beginnings.</span><span>Made for the UC Davis community.</span></div><Link href="/profile#safety">Community & safety <Icon name="arrow" size={16} /></Link></footer>
+    <footer className="site-footer"><div><span className="footer-brand">Good furniture. New beginnings.</span><span>Made for the UC Davis community.</span></div><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community & safety <Icon name="arrow" size={16} /></Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
     {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
       {mobileLeft.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
       <Link href="/sell" className="mobile-sell" aria-current={pathname === "/sell" ? "page" : undefined}><span className="sell-circle"><Icon name="plus" /></span><span>Sell</span></Link>
@@ -95,6 +95,6 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   const { demo, member, loading } = useMarketplace();
   const pathname = usePathname();
   if (loading) return <LoadingState label="Loading marketplace" />;
-  if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<><Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link><p style={{ marginTop: 12 }}><Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="text-link">Sign in</Link></p></>}>Sign up with your UC Davis email to browse furniture and connect with other Aggies.</EmptyState>;
+  if (!demo && !member) return <EmptyState icon="shield" title="Your student community starts here." action={<><Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link><p style={{ marginTop: 12 }}><Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="text-link">Sign in</Link></p></>}>Sign in with your UC Davis Google account to browse furniture and connect with other Aggies.</EmptyState>;
   return children;
 }
