@@ -7,20 +7,25 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { lockAccount } from "../scripts/lib/lock-account.mjs";
+import { lockAccount, UNLOCK_WAIT_MS, unlockAccount } from "../scripts/lib/lock-account.mjs";
+import { connect } from "../scripts/lock-account.mjs";
 
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const PROJECT = process.env.GCLOUD_PROJECT;
 const CLI = fileURLToPath(new URL("../scripts/lock-account.mjs", import.meta.url));
-let app, auth;
+let app, auth, session;
 
-before(() => {
+before(async () => {
   assert.ok(AUTH_HOST, "run under `firebase emulators:exec` (FIREBASE_AUTH_EMULATOR_HOST is not set)");
   assert.ok(PROJECT?.startsWith("demo-"), "emulator tests only run against a demo- project");
   app = initializeApp({ projectId: PROJECT }, "lock-account-emulator-test");
   auth = getAuth(app);
+  // The script's own connect(): its hasPassword() is an accounts:lookup against the emulator.
+  session = await connect({ projectId: PROJECT, live: false, env: { FIREBASE_AUTH_EMULATOR_HOST: AUTH_HOST } });
 });
-after(async () => { if (app) await deleteApp(app); });
+after(async () => { if (app) await deleteApp(app); await session?.close(); });
+/** Unlock with the plan's wait set to 0, as the tests can (the CLI can't). */
+const unlockNow = uid => unlockAccount(auth, uid, { hasPassword: session.hasPassword, minWaitMs: 0 });
 
 const newUid = label => `${label}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -154,11 +159,18 @@ test("recover: a password, email, Google link and phone added to a student's acc
   assert.notEqual(errorOf(passwordAttempt), "USER_DISABLED", "the password itself is gone, not just blocked by the lock");
   assert.equal(errorOf(await signInAsStudent(uid)), "USER_DISABLED");
 
-  // After confirming who the person is: unlock. The student gets the same account back; the password stays gone.
-  const unlock = await cli(uid, "--unlock");
-  assert.equal(unlock.code, 0, unlock.out);
-  assert.match(unlock.out, /Sign-in methods on the account: none\. Email on the account: no\./);
-  assert.match(unlock.out, new RegExp(`restore any moderator record \\(admins/${uid}\\)`));
+  // The CLI won't unlock yet: the plan's 2 h 30 min wait after sessions were ended, with no way to skip it.
+  const early = await cli(uid, "--unlock");
+  assert.equal(early.code, 1, early.out);
+  assert.match(early.out, /NOT UNLOCKED: it's too soon/);
+  assert.match(early.out, /It can be unlocked at \S+Z \(UTC\) at the earliest/);
+  assert.equal((await auth.getUser(uid)).disabled, true);
+
+  // After confirming who the person is (and, here, with the wait set to 0): unlock. Same account back; the password stays gone.
+  const unlock = await unlockNow(uid);
+  assert.equal(unlock.ok, true, unlock.reason);
+  assert.deepEqual(unlock.providers, []);
+  assert.equal(unlock.hasEmail, false);
   assert.equal((await auth.getUser(uid)).disabled, false);
   const back = await signInAsStudent(uid);
   assert.equal(back.status, 200);
@@ -187,6 +199,96 @@ test("recover: an email added without a password is removed by the Identity Tool
   assert.equal(user.disabled, true);
 });
 
+test("hasPassword reads accounts:lookup, which sees a password added without an email (providerData doesn't)", async () => {
+  const uid = newUid("pw-check");
+  const student = await signInAsStudent(uid);
+  assert.equal(await session.hasPassword(uid), false);
+  const added = await identityToolkit("update", { idToken: student.body.idToken, password: "added-password-1", returnSecureToken: true });
+  assert.equal(added.status, 200, errorOf(added));
+  assert.equal(await session.hasPassword(uid), true);
+  const user = await auth.getUser(uid);
+  assert.deepEqual(user.providerData, [], "a password without an email isn't listed as a sign-in method");
+  assert.equal(user.email, undefined);
+  await assert.rejects(session.hasPassword(newUid("nobody")), { code: "auth/user-not-found" });
+});
+
+test("recover: a password added without an email is removed, confirmed by accounts:lookup", async () => {
+  const uid = newUid("pw-only");
+  const student = await signInAsStudent(uid);
+  assert.equal((await identityToolkit("update", { idToken: student.body.idToken, password: "added-password-1", returnSecureToken: true })).status, 200);
+  assert.equal(await session.hasPassword(uid), true);
+  const run = await cli(uid, "--recover");
+  assert.equal(run.code, 0, run.out);
+  assert.match(run.out, /no sign-in methods, email, phone number or password left/);
+  assert.ok(!run.out.includes("added-password-1"));
+  assert.equal(await session.hasPassword(uid), false);
+  assert.equal((await auth.getUser(uid)).disabled, true);
+});
+
+test("unlock is refused while a password or an email remains, and the account stays locked", async () => {
+  // A password added from the student's session (with an email, so it can sign in), then a plain lock (a ban never strips).
+  const withPassword = newUid("unlock-pw");
+  const a = await signInAsStudent(withPassword);
+  assert.equal((await identityToolkit("update", { idToken: a.body.idToken, email: `${withPassword}@example.com`, password: "added-password-1", returnSecureToken: true })).status, 200);
+  assert.equal((await cli(withPassword)).code, 0);
+  // An email only.
+  const withEmail = newUid("unlock-email");
+  const b = await signInAsStudent(withEmail);
+  assert.equal((await identityToolkit("update", { idToken: b.body.idToken, email: `${withEmail}@example.com`, returnSecureToken: true })).status, 200);
+  assert.equal((await cli(withEmail)).code, 0);
+  // A password only (no email, no provider entry): only accounts:lookup sees it.
+  const passwordOnly = newUid("unlock-pwonly");
+  const c = await signInAsStudent(passwordOnly);
+  assert.equal((await identityToolkit("update", { idToken: c.body.idToken, password: "added-password-1", returnSecureToken: true })).status, 200);
+  assert.equal((await cli(passwordOnly)).code, 0);
+
+  for (const uid of [withPassword, withEmail, passwordOnly]) {
+    const result = await unlockNow(uid);
+    assert.equal(result.ok, false, uid);
+    assert.match(result.reason, /Run --recover first/, uid);
+    const cliRun = await cli(uid, "--unlock");
+    assert.equal(cliRun.code, 1, cliRun.out);
+    assert.match(cliRun.out, /Run --recover first\./);
+    assert.ok(!cliRun.out.includes("@example.com"), "never prints the email");
+    assert.equal((await auth.getUser(uid)).disabled, true, uid);
+  }
+});
+
+test("unlock is refused before the wait, then allowed after recover with the wait set to 0", async () => {
+  const uid = newUid("unlock-wait");
+  assert.equal((await signInAsStudent(uid)).status, 200);
+  assert.equal((await cli(uid, "--recover")).code, 0);
+  const endedAt = Date.parse((await auth.getUser(uid)).tokensValidAfterTime);
+  const early = await unlockAccount(auth, uid, { hasPassword: session.hasPassword });
+  assert.equal(early.ok, false);
+  assert.equal(early.unlockAt, endedAt + UNLOCK_WAIT_MS);
+  assert.equal((await auth.getUser(uid)).disabled, true);
+  const later = await unlockNow(uid);
+  assert.equal(later.ok, true, later.reason);
+  assert.equal((await auth.getUser(uid)).disabled, false);
+  assert.equal((await signInAsStudent(uid)).status, 200, "the student signs in again through our server");
+});
+
+test("the reviewer's repro: add a password, lock, unlock; the password sign-in stays refused", async () => {
+  const uid = newUid("repro");
+  const email = `${uid}@example.com`;
+  const student = await signInAsStudent(uid);
+  assert.equal((await identityToolkit("update", { idToken: student.body.idToken, email, password: "added-password-1", returnSecureToken: true })).status, 200);
+  const signInWithAddedPassword = () => identityToolkit("signInWithPassword", { email, password: "added-password-1", returnSecureToken: true });
+  assert.equal((await signInWithAddedPassword()).status, 200, "the added password works at first");
+  assert.equal((await cli(uid)).code, 0);
+  // Unlock is refused (even with no wait), so the account stays locked and the password can't be used.
+  assert.match((await unlockNow(uid)).reason, /Run --recover first/);
+  assert.equal(errorOf(await signInWithAddedPassword()), "USER_DISABLED");
+  // The only way back is recover first; after that the password is gone, not just blocked.
+  assert.equal((await cli(uid, "--recover")).code, 0);
+  assert.equal((await unlockNow(uid)).ok, true);
+  const after = await signInWithAddedPassword();
+  assert.equal(after.status, 400);
+  assert.notEqual(errorOf(after), "USER_DISABLED");
+  assert.equal((await signInAsStudent(uid)).status, 200);
+});
+
 test("the CLI refuses a non-demo project even with the emulator set", async () => {
   const run = await cli(newUid("x"), "--project", "aggie-furniture-plus");
   assert.equal(run.code, 1);
@@ -197,7 +299,7 @@ test("emulator limits (recorded, not asserted): what ending sessions does here",
   const uid = newUid("limits");
   const session = await signInAsStudent(uid);
   assert.equal((await cli(uid)).code, 0);
-  assert.equal((await cli(uid, "--unlock")).code, 0);
+  assert.equal((await unlockNow(uid)).ok, true);
   const renewed = await renew(session.body.refreshToken);
   t.diagnostic(`refresh token issued before lock + unlock: ${renewed.status === 200 ? "STILL RENEWS in the emulator (real Firebase should refuse it: TOKEN_EXPIRED)" : `refused (${errorOf(renewed)})`}`);
   const revokedCheck = await auth.verifyIdToken(session.body.idToken, true).then(() => "accepted", error => error.code);

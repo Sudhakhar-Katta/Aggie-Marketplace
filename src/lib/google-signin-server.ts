@@ -20,7 +20,10 @@ export interface GoogleSignInLog { info: (message: string) => void; warn: (messa
 export interface GoogleSignInDeps {
   /** One OAuth2Client reused for every request, so Google's downloaded keys stay cached. */
   oauthClient: Pick<OAuth2Client, "getFederatedSignonCertsAsync" | "verifySignedJwtWithCertsAsync">;
-  /** Reads NEXT_PUBLIC_GOOGLE_CLIENT_ID at request time. */
+  /**
+   * The Google client ID. Next inlines NEXT_PUBLIC_ values at build time, even in server code, so
+   * NEXT_PUBLIC_GOOGLE_CLIENT_ID must be set at BUILD and RUNTIME; a build without it returns 503 until rebuilt.
+   */
   clientId: () => string | undefined;
   /** `adminServices()`: refuses emulator settings in production. */
   services: () => { db: Firestore; auth: Pick<Auth, "createCustomToken"> };

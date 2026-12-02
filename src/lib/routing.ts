@@ -23,9 +23,16 @@ export interface AuthView {
 /** Step 2 of /welcome: the Google button, then the first name. */
 export const NAME_STEP = 2;
 
+/** Control characters (browsers strip tabs and newlines from URLs, so "/\t/evil.com" becomes "//evil.com") and backslashes. */
+const UNSAFE_URL_CHARACTERS = /[\u0000-\u001f\u007f\\]/;
+const SAME_ORIGIN_PROBE = "https://x.invalid";
+
 /** Only allow internal absolute paths as a post-auth redirect target; never an external/open redirect. */
 export function safeNext(next: string | null | undefined, fallback = "/dashboard"): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
+  if (!next || !next.startsWith("/") || next.startsWith("//") || UNSAFE_URL_CHARACTERS.test(next)) return fallback;
+  // Belt and braces: however a browser would read it, it must stay on this site.
+  try { if (new URL(next, SAME_ORIGIN_PROBE).origin !== SAME_ORIGIN_PROBE) return fallback; }
+  catch { return fallback; }
   return next;
 }
 

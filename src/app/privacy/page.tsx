@@ -19,7 +19,8 @@ export default function PrivacyPage() {
       <h2>Signing in</h2>
       <p>You sign in with your UC Davis Google account. Google shows the sign-in button and sends you to UC Davis to sign in, so Google’s and UC Davis’s own policies cover that step. We never see your password.</p>
       <p>Our server checks Google’s signed proof that you control a verified @ucdavis.edu account in UC Davis’s Google Workspace. It then keeps one private record linking your Google account ID to a random Aggie Furniture Plus account ID, with the UC Davis email Google last confirmed and the date the link was made. Only our server can read it.</p>
-      <p>We don’t save your name or photo from Google. You type a first name, and other students see it on your listings and messages (if there isn’t one, we show “Aggie student”). Firebase Authentication also keeps your account ID, when the account was created and last signed in, and whether it’s disabled.</p>
+      <p>We don’t save your name or photo from Google. You type a first name, and other students see it on your listings and messages (if there isn’t one, we show “Aggie student”). That first name is also kept in your Firebase sign-in account. Firebase Authentication also keeps your account ID, when the account was created and last signed in, and whether it’s disabled.</p>
+      <p>When you sign in, our server’s log records your Aggie Furniture Plus account ID (not your email or your Google account ID). Like most websites, the site runs on Google’s hosting, which keeps request logs that include IP addresses. We haven’t set our own retention period for those logs.</p>
 
       <h2>What we save</h2>
       <ul className="safety-list">

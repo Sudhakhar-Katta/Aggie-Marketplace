@@ -13,6 +13,13 @@ export const UID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 export const KEY_VARS = ["GOOGLE_APPLICATION_CREDENTIALS", "FIREBASE_ADMIN_PRIVATE_KEY", "FIREBASE_ADMIN_CLIENT_EMAIL"];
 export const EMULATOR_VARS = ["FIREBASE_AUTH_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST", "FIREBASE_STORAGE_EMULATOR_HOST"];
 
+/**
+ * Plan section 5: wait at least 2 hours 30 minutes after sessions were last ended before turning an account back on.
+ * A saved Google proof works for about 65 minutes, the custom token made from it for about 65 more, and Firebase
+ * accepted tokens about 5 minutes past expiry in testing; the rest is margin. The CLI has no way to shorten it.
+ */
+export const UNLOCK_WAIT_MS = 150 * 60 * 1000;
+
 /** Errors that mean the account was deleted or recreated under us: start again from the top. */
 const RETRYABLE = new Set(["auth/user-not-found", "auth/uid-already-exists"]);
 
@@ -97,14 +104,27 @@ function lockProblem(user, revokedAt) {
   return null;
 }
 
-/** Why `user` still has a sign-in method or email, or null. */
-function strippedProblem(user) {
+/**
+ * What sign-in methods are still on `user`. `passwordLeft` comes from `hasPassword(uid)` (an accounts:lookup), because
+ * getUser() may not return a password hash, and a password added without an email isn't listed in providerData.
+ */
+function methodsLeft(user, passwordLeft) {
   const left = [];
   if (user.providerData?.length) left.push(`sign-in methods (${user.providerData.map(p => p.providerId).join(", ")})`);
   if (user.email) left.push("an email");
   if (user.phoneNumber) left.push("a phone number");
-  if (user.passwordHash) left.push("a password");
+  if (passwordLeft || user.passwordHash) left.push("a password");
+  return left;
+}
+
+/** Why `user` still has a sign-in method or email, or null. */
+function strippedProblem(user, passwordLeft) {
+  const left = methodsLeft(user, passwordLeft);
   return left.length ? `the account still has ${left.join(", ")}` : null;
+}
+
+function requireFunction(value, name) {
+  if (typeof value !== "function") throw Object.assign(new Error(`${name} is required`), { code: "lock-account/missing-option" });
 }
 
 async function withRetries(once, { maxAttempts, delayMs, sleep }) {
@@ -169,9 +189,12 @@ export async function lockAccount(auth, uid, options = {}) {
 /**
  * Copied sign-in recovery: lock, then (still locked) remove every linked sign-in method and the email, end
  * sessions again and confirm none are left. The account stays locked. `deleteEmailAndPassword(uid)` removes
- * the email and password hash (firebase-admin's updateUser can't remove an email).
+ * the email and password hash (firebase-admin's updateUser can't remove an email); `hasPassword(uid)` confirms
+ * the password is gone.
  */
-export async function recoverAccount(auth, uid, { deleteEmailAndPassword, ...options }) {
+export async function recoverAccount(auth, uid, { deleteEmailAndPassword, hasPassword, ...options }) {
+  requireFunction(deleteEmailAndPassword, "deleteEmailAndPassword");
+  requireFunction(hasPassword, "hasPassword");
   const opts = retryOptions(options);
   return withRetries(async attempt => {
     const lock = await lockOnce(auth, uid, attempt, opts);
@@ -184,7 +207,7 @@ export async function recoverAccount(auth, uid, { deleteEmailAndPassword, ...opt
     const revokedAt = Math.floor(Date.now() / 1000);
     await auth.revokeRefreshTokens(uid);
     const user = await auth.getUser(uid);
-    const problem = lockProblem(user, revokedAt) ?? strippedProblem(user);
+    const problem = lockProblem(user, revokedAt) ?? strippedProblem(user, await hasPassword(uid));
     if (problem) return { ok: false, reason: problem };
     return {
       ok: true, created: lock.created, removedProviders: providers, hadEmail: Boolean(lock.user.email),
@@ -193,9 +216,21 @@ export async function recoverAccount(auth, uid, { deleteEmailAndPassword, ...opt
   }, opts);
 }
 
-/** Unlock: end sessions first, then enable, then read back and confirm. Never creates a missing account. */
-export async function unlockAccount(auth, uid) {
+/**
+ * Unlock: only an account with no sign-in methods, email, phone number or password left (run --recover first), and only
+ * `minWaitMs` (2 hours 30 minutes) after its sessions were last ended. Then end sessions again, enable, read back and
+ * confirm. Never creates a missing account. `unlockAt` (ms) is returned when it's too soon.
+ */
+export async function unlockAccount(auth, uid, { hasPassword, minWaitMs = UNLOCK_WAIT_MS, now = Date.now } = {}) {
   try {
+    requireFunction(hasPassword, "hasPassword");
+    const current = await auth.getUser(uid);
+    const left = methodsLeft(current, await hasPassword(uid));
+    if (left.length) return { ok: false, reason: `the account still has ${left.join(", ")}. Run --recover first` };
+    const endedAt = Date.parse(current.tokensValidAfterTime ?? "");
+    if (!Number.isFinite(endedAt)) return { ok: false, reason: "there's no record of its sessions being ended. Lock it first" };
+    const unlockAt = endedAt + minWaitMs;
+    if (now() < unlockAt) return { ok: false, unlockAt, reason: "it's too soon. Wait at least 2 hours 30 minutes after its sessions were last ended" };
     const revokedAt = Math.floor(Date.now() / 1000);
     await auth.revokeRefreshTokens(uid);
     await auth.updateUser(uid, { disabled: false });
@@ -215,7 +250,7 @@ const yesNo = value => (value ? "yes" : "no");
  * The whole command. `connect({ projectId, live, env })` returns { auth, deleteEmailAndPassword, close }.
  * Returns the exit code: 0 confirmed, 1 refused or not confirmed, 2 bad arguments.
  */
-export async function run({ argv, env, isTTY = false, ask = async () => "", print = console.log, connect, retry = {} }) {
+export async function run({ argv, env, isTTY = false, ask = async () => "", print = console.log, connect, retry = {}, unlockWaitMs = UNLOCK_WAIT_MS }) {
   const args = parseArgs(argv);
   if ("error" in args) { print(`${args.error}\n${USAGE}`); return 2; }
   const problem = targetError(args, env);
@@ -228,21 +263,25 @@ export async function run({ argv, env, isTTY = false, ask = async () => "", prin
   const session = await connect({ projectId, live: args.live, env });
   try {
     if (args.mode === "unlock") {
-      const result = await unlockAccount(session.auth, args.uid);
-      if (!result.ok) { print(`FAILED: ${result.reason}.`); return 1; }
+      const result = await unlockAccount(session.auth, args.uid, { hasPassword: session.hasPassword, minWaitMs: unlockWaitMs });
+      if (!result.ok) {
+        print(`NOT UNLOCKED: ${result.reason}. The account is unchanged.`);
+        if (result.unlockAt) print(`It can be unlocked at ${new Date(result.unlockAt).toISOString()} (UTC) at the earliest.`);
+        return 1;
+      }
       print(`Unlocked: sessions were ended first, then the account was enabled (confirmed by reading it back).`);
       print(`Sign-in methods on the account: ${result.providers.length ? result.providers.join(", ") : "none"}. Email on the account: ${yesNo(result.hasEmail)}.`);
       print(`Last step, by hand: restore any moderator record (admins/${args.uid}), only after confirming who controls this account.`);
       return 0;
     }
     if (args.mode === "recover") {
-      const result = await recoverAccount(session.auth, args.uid, { deleteEmailAndPassword: session.deleteEmailAndPassword, ...retry });
+      const result = await recoverAccount(session.auth, args.uid, { deleteEmailAndPassword: session.deleteEmailAndPassword, hasPassword: session.hasPassword, ...retry });
       if (!result.ok) { print(`FAILED after ${result.attempts} attempt(s): ${result.reason}. Don't unlock it; check the account in the Firebase console.`); return 1; }
       print(`Recovered, still LOCKED (attempts: ${result.attempts}${result.created ? "; the account didn't exist, so it was created disabled" : ""}).`);
       print(`Removed sign-in methods: ${result.removedProviders.length ? result.removedProviders.join(", ") : "none were linked"}. Removed an email: ${yesNo(result.hadEmail)}.`);
       print("Confirmed by reading it back: no sign-in methods, email, phone number or password left; disabled; sessions ended.");
       print(`Display name set: ${yesNo(result.hasDisplayName)}. Photo set: ${yesNo(result.hasPhoto)}. Check them before unlocking.`);
-      print("Next: confirm who the person is, then run again with --unlock, then restore any moderator record last.");
+      print(`Next: confirm who the person is. --unlock works from ${new Date(Date.now() + UNLOCK_WAIT_MS).toISOString()} (UTC), 2 hours 30 minutes from now; then restore any moderator record last.`);
       return 0;
     }
     const result = await lockAccount(session.auth, args.uid, retry);

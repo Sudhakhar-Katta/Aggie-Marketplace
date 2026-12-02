@@ -20,6 +20,26 @@ test("safeNext only accepts internal absolute paths", () => {
   assert.equal(safeNext(undefined, "/welcome"), "/welcome");
 });
 
+test("safeNext refuses control characters and backslashes that browsers would turn into another site", () => {
+  // Browsers strip tabs and newlines from URLs, so each of these would become //evil.com.
+  for (const next of ["/\t/evil.com", "/\n/evil.org", "/\r/evil.com", "/\r\n/evil.com", "/\u0000/evil.com", "/\u001f/evil.com", "/\u007f/evil.com", "\t//evil.com"]) {
+    assert.equal(safeNext(next), "/dashboard", JSON.stringify(next));
+  }
+  // A backslash anywhere, not only right after the first slash.
+  for (const next of ["/saved\\evil", "/a/\\\\evil.com", "/\\/evil.com"]) assert.equal(safeNext(next), "/dashboard", next);
+  // What URLSearchParams.get returns for next=/%09/example.com: a real tab, refused.
+  assert.equal(safeNext(new URLSearchParams("next=/%09/example.com").get("next")), "/dashboard");
+  assert.equal(safeNext(new URLSearchParams("next=/%0A/example.org").get("next")), "/dashboard");
+  // The same text as a literal string (percent sign kept) stays a path on this site, so it's allowed.
+  assert.equal(safeNext("/%09/evil.com"), "/%09/evil.com");
+  // Normal paths, with queries and fragments, still work.
+  for (const next of ["/browse?q=desk%20lamp&sort=new", "/listings/abc123", "/welcome?step=3", "/saved#top", "/browse?next=//not-a-redirect"]) assert.equal(safeNext(next), next);
+  // The name step and the after-name redirect use the same check.
+  assert.equal(nameStepPath("/\t/evil.com"), "/welcome?step=2");
+  assert.equal(resolveAfterName({ completed: true }, "/\n/evil.org", 3), "/dashboard");
+  assert.deepEqual(resolveAuthPage(view({ signedIn: true, member: true, completed: true }), "/\t/evil.com"), { kind: "redirect", to: "/dashboard" });
+});
+
 // One assertion block per row of the 5-step routing table. `member` = signed in through /api/auth/google (the token carries the mark).
 
 test("signed out", () => {

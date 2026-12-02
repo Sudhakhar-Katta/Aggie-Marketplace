@@ -10,6 +10,7 @@ const oauthClient = new OAuth2Client();
 
 export const POST = createGoogleSignInHandler({
   oauthClient,
+  // Inlined by `next build`: set it for BUILD and RUNTIME (see GoogleSignInDeps.clientId).
   clientId: () => process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
   services: adminServices,
 });

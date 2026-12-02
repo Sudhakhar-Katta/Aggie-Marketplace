@@ -1,7 +1,7 @@
 // Unit tests for scripts/lib/lock-account.mjs with a fake firebase-admin Auth (no emulator, no network).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { confirmLive, lockAccount, parseArgs, recoverAccount, run, targetError, unlockAccount } from "../scripts/lib/lock-account.mjs";
+import { confirmLive, lockAccount, parseArgs, recoverAccount, run, targetError, UNLOCK_WAIT_MS, unlockAccount } from "../scripts/lib/lock-account.mjs";
 
 const EMULATOR_ENV = { FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:1", GCLOUD_PROJECT: "demo-aggie-furniture-plus" };
 const noSleep = { sleep: async () => {} };
@@ -35,6 +35,8 @@ function fakeAuth(users = {}) {
     async getUser(uid) { calls.push(["getUser", uid]); return structuredClone(need(uid)); },
     /** Stand-in for the Identity Toolkit deleteAttribute EMAIL/PASSWORD call. */
     async deleteEmailAndPassword(uid) { calls.push(["deleteEmailAndPassword", uid]); const user = need(uid); delete user.email; delete user.passwordHash; },
+    /** Stand-in for the accounts:lookup check. Like real getUser(), the fake's getUser() result isn't trusted for this. */
+    async hasPassword(uid) { calls.push(["hasPassword", uid]); return Boolean(need(uid).passwordHash); },
   };
   return auth;
 }
@@ -210,7 +212,7 @@ test("recover locks, removes every added sign-in method and the email, confirms,
   const auth = fakeAuth({ u1: withAddedMethods() });
   const lines = [];
   const exit = await run({ argv: ["u1", "--recover"], env: EMULATOR_ENV, print: line => lines.push(line),
-    connect: async () => ({ auth, deleteEmailAndPassword: auth.deleteEmailAndPassword }), retry: noSleep });
+    connect: async () => ({ auth, deleteEmailAndPassword: auth.deleteEmailAndPassword, hasPassword: auth.hasPassword }), retry: noSleep });
   assert.equal(exit, 0);
   const user = auth.store.get("u1");
   assert.equal(user.disabled, true);
@@ -230,7 +232,7 @@ test("recover locks, removes every added sign-in method and the email, confirms,
 
 test("recover fails if the email or a method is still there when read back", async () => {
   const auth = fakeAuth({ u1: withAddedMethods() });
-  const result = await recoverAccount(auth, "u1", { ...noSleep, maxAttempts: 2, deleteEmailAndPassword: async () => {} });
+  const result = await recoverAccount(auth, "u1", { ...noSleep, maxAttempts: 2, deleteEmailAndPassword: async () => {}, hasPassword: auth.hasPassword });
   assert.equal(result.ok, false);
   assert.match(result.reason, /still has an email, a password/);
   assert.equal(auth.store.get("u1").disabled, true, "still locked");
@@ -238,7 +240,7 @@ test("recover fails if the email or a method is still there when read back", asy
 
 test("recover retries from the top if the account is deleted while methods are removed", async () => {
   const auth = fakeAuth({ u1: withAddedMethods() });
-  const result = await recoverAccount(auth, "u1", { ...noSleep, deleteEmailAndPassword: auth.deleteEmailAndPassword,
+  const result = await recoverAccount(auth, "u1", { ...noSleep, deleteEmailAndPassword: auth.deleteEmailAndPassword, hasPassword: auth.hasPassword,
     onStep: async (step, attempt) => { if (step === "before-strip" && attempt === 1) auth.store.delete("u1"); } });
   assert.equal(result.ok, true);
   assert.equal(result.attempts, 2);
@@ -247,21 +249,88 @@ test("recover retries from the top if the account is deleted while methods are r
   assert.equal(auth.store.get("u1").disabled, true);
 });
 
+// Sessions last ended long enough ago for an unlock.
+const endedLongAgo = () => ({ tokensValidAfterTime: new Date(Date.now() - UNLOCK_WAIT_MS - 60_000).toUTCString() });
+
+test("recover confirms the password is gone with hasPassword, not getUser", async () => {
+  const auth = fakeAuth({ u1: { ...signedInStudent(), passwordHash: "fakeHash" } });
+  // getUser() leaves the hash out (as real Firebase can), and the password has no email or provider entry.
+  const getUser = auth.getUser;
+  auth.getUser = async uid => { const user = await getUser(uid); delete user.passwordHash; return user; };
+  const kept = await recoverAccount(auth, "u1", { ...noSleep, maxAttempts: 1, deleteEmailAndPassword: async () => {}, hasPassword: auth.hasPassword });
+  assert.equal(kept.ok, false);
+  assert.match(kept.reason, /still has a password/);
+  const removed = await recoverAccount(auth, "u1", { ...noSleep, deleteEmailAndPassword: auth.deleteEmailAndPassword, hasPassword: auth.hasPassword });
+  assert.equal(removed.ok, true, removed.reason);
+  await assert.rejects(recoverAccount(auth, "u1", { ...noSleep, deleteEmailAndPassword: auth.deleteEmailAndPassword }), /hasPassword is required/);
+});
+
 test("unlock ends sessions before enabling and never creates a missing account", async () => {
-  const auth = fakeAuth({ u1: { ...signedInStudent(), disabled: true } });
-  const result = await unlockAccount(auth, "u1");
-  assert.equal(result.ok, true);
-  assert.deepEqual(auth.calls.map(call => call[0]), ["revokeRefreshTokens", "updateUser", "getUser"]);
+  const auth = fakeAuth({ u1: { ...endedLongAgo(), disabled: true } });
+  const result = await unlockAccount(auth, "u1", { hasPassword: auth.hasPassword });
+  assert.equal(result.ok, true, result.reason);
+  assert.deepEqual(auth.calls.map(call => call[0]), ["getUser", "hasPassword", "revokeRefreshTokens", "updateUser", "getUser"]);
   assert.equal(auth.store.get("u1").disabled, false);
   const missing = fakeAuth();
-  const failed = await unlockAccount(missing, "ghost");
+  const failed = await unlockAccount(missing, "ghost", { hasPassword: missing.hasPassword });
   assert.equal(failed.ok, false);
   assert.ok(!missing.calls.some(call => call[0] === "createUser"));
 });
 
-test("unlock prints the moderator-record reminder", async () => {
-  const auth = fakeAuth({ u1: { ...signedInStudent(), disabled: true } });
+test("unlock refuses while any sign-in method, email, phone or password is left, and changes nothing", async () => {
+  for (const [label, extra] of [
+    ["password only", { passwordHash: "fakeHash" }],
+    ["email", { email: "attacker@example.com" }],
+    ["phone", { phoneNumber: "+15555550100" }],
+    ["linked Google", { providerData: [{ providerId: "google.com" }] }],
+    ["password provider", { providerData: [{ providerId: "password" }] }],
+  ]) {
+    const auth = fakeAuth({ u1: { ...endedLongAgo(), disabled: true, ...extra } });
+    const result = await unlockAccount(auth, "u1", { hasPassword: auth.hasPassword, minWaitMs: 0 });
+    assert.equal(result.ok, false, label);
+    assert.match(result.reason, /Run --recover first/, label);
+    assert.equal(auth.store.get("u1").disabled, true, label);
+    assert.ok(!auth.calls.some(call => call[0] === "revokeRefreshTokens" || call[0] === "updateUser"), label);
+  }
+});
+
+test("unlock refuses until 2 hours 30 minutes after sessions were last ended, and says when", async () => {
+  assert.equal(UNLOCK_WAIT_MS, 150 * 60 * 1000);
+  const endedAt = Date.parse(new Date(Date.UTC(2026, 11, 1, 12, 0, 0)).toUTCString());
+  const auth = fakeAuth({ u1: { tokensValidAfterTime: new Date(endedAt).toUTCString(), disabled: true } });
+  const early = await unlockAccount(auth, "u1", { hasPassword: auth.hasPassword, now: () => endedAt + UNLOCK_WAIT_MS - 1000 });
+  assert.equal(early.ok, false);
+  assert.equal(early.unlockAt, endedAt + UNLOCK_WAIT_MS);
+  assert.equal(auth.store.get("u1").disabled, true);
+  const onTime = await unlockAccount(auth, "u1", { hasPassword: auth.hasPassword, now: () => endedAt + UNLOCK_WAIT_MS });
+  assert.equal(onTime.ok, true, onTime.reason);
+  // No record of ended sessions: refuse.
+  const never = fakeAuth({ u2: { disabled: true } });
+  assert.match((await unlockAccount(never, "u2", { hasPassword: never.hasPassword, minWaitMs: 0 })).reason, /Lock it first/);
+});
+
+test("the CLI's unlock uses the full wait and prints when it can be unlocked", async () => {
+  const auth = fakeAuth({ u1: { tokensValidAfterTime: new Date().toUTCString(), disabled: true } });
   const lines = [];
-  assert.equal(await run({ argv: ["u1", "--unlock"], env: EMULATOR_ENV, print: line => lines.push(line), connect: async () => ({ auth }) }), 0);
+  assert.equal(await run({ argv: ["u1", "--unlock"], env: EMULATOR_ENV, print: line => lines.push(line), connect: async () => ({ auth, hasPassword: auth.hasPassword }) }), 1);
+  const output = lines.join("\n");
+  assert.match(output, /NOT UNLOCKED: it's too soon/);
+  assert.match(output, /It can be unlocked at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z \(UTC\) at the earliest/);
+  assert.equal(auth.store.get("u1").disabled, true);
+  for (const flag of ["--now", "--wait=0", "--no-wait", "--force"]) assert.ok("error" in parseArgs(["u1", "--unlock", flag]), `${flag} isn't an option`);
+});
+
+test("the CLI refuses to unlock an account that still has a password: Run --recover first", async () => {
+  const auth = fakeAuth({ u1: { ...endedLongAgo(), disabled: true, passwordHash: "fakeHash" } });
+  const lines = [];
+  assert.equal(await run({ argv: ["u1", "--unlock"], env: EMULATOR_ENV, print: line => lines.push(line), connect: async () => ({ auth, hasPassword: auth.hasPassword }) }), 1);
+  assert.match(lines.join("\n"), /still has a password\. Run --recover first\./);
+  assert.ok(!lines.join("\n").includes("fakeHash"));
+});
+
+test("unlock prints the moderator-record reminder", async () => {
+  const auth = fakeAuth({ u1: { ...endedLongAgo(), disabled: true } });
+  const lines = [];
+  assert.equal(await run({ argv: ["u1", "--unlock"], env: EMULATOR_ENV, print: line => lines.push(line), connect: async () => ({ auth, hasPassword: auth.hasPassword }) }), 0);
   assert.match(lines.join("\n"), /restore any moderator record \(admins\/u1\)/);
 });
