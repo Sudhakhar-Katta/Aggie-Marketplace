@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, filterPriceError, groupByDay, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, browseListings, canTransition, checkMessage, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { eligible, initialState, noConstraints, recommend, selectPair } from "../src/lib/preferences.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
@@ -28,6 +29,36 @@ test("search and filters combine, preserve free prices, and exclude unavailable 
   assert.deepEqual(filterListings(listings, { ...defaultFilters, search: "WOOD desk", maxPrice: 25 }).map(item => item.id), ["free", "cheap"]);
   assert.deepEqual(filterListings(listings, { ...defaultFilters, category: "Seating" }), []);
   assert.deepEqual(filterListings(listings, { ...defaultFilters, sort: "price-desc" }).map(item => item.id), ["expensive", "cheap", "free"]);
+});
+// Browse: sold listings show only when they have an example chat (demoExchanges).
+const soldExamples = new Set(["demo-sold", "demo-reserved", "demo-hidden", "demo-blocked"]);
+const browseFixtures = [fixture("open", { price: 10 }), fixture("demo-sold", { price: 20, status: "sold" }), fixture("sold", { price: 30, status: "sold" }),
+  fixture("demo-reserved", { price: 40, status: "reserved" }), fixture("demo-hidden", { price: 50, status: "sold", hidden: true, reportCount: 3 }),
+  fixture("demo-blocked", { price: 60, status: "sold", ownerId: "blocked-seller" })];
+const browse = (filters = defaultFilters, options: { saved?: string[]; savedOnly?: boolean } = {}) =>
+  browseListings(browseFixtures, filters, { saved: [], blocked: ["blocked-seller"], soldExamples, ...options }).map(item => item.id);
+test("Browse shows sold listings with an example chat, and no other sold, reserved, hidden or blocked ones", () => {
+  assert.deepEqual(browse(), ["open", "demo-sold"]);
+  assert.deepEqual(browseListings(browseFixtures, defaultFilters, { saved: [], blocked: [], soldExamples: new Set() }).map(item => item.id), ["open"]);
+});
+test("every Browse filter still applies to sold example listings", () => {
+  for (const filters of [{ category: "Seating" }, { maxPrice: 15 }, { minPrice: 25 }, { minPrice: 50, maxPrice: 20 }, { condition: "Like new" }, { area: "North Davis" }, { search: "sofa" }])
+    assert.ok(!browse({ ...defaultFilters, ...filters }).includes("demo-sold"), JSON.stringify(filters));
+  for (const filters of [{ category: "Desks & tables" }, { minPrice: 15, maxPrice: 25 }, { condition: "Good" }, { area: "Central Davis" }, { search: "wood DESK" }])
+    assert.ok(browse({ ...defaultFilters, ...filters }).includes("demo-sold"), JSON.stringify(filters));
+  assert.deepEqual(browse({ ...defaultFilters, sort: "price-desc" }), ["demo-sold", "open"]);
+});
+test("/saved keeps a saved sold example listing, but no other saved sold listing", () => {
+  assert.deepEqual(browse(defaultFilters, { saved: ["demo-sold", "sold", "demo-hidden", "demo-blocked"], savedOnly: true }), ["demo-sold"]);
+  assert.deepEqual(browse(defaultFilters, { saved: [], savedOnly: true }), []);
+});
+test("without the example IDs (Discover, Compare, picks), sold listings never match", () => {
+  const demoSold = browseFixtures[1];
+  assert.equal(matchesShoppingFilters(demoSold, defaultShoppingFilters), false);
+  assert.deepEqual(filterListings(browseFixtures, defaultFilters, ["demo-sold"]).map(item => item.id), ["open"]);
+  assert.equal(eligible(demoSold, "buyer", noConstraints), false);
+  assert.deepEqual(recommend(browseFixtures, "buyer", noConstraints, initialState()).map(item => item.id), ["open"]);
+  assert.equal(selectPair([demoSold, fixture("other", { price: 5 })].filter(item => eligible(item, "buyer", noConstraints)), initialState(), new Set(), 0), null);
 });
 test("recommendations use saved categories without mutating the source list", () => {
   const listings = [fixture("desk", { price: 10 }), fixture("chair", { price: 40, category: "Seating" })];

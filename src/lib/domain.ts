@@ -118,6 +118,14 @@ export interface Conversation {
   failedMeetup?: FailedMeetup | null;
 }
 export interface Message { id: string; senderId: string; text: string; createdAt: number }
+/**
+ * `demoExchanges/{listingId}`: a made-up chat for a sold demo listing, written only by the server (Admin SDK).
+ * Messages stay in this array, never in a `messages` subcollection, so the trust chat monitor never reads them.
+ */
+export interface DemoExchange {
+  listingId: string; buyerName: string; sellerName: string; completedAt: number;
+  messages: { from: "buyer" | "seller"; text: string; createdAt: number }[];
+}
 export function priceLabel(price: number): string {
   return price === 0 ? "Free" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: price % 1 ? 2 : 0 }).format(price);
 }
@@ -142,17 +150,18 @@ export function filterPriceError(filters: Pick<ShoppingFilters, 'minPrice' | 'ma
   if (filters.minPrice != null && filters.maxPrice != null && filters.minPrice > filters.maxPrice) return 'Minimum price must not exceed maximum price.';
   return null;
 }
-export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters): boolean {
-  return !filterPriceError(filters) && item.status === 'available' && !item.hidden
+/** `soldExamples`: Browse only. Sold listings with these IDs (the ones with a `demoExchanges` doc) still match. */
+export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters, soldExamples?: ReadonlySet<string>): boolean {
+  return !filterPriceError(filters) && (item.status === 'available' || (item.status === 'sold' && !!soldExamples?.has(item.id))) && !item.hidden
     && (filters.category === 'All furniture' || item.category === filters.category)
     && (filters.minPrice == null || item.price >= filters.minPrice)
     && (filters.maxPrice === null || item.price <= filters.maxPrice)
     && (!filters.condition || item.condition === filters.condition)
     && (!filters.area || item.area === filters.area);
 }
-export function filterListings(listings: Listing[], filters: Filters, saved: string[] = []): Listing[] {
+export function filterListings(listings: Listing[], filters: Filters, saved: string[] = [], soldExamples?: ReadonlySet<string>): Listing[] {
   const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const results = listings.filter(item => matchesShoppingFilters(item, filters)
+  const results = listings.filter(item => matchesShoppingFilters(item, filters, soldExamples)
     && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
   );
   const preferred = new Set(listings.filter(item => saved.includes(item.id)).map(item => item.category));
@@ -162,6 +171,11 @@ export function filterListings(listings: Listing[], filters: Filters, saved: str
     if (filters.sort === "newest") return b.createdAt - a.createdAt;
     return Number(preferred.has(b.category)) - Number(preferred.has(a.category)) || a.price - b.price || b.createdAt - a.createdAt;
   });
+}
+/** What Browse and /saved show: no blocked sellers' listings, plus sold listings that have an example chat. */
+export function browseListings(listings: Listing[], filters: Filters, options: { saved: string[]; blocked: string[]; savedOnly?: boolean; soldExamples: ReadonlySet<string> }): Listing[] {
+  const { saved, blocked, savedOnly = false, soldExamples } = options;
+  return filterListings(listings.filter(item => !blocked.includes(item.ownerId) && (!savedOnly || saved.includes(item.id))), filters, saved, soldExamples);
 }
 export function canTransition(status: RequestStatus, next: RequestStatus, role: "buyer" | "seller"): boolean {
   // Accepted exchanges complete only through the two-party confirmation flow.

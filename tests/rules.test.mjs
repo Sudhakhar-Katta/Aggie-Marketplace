@@ -241,6 +241,24 @@ test("clients can't read or change AI usage counts or saved estimates", async ()
   await assertFails(updateDoc(doc(db, "aiEstimates/one"), { condition: "Like new" }));
   await assertFails(deleteDoc(doc(db, "aiEstimates/one")));
 });
+test("example chats (demoExchanges): students can read them, nobody can write them from the app", async () => {
+  const exchange = { listingId: "desk", buyerName: "Demo buyer", sellerName: "Demo seller", completedAt: 2, messages: [{ from: "buyer", text: "Is this still available?", createdAt: 1 }] };
+  await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "demoExchanges/desk"), exchange); });
+  const db = student("stranger").firestore();
+  await assertSucceeds(getDoc(doc(db, "demoExchanges/desk")));
+  await assertSucceeds(getDocs(collection(db, "demoExchanges")));
+  // Signed out, or signed in without the UC Davis mark.
+  const outsiders = [env.unauthenticatedContext(), ...tokenCases.filter(row => !row[2]).map(([, token], index) => env.authenticatedContext(`outsider${index}`, token))];
+  for (const outsider of outsiders) {
+    await assertFails(getDoc(doc(outsider.firestore(), "demoExchanges/desk")));
+    await assertFails(getDocs(collection(outsider.firestore(), "demoExchanges")));
+  }
+  await assertFails(setDoc(doc(db, "demoExchanges/new"), { ...exchange, listingId: "new" }));
+  await assertFails(updateDoc(doc(db, "demoExchanges/desk"), { buyerName: "Edited" }));
+  await assertFails(deleteDoc(doc(db, "demoExchanges/desk")));
+  await makeAdmin("mod");
+  await assertFails(updateDoc(doc(student("mod").firestore(), "demoExchanges/desk"), { buyerName: "Edited" }));
+});
 test("saved items and block lists remain private", async () => {
   const buyer = student("buyer").firestore(); const stranger = student("stranger").firestore();
   await assertSucceeds(setDoc(doc(buyer, "users/buyer/saved/desk"), { createdAt: 1 }));

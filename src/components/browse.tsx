@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
-import { defaultFilters, filterListings, type Filters } from "@/lib/domain";
+import { browseListings, defaultFilters, type Filters } from "@/lib/domain";
 import { onboardingToFilters } from "@/lib/onboarding";
 import { FilterControls } from "./filter-controls";
 import { useMarketplace } from "./marketplace-provider";
@@ -11,7 +11,7 @@ import { AccessGate, EmptyState, Icon, FurnitureGrid, Shell } from "./ui";
 import { SetupFilterChip } from "./setup-filter-chip";
 
 export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?: boolean; embedded?: boolean }) {
-  const { listings, saved, blocked, onboarding } = useMarketplace();
+  const { listings, saved, blocked, onboarding, demoExchanges } = useMarketplace();
   const searchParams = useSearchParams();
   const initialQuery = savedOnly ? "" : searchParams.get("q") ?? "";
   const [filters, setFilters] = useState<Filters>(() => ({ ...defaultFilters, search: initialQuery, ...onboardingToFilters(onboarding) }));
@@ -26,7 +26,7 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
   const update = (value: Partial<Filters>) => setFilters(current => ({ ...current, ...value }));
   const reset = () => setFilters(defaultFilters);
   const resetSetupFilters = () => setFilters(current => ({ ...current, maxPrice: null, area: "", condition: "" }));
-  const visible = filterListings(listings.filter(item => !blocked.includes(item.ownerId) && (!savedOnly || saved.includes(item.id))), filters, saved);
+  const visible = browseListings(listings, filters, { saved, blocked, savedOnly, soldExamples: new Set(demoExchanges.map(item => item.listingId)) });
   const activeFilters = Number(filters.category !== "All furniture") + Number(filters.maxPrice !== null) + Number(Boolean(filters.condition)) + Number(Boolean(filters.area));
   const content = <div className={`${embedded ? "browse-embedded" : "page-container"} ${savedOnly ? "saved-page" : ""} ${showFilters ? "filters-expanded" : ""}`}>
     {!savedOnly && !embedded ? <>

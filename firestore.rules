@@ -295,6 +295,12 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+    // Made-up example chats for sold demo listings, written only by the server (Admin SDK). Kept apart from real
+    // conversations, which stay participant-only; messages are an array in the doc, never a messages subcollection.
+    match /demoExchanges/{listingId} {
+      allow get, list: if student();
+      allow write: if false;
+    }
     match /reports/{id} {
       function reported() { return /databases/$(database)/documents/listings/$(request.resource.data.listingId); }
       // One report per student per listing (id = listingId_uid), never on your own listing,

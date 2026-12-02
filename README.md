@@ -119,10 +119,10 @@ Then open http://127.0.0.1:3000/welcome, choose **Create account**, and use **Em
 | `src/app/` | App Router pages, layout, metadata, shared design tokens and responsive styles |
 | `src/components/ui.tsx` | Navigation shell, buttons through shared CSS, icons, image fallback, cards, access gate and empty states |
 | `src/components/marketplace-provider.tsx` | Student session, isolated preview storage, Firestore subscriptions, listing uploads, saves, blocks and atomic purchase actions |
-| `src/components/browse.tsx` | Search, budget/category/condition/area filters, user-controlled sorting, saved listings |
+| `src/components/browse.tsx` | Search, budget/category/condition/area filters, user-controlled sorting, saved listings, sold demo listings that have an example chat |
 | `src/components/discover.tsx` | Motion drag/swipe, Save/Skip buttons, keyboard controls, reduced-motion behavior |
 | `src/components/listing-form.tsx` | Create/edit form, validation, image previews, upload limits |
-| `src/components/listing-detail.tsx` | Listing photos/details, seller contact, reporting and blocking |
+| `src/components/listing-detail.tsx` | Listing photos/details, seller contact, reporting and blocking, read-only example chat for sold demo listings |
 | `src/components/inbox.tsx` | Participant-only messages and purchase request controls |
 | `src/components/purchase-confirmation.tsx` | Buyer/seller handoff and payment acknowledgments, failed-meetup resolution |
 | `src/components/profile.tsx` | Account ID and name, sign-out, own listings, blocked students and safety guidance |
@@ -148,6 +148,7 @@ Firestore collections:
 - `reports/{listingId_uid}`: one report per student per listing, never on your own listing. Written in the same batch that adds 1 to the listing's `reportCount`; the third open report must set `hidden: true`. Students cannot read reports; admins can read them and close them as `dismissed` or `actioned`.
 - `admins/{uid}`: marks a moderator. Create it by hand in the Firebase console (any field, e.g. `createdAt`); nobody can write it from the app.
 - `aiUsage` and `aiEstimates`: AI suggestion counts and saved condition estimates (PR #11), written only by the server.
+- `demoExchanges/{listingId}`: `{ listingId, buyerName, sellerName, completedAt, messages: [{ from: "buyer" | "seller", text, createdAt }] }` (times in milliseconds), a made-up chat for a sold demo listing, written only by the server (Admin SDK). Signed-in students can read them; nobody can write them from the app. The app reads them once per sign-in. Browse (and `/saved`) show sold listings that have one, marked Sold, and the listing page shows the chat read-only under "Example exchange". Discover, Compare, picks and recommendations never include sold listings. Messages are an array in the doc, never a `messages` subcollection, so the trust chat monitor never reads them. Real conversations stay participant-only. The rule only works once deployed; until then the read fails quietly and Browse works as before. Like any listing, a sold demo listing only shows if it's among the newest 200.
 - `googleAccounts/{Google account ID}`: `{ uid, email, createdAt }`, written only by `/api/auth/google`. `email` is the latest address Google proved, for support only; never use it to decide who can sign in. Never delete or edit these records: the next sign-in would get a new account, or someone else's.
 - `listings.hidden` / `listings.reportCount`: hidden listings are readable only by their owner and admins, so browse queries filter `hidden == false` (composite index in `firestore.indexes.json`).
 - Storage `listings/{ownerId}/{listingId}/{imageId}`: student reads, owner-only uploads/deletes; JPG, PNG and WebP content types up to 5 MB. Up to four images per listing are accepted by the UI.
@@ -406,7 +407,7 @@ If the default emulator ports are in use, copy `firebase.json` to a scratch fold
 
 The `demo-` project is isolated from production. Live Firebase behavior and deployed rules still require separate verification.
 
-The AI form browser tests also need the emulators, because preview mode never uses AI. They sign in with the emulator test sign-in, use fake Claude replies and block every non-local request. Start `npm run dev:local` in one terminal, then run `E2E_EMULATORS=1 PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 npx playwright test listing-suggestions.spec.ts --trace off` in another.
+The AI form browser tests also need the emulators, because preview mode never uses AI. They sign in with the emulator test sign-in, use fake Claude replies and block every non-local request. Start `npm run dev:local` in one terminal, then run `E2E_EMULATORS=1 PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 npx playwright test listing-suggestions.spec.ts --trace off` in another. The example chat browser test runs the same way with `demo-exchanges.spec.ts`; it writes a sold listing and its example chat straight to the Firestore emulator.
 
 The Python tests: `python -m pytest -c ml/pytest.ini ml/tests -q` (needs pytest; the tests that need `google-cloud-firestore` and the Firestore emulator are skipped without them).
 
@@ -428,6 +429,8 @@ After the browser-test fixes (2026-12-02): the whole preview-mode Playwright sui
 - **`shared-filters`**: on the dev server, Browse briefly holds a second, hidden copy of the page (the server's streamed HTML, which React replaces and then removes within about 300 ms). Screen readers and keyboards can't reach it, and the production build's Browse page has no such copy. The tests now look only at the filter panel on screen.
 - **`discover-photos`** ("comparison thumbnails"): two test listings had the same photo twice, so the test failed whenever Compare put one of them on side A. Pair order now differs per browser, so that happened in some runs and not others. Every test listing now has three different photos.
 - **`purchase-confirmation`**: the test wrote its starting data while Browse was still starting up, and the app's first save could overwrite it. The data is now in place before the app starts.
+
+After adding example chats for sold demo listings: typecheck and build pass; `npm test` 265/265; `test:rules` 43/43; `demo-exchanges.spec.ts` 1/1 against the emulators. The other suites weren't rerun.
 
 ## Current limits and remaining verification
 
