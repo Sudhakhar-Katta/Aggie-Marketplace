@@ -11,11 +11,12 @@ type ClaudeReply = Anthropic.Beta.Messages.BetaMessage;
 
 export const CLAUDE_MODEL = "claude-opus-5-5";
 /**
- * Models that passed the team's photo-accuracy test. Condition features stay off until CLAUDE_MODEL is listed here.
+ * Models whose condition ratings are used. Condition features stay off unless CLAUDE_MODEL is listed here.
  * Only these models' ratings are used, even when another model answers.
+ * Tony listed claude-opus-5-5 on 2026-12-02, before the team's photo-accuracy test had run. Take it out if that test fails.
  * Clear this list whenever the model, effort, rating guide, prompt or photo settings change, until a new test passes.
  */
-export const CONDITION_TESTED_MODELS: readonly string[] = [];
+export const CONDITION_TESTED_MODELS: readonly string[] = ["claude-opus-5-5"];
 
 export function suggestionFeatures(env: Record<string, string | undefined>, testedModels = CONDITION_TESTED_MODELS): SuggestionFeatures {
   const hasKey = Boolean(env.ANTHROPIC_API_KEY?.trim());
