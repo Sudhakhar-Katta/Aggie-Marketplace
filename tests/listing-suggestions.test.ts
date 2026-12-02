@@ -56,9 +56,10 @@ test('features need a key, their own switch and a tested model', () => {
   for (const AI_LISTING_DETAILS of [undefined, '', 'off', 'true', 'ON']) assert.deepEqual(suggestionFeatures({ ...env, AI_LISTING_DETAILS }, tested), { details: false, condition: true });
 });
 
-test('condition features are off until a model passes the photo test', () => {
-  assert.deepEqual(CONDITION_TESTED_MODELS, []);
-  assert.deepEqual(suggestionFeatures({ ANTHROPIC_API_KEY: 'test-key', AI_LISTING_DETAILS: 'on' }), { details: true, condition: false });
+test('condition features are on for the listed model only (Tony, 2026-12-02, before the photo test)', () => {
+  assert.deepEqual(CONDITION_TESTED_MODELS, [CLAUDE_MODEL]);
+  assert.deepEqual(suggestionFeatures({ ANTHROPIC_API_KEY: 'test-key', AI_LISTING_DETAILS: 'on' }), { details: true, condition: true });
+  assert.deepEqual(suggestionFeatures({ AI_LISTING_DETAILS: 'on' }), { details: false, condition: false });
 });
 
 // ---- Claude request ----
@@ -216,8 +217,8 @@ test("an untested model's rating isn't used, but its details are", () => {
   const iterations = (...entries: object[]) => ({ usage: { iterations: entries } });
   assert.deepEqual(answered({ model: other }), unused);
   assert.deepEqual(answered({}, []), unused);
-  // By default, it uses the real list, which is empty.
-  assert.deepEqual(readClaudeReply(message(goodReply), bothOn), unused);
+  // By default, it uses the real list, which has CLAUDE_MODEL (Tony's decision, 2026-12-02).
+  assert.deepEqual(readClaudeReply(message(goodReply), bothOn), used);
   // A normal answer also has iterations.
   assert.deepEqual(answered(iterations({ type: 'message', model: CLAUDE_MODEL })), used);
   // A fallback on this request has a fallback block.
@@ -476,10 +477,11 @@ const unavailable = { status: 503, body: { error: SUGGESTIONS_UNAVAILABLE } };
 
 test('a valid request runs each step once, in order', async () => {
   assert.deepEqual(await run(), {
-    status: 200, calls: [verified, counted, ['claude', [photo]]],
-    // The real tested list is empty, so the rating isn't used.
-    body: { photoProblem: 'none', details: goodDetails, condition: cannotTell },
+    status: 200, calls: [verified, counted, ['claude', [photo]], ['save', 'amy', listingId, goodReply.condition.rating]],
+    // The real list has CLAUDE_MODEL, so the rating is saved and then used.
+    body: { photoProblem: 'none', details: goodDetails, condition: goodReply.condition },
   });
+  assert.deepEqual((await run({}, undefined, [])).body, { photoProblem: 'none', details: goodDetails, condition: cannotTell });
   assert.deepEqual((await run({ features: { details: true, condition: false } })).body, { photoProblem: 'none', details: goodDetails, condition: null });
   assert.equal((await run({ features: { details: false, condition: true } })).status, 200);
 });
