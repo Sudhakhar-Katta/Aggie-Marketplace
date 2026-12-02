@@ -1,10 +1,8 @@
-// DRAFT: Tony and Satya must approve this text before it is deployed. Not reviewed by anyone with legal or campus-policy experience.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Shell } from "@/components/ui";
 
-// Placeholder: Tony will create a shared inbox and replace this address.
-const CONTACT = "CONTACT_EMAIL_PLACEHOLDER@example.com";
+const CONTACT = "satyakatta11@gmail.com";
 
 export const metadata: Metadata = {
   title: "Terms of use",
@@ -13,8 +11,8 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return <Shell><div className="page-container narrow-page">
-    <header className="page-heading"><span className="eyebrow">THE GROUND RULES</span><h1>Terms of use</h1><p>Be honest, be kind, and meet safely. By using Aggie Furniture Plus, you agree to these terms.</p></header>
-    <p className="info-note">Draft, last updated December 1, 2026. This text has not been reviewed by a lawyer or by UC Davis.</p>
+    <header className="page-heading"><h1>Terms of use</h1><p>Be honest, be kind, and meet safely. By using Aggie Furniture Plus, you agree to these terms.</p></header>
+    <p className="info-note">Last updated December 2, 2026.</p>
     <section className="profile-panel">
       <h2>Who can use it</h2>
       <p>Anyone who signs in with a UC Davis Google account (an @ucdavis.edu address in UC Davis’s Google Workspace). Signing in shows you control that account. It doesn’t confirm you’re currently enrolled, and we can’t vouch for anyone you meet here. Keep your account to yourself; you’re responsible for what happens on it.</p>
