@@ -61,7 +61,7 @@ The access rule, the same everywhere: `request.auth.token.firebase.sign_in_provi
 
 ### Switch-over order
 
-Every step needs Tony's yes. **Never run a bare `firebase deploy` or `--only firestore`.** Expect an outage of at least 10 minutes. Before starting, the privacy policy and terms must be live, the live Google client must exist with `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in `apphosting.yaml`, and the server account must have Service Account Token Creator on itself only.
+Every step needs Tony's yes. **Never run a bare `firebase deploy` or `--only firestore`.** Expect an outage of at least 10 minutes. Before starting, the privacy policy and terms must be live, the live Google client must exist with `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in `apphosting.yaml`, and the server account must have Service Account Token Creator on itself only. Because `apphosting.yaml` turns on the Claude features, the server account must also be able to read the `anthropic-api-key` secret (that one secret only: `firebase apphosting:secrets:grantaccess anthropic-api-key --backend aggie-marketplace --location us-central1 --project aggie-furniture-plus`), or the app build fails. Set a monthly spend limit for that key in the Anthropic Console first, because Google budget alerts don't cover Anthropic charges.
 
 1. Count the live accounts. **Stop if there aren't exactly 2.**
 2. Save both live rulesets and the current app version, and prepare the rollback version. Deploy the indexes first and wait until they're ready: `firebase deploy --only firestore:indexes --project aggie-furniture-plus`. This adds PR #14's `messages.sentAt`.
@@ -255,7 +255,7 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
 
 ## AI listing suggestions
 
-Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Everything is off by default.** Preview mode never uses it. Without it, sellers fill in the form themselves.
+Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Title, category and description suggestions are turned on in `apphosting.yaml`** (Tony's decision on 2026-12-02, without the photo test), so they start working at the switch-over's app deploy once the server can read the key. **Condition estimates and the photo check stay off** until `CLAUDE_MODEL` passes the photo test. Preview mode never uses it. Without it, sellers fill in the form themselves.
 
 **What sellers see:** a short title, a category and a description of up to 5 short bullets, which they can use or copy. With condition estimates on, they also see a suggested condition and any reasons for it. They can change or ignore every suggestion. Claude never suggests a price, size or pickup area.
 
@@ -268,14 +268,14 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 - **Built:** the full feature is in [PR #11](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/11) and is also combined with other work in draft [PR #12](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/12). It hasn't been merged or deployed, and AI is off.
 - **Tested:** automated tests use fake Claude replies (see **Verification**). Six real calls also worked in a local copy, but that's too few to show accuracy.
 - **Before merging:** it still needs a review, and the team needs to agree on the three changes above.
-- **Before turning on suggestions or condition estimates:** each part must pass the photo test. That hasn't been run. It needs items, the owners' written permission, people to rate the items and approval for paid calls. We also haven't checked whether the live site can use the saved key or how long Claude keeps API data.
+- **Before turning on condition estimates:** they must pass the photo test. That hasn't been run. It needs items, the owners' written permission, people to rate the items and approval for paid calls. **Title, category and description suggestions:** Tony chose on 2026-12-02 to turn these on without the photo test; sellers review every suggestion. A read-only check on 2026-12-02 found the live server account can't read the saved key yet (it gets access at switch-over prep). We still haven't checked how long Claude keeps API data.
 - **Before turning on condition estimates:** [PR #10](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/10) must be live, so trust scoring handles AI estimates correctly. The new rules must be live too.
 - **Not tested:** real calls for items with obvious wear, calls with several photos or a fallback model, signed-in use on the live site, Safari, and real screen readers.
 - **Not included:** price suggestions. They're a separate feature (see **AI price suggestions**).
 
 | Feature | How to turn it on |
 |---|---|
-| Title, category and description | After the suggestions pass the photo test, set `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` on the server |
+| Title, category and description | `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` are already in `apphosting.yaml` (Tony's decision, 2026-12-02, without the photo test). They work once the server can read the key. |
 | Condition estimates and the photo check | Set `ANTHROPIC_API_KEY`. After `CLAUDE_MODEL` passes the photo test, add it to `CONDITION_TESTED_MODELS` in `src/lib/listing-suggestions-server.ts`. Read **Saved estimates** and the three limits after it first. |
 
 - **Keep the key on the server.** Never put it in a `NEXT_PUBLIC_` variable or commit it. `npm run dev:local` clears every setting named in `.env.local`, even if it's also set in the terminal. To use a local value, remove that name from `.env.local`, then set it in the terminal.
@@ -294,7 +294,7 @@ Sellers can ask Claude to suggest a title, category, description and condition f
     secret: anthropic-api-key
     availability:
       - RUNTIME
-  # Only add this after the suggestions pass the photo test.
+  # Already in apphosting.yaml: Tony chose to turn this on without the photo test (2026-12-02).
   - variable: AI_LISTING_DETAILS
     value: "on"
     availability:
@@ -316,7 +316,7 @@ To pass the condition test, at least 32 of the 40 ratings must match, with no mo
 
 ## AI price suggestions
 
-Sellers can ask Claude for a rough price guide while they write a listing. **It's off by default, and it can't turn on until a price test of this app's own request passes.** Preview mode never uses it.
+Sellers can ask Claude for a rough price guide while they write a listing. **It can't turn on until a price test of this app's own request passes.** `AI_PRICE_SUGGESTIONS=on` is already in `apphosting.yaml` (Tony's decision, 2026-12-02), but it does nothing until `claude-opus-5-5` is in `PRICE_TESTED_MODELS`. Preview mode never uses it.
 
 **What sellers see:** a **Suggest a price** button below the description. It shows a typical price, a range and Claude's short reason, and says it's a rough guide that hasn't been checked against Davis prices. It never fills in the price field. The guide isn't saved, isn't on the listing and is never shown to buyers.
 
@@ -351,7 +351,7 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
 
 | Feature | How to turn it on |
 |---|---|
-| Price guide | Only after a price test of this app's own request passes: add `claude-opus-5-5` to `PRICE_TESTED_MODELS` in `src/lib/price-suggestions-server.ts`, then set `ANTHROPIC_API_KEY` and `AI_PRICE_SUGGESTIONS=on` on the server (see **Hosting** above) |
+| Price guide | Only after a price test of this app's own request passes: add `claude-opus-5-5` to `PRICE_TESTED_MODELS` in `src/lib/price-suggestions-server.ts`, then deploy the app (`ANTHROPIC_API_KEY` and `AI_PRICE_SUGGESTIONS=on` are already in `apphosting.yaml`) |
 
 - **Daily limits (UTC):** 10 requests per student and 100 for the whole site.
   - They're counted in `priceUsage`, separately from listing suggestions' `aiUsage`.
