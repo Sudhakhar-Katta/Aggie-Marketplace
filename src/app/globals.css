@@ -1450,3 +1450,17 @@ h2 { font-weight:800; }
 .review-help summary { font-weight:700; color:var(--navy); cursor:pointer; min-height:32px; }
 .trust-finding { border:0; border-radius:var(--radius-control); background:var(--navy-tint); }
 .profile-panel .safety-list li,.onboarding-guidelines li { margin:0; } .review-card img { border-radius:12px; }
+
+/* ===== Direction C · Standalone, empty and loading states ===== */
+.empty-state { border:0; box-shadow:var(--shadow-rest); background:white; border-radius:var(--radius-card); padding:56px 24px; }
+.empty-icon { background:var(--navy-tint); color:var(--navy); }
+.empty-state h1,.empty-state h2 { color:var(--navy); font-weight:800; text-wrap:balance; }
+.empty-state p { font-size:15px; color:var(--text-muted); }
+.standalone { max-width:560px; margin:10vh auto; }
+.standalone h1 { font-size:clamp(26px,4vw,34px); }
+.standalone-brand { margin-bottom:12px; }
+.standalone-actions { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; }
+.skeleton { border:0; border-radius:var(--radius-card); background:linear-gradient(90deg,var(--surface-sunk) 0%,#F4F5F6 50%,var(--surface-sunk) 100%); background-size:200% 100%; animation:skeleton-sheen 1.4s var(--ease) infinite; }
+@keyframes skeleton-sheen { from { background-position:100% 0; } to { background-position:-100% 0; } }
+@media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } }
+@media(max-width:600px) { .standalone { margin:8vh 16px; } }
