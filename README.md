@@ -59,6 +59,22 @@ The access rule, the same everywhere: `request.auth.token.firebase.sign_in_provi
 - **Moderators** start fresh: the old password accounts get no access under the new rules. After someone signs in with Google, create `admins/<their account ID from /profile>`.
 - **Limits:** this proves someone controls a UC Davis Google account, not that they're a current student. There's no backup way to sign in if UC Davis blocks the app or someone loses their account. Copied sign-ins and banned people need the locking script below; ending sessions alone isn't enough. Real-Firebase behavior (token renewal keeping the mark, the server's signing permission, disabled and deleted accounts) was tested only partly, on a throwaway project, and must be retested before launch.
 
+### Switch-over order
+
+Every step needs Tony's yes. **Never run a bare `firebase deploy` or `--only firestore`.** Expect an outage of at least 10 minutes. Before starting, the privacy policy and terms must be live, the live Google client must exist with `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in `apphosting.yaml`, and the server account must have Service Account Token Creator on itself only.
+
+1. Count the live accounts. **Stop if there aren't exactly 2.**
+2. Save both live rulesets and the current app version, and prepare the rollback version. Deploy the indexes first and wait until they're ready: `firebase deploy --only firestore:indexes --project aggie-furniture-plus`. This adds PR #14's `messages.sentAt`.
+3. In a separate browser profile, run the old-session check (below) with the old password session. It should show Firestore 200 and Storage 404. Then deploy only the app: `firebase deploy --only apphosting --project aggie-furniture-plus`.
+4. Tony signs in with Google in another profile or device. `/profile` should say "Signed in with UC Davis Google".
+5. Deploy both rulesets straight away: `firebase deploy --only firestore:rules,storage --project aggie-furniture-plus`.
+6. **Wait at least 10 minutes,** confirm the live rules match the files, then repeat the check: Firestore and Storage must both return 403. In tests, a single check a few seconds after a rules change could still get the old result.
+7. Each person checks that their account ID on `/profile` matches the one `googleAccounts` record with their address.
+8. Only then add moderator records (`admins/<account ID>`).
+9. When everything works, remove the old moderator records, **disable** the old accounts (don't delete them) and turn off password sign-in. Check that passkeys and email links are still off.
+
+**Rollback:** before step 5, lock any new accounts and put the old app back. After step 5, first remove every new moderator record and lock every new account, then restore both old rulesets and the old app together. Turn an old password account back on only by hand, as described under **Locking an account**. Allow 5–10 minutes for an App Hosting rollback.
+
 ### Locking an account (`npm run lock-account`)
 
 `scripts/lock-account.mjs` (logic in `scripts/lib/lock-account.mjs`):
