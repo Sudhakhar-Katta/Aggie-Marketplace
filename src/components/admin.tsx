@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { priceLabel, REPORTS_TO_HIDE, type Listing } from "@/lib/domain";
-import { getFirebase } from "@/lib/firebase";
+import { botCheckEnabled, getFirebase } from "@/lib/firebase";
 import { behaviorLabels, chatFlagLabels, decisionLabels, previewChatFlags, previewFindings, previewTrustScores, suggestedActionLabels, type ChatFlag, type ModeratorDecision, type TrustFinding, type TrustScoreDoc } from "@/lib/trust";
 import { useMarketplace, type ModerationAction } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
@@ -145,6 +145,37 @@ function ChatFlagsSection() {
   </section>;
 }
 
+/** Lets a moderator exempt one student from the bot check on verification emails (README "Bot check"). */
+function BotCheckSection() {
+  const { user } = useMarketplace();
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  async function allow(event: React.FormEvent) {
+    event.preventDefault(); setBusy(true); setStatus(""); setError("");
+    try {
+      const headers = { Authorization: `Bearer ${await user!.getIdToken()}`, "Content-Type": "application/json" };
+      const response = await fetch("/api/admin/bot-check-bypass", { method: "POST", headers, body: JSON.stringify({ email }) })
+        .catch(() => { throw new Error("Unable to connect. Check your internet connection and try again."); });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "We couldn’t allow this student. Please try again.");
+      setStatus(`${email.trim()} can skip the bot check for 24 hours. Ask them to refresh the page.`);
+      setEmail("");
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <section className="review-section" aria-labelledby="bot-check-heading"><h2 id="bot-check-heading">Help a student the bot check refused</h2>
+    <p className="field-help">Only do this if you know they’re a real student. They still have to open the link in their email, and the email limits still apply. We record who allowed whom.</p>
+    <form className="auth-form" onSubmit={allow}>
+      <label className="form-field">Student’s UC Davis email<input type="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="student@ucdavis.edu" /></label>
+      {error && <div role="alert" className="inline-error">{error}</div>}
+      <p role="status">{status}</p>
+      <div className="review-actions"><button className="button primary" type="submit" disabled={busy}>{busy ? "Please wait…" : "Allow for 24 hours"}</button></div>
+    </form>
+  </section>;
+}
+
 export function AdminPage() {
   const { demo, admin, listings } = useMarketplace();
   const flagged = listings.filter(item => item.hidden || item.reportCount > 0);
@@ -162,6 +193,7 @@ export function AdminPage() {
         {takenDown.map(listing => <ReviewCard key={listing.id} listing={listing} />)}</section>}
       <TrustReviewSection />
       <ChatFlagsSection />
+      {!demo && botCheckEnabled && <BotCheckSection />}
     </>}</AccessGate>
   </div></Shell>;
 }
