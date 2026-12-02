@@ -321,9 +321,9 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
 - **Built** on its own branch from PR #12's head. It isn't merged or deployed, and it's off.
 - **Tested** with stand-in Claude replies only. The prototype's 32 Python tests are ported, and parity tests compare the port with the Python's own output for made-up inputs. No real Claude call has been made.
 - **Not tested:** the app's own request with Claude, accuracy (there are no Davis prices to check against), the form in a browser, Safari and screen readers.
-- **Undecided:**
-  - Route (c) or (d) is set in `PRICE_ROUTE` and waits for the prototype's app-route test.
-  - The price type and market are set in `priceContext()` and wait for Tony. The placeholder is "asking price" and "Davis, California, <current month>".
+- **Route:** `PRICE_ROUTE` is route (d), with one photo. In the prototype's comparison on 2023 listings, it was clearly better than route (c), which ran about 30% low. Route (c) is still supported until the prototype's app-route test, which uses Claude's own details, reports.
+- **Range wording:** the guide shows "range $L–$H" and makes no claim about how often the price falls in it. Claude was asked for an 8-in-10 range, but its range held 72% of prices.
+- **Undecided:** the price type and market are set in `priceContext()` and wait for Tony. The placeholder is "asking price" and "Davis, California, <current month>".
 
 | Feature | How to turn it on |
 |---|---|

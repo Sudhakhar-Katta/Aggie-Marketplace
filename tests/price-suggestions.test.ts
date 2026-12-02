@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { claimUsage, SIGN_IN_WITH_GOOGLE } from '../src/lib/listing-suggestions-server.ts';
 import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt } from '../src/lib/price-features.ts';
 import { blankExtraction, merge } from '../src/lib/price-record.ts';
-import { PRICE_DETAILS_NEEDED, PRICE_UNAVAILABLE, priceDetailsProblem } from '../src/lib/price-suggestions.ts';
+import { PRICE_DETAILS_NEEDED, PRICE_GUIDE_NOTE, PRICE_UNAVAILABLE, priceDetailsProblem, priceGuideHeadline } from '../src/lib/price-suggestions.ts';
 import {
   PRICE_EFFORT, PRICE_MODEL, PRICE_RECORD_ID, PRICE_ROUTE, PRICE_TESTED_MODELS, buildDetailsRequest, buildPricingRequest, handlePriceRequest,
   priceContext, priceSuggestionsEnabled, readPriceRequest, readSuggestion, replyText, type PriceDeps,
@@ -127,6 +127,18 @@ test('a pricing reply that fails any check shows nothing', () => {
     JSON.stringify(price).replace('260', 'Infinity'), JSON.stringify(price).replace('120', 'NaN'),
   ];
   for (const text of bad) assert.equal(readSuggestion(text), null, text);
+});
+
+test('the guide gives a range with no claim about how often the price falls in it', () => {
+  assert.equal(priceGuideHeadline(shown), 'Rough guide: about $180 (range $120–$260)');
+  assert.equal(priceGuideHeadline({ low: 55.5, typical: 1200, high: 2500, reason: '' }), 'Rough guide: about $1,200 (range $55.5–$2,500)');
+  // Claude was asked for an 8-in-10 range, but its range held only 72% of prices in the PC's comparison.
+  for (const line of [priceGuideHeadline(shown), PRICE_GUIDE_NOTE]) {
+    assert.doesNotMatch(line, /usually|likely|probab|chance|confiden|%|8 in 10|out of 10|most/i);
+  }
+  assert.match(PRICE_GUIDE_NOTE, /rough guide/);
+  assert.match(PRICE_GUIDE_NOTE, /hasn’t been checked against Davis prices/);
+  assert.match(PRICE_GUIDE_NOTE, /You choose the price\./);
 });
 
 // ---- Request body ----
@@ -312,6 +324,24 @@ test('a pricing reply that fails any check shows nothing, after both calls', asy
   }
   assert.deepEqual(await run({ callClaude: async params => { if (params.messages[0].content === t2Prompt(title, description)) return message(details); throw new Error('timeout'); } }),
     { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
+});
+
+test('a miss under the strict reply rule (3.6% of tested replies) shows no suggestion: no prices, only the message', async () => {
+  const good = JSON.stringify(price);
+  const misses = [
+    `Here is my estimate:\n${good}`, `${good}\nLet me know if you need more.`, '```json\n' + good + '\n```\n```json\n{}\n```',
+    good.slice(0, -1), '', '   ', `[${good}]`, JSON.stringify({ ...price, drivers: undefined }), JSON.stringify({ ...price, reason: '' }),
+  ];
+  for (const text of misses) {
+    const result = await run({ callClaude: answers(message(details), message(text)) });
+    assert.deepEqual(result, { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] }, text);
+    assert.deepEqual(Object.keys(result.body), ['error']);
+  }
+  // A reply split across two text blocks is a miss too.
+  const split = message('', { content: [{ type: 'text', text: good.slice(0, 40) }, { type: 'text', text: 'and then ' + good.slice(40) }] });
+  assert.deepEqual(await run({ callClaude: answers(message(details), split) }), { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
+  // One code fence around the object is allowed, as in the hand-off.
+  assert.equal((await run({ callClaude: answers(message(details), message('```json\n' + good + '\n```')) })).status, 200);
 });
 
 test('with the real, empty tested list, Claude replies are never used', async () => {

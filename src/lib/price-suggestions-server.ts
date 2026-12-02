@@ -24,9 +24,11 @@ export const PRICE_EFFORT = "high";
  */
 export const PRICE_TESTED_MODELS: readonly string[] = [];
 /**
- * Route "c" prices from the text details only. Route "d" also sends the seller's first photo to the pricing call,
- * before the text. The PC tested route (d) with one photo, so the app sends one, not up to 4.
- * TODO: which route is pending the PC's app-route test on 150 held-out listings. Clear PRICE_TESTED_MODELS if this changes.
+ * Route "d" also sends the seller's first photo to the pricing call, before the text. Route "c" prices from the
+ * text details only. The PC's pricing comparison (167 held-out 2023 listings, Qwen's details) found route (d) clearly
+ * better: average log error 0.64 against 0.95, with route (c) about 30% low. It sent one photo, so the app sends one.
+ * Route (c) stays supported until the PC's app-route test, using Claude's own details, has the final say.
+ * Clear PRICE_TESTED_MODELS if this changes.
  */
 export const PRICE_ROUTE: "c" | "d" = "d";
 /**

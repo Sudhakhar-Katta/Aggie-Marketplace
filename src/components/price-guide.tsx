@@ -1,14 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { claudePhoto } from "@/lib/claude-photo";
-import { PRICE_UNAVAILABLE, priceDetailsProblem, priceFeatureOff, type PriceFeature, type PriceSuggestion } from "@/lib/price-suggestions";
+import { PRICE_GUIDE_NOTE, PRICE_UNAVAILABLE, priceDetailsProblem, priceFeatureOff, priceGuideHeadline, type PriceFeature, type PriceSuggestion } from "@/lib/price-suggestions";
 import { useMarketplace } from "./marketplace-provider";
 
 /** The details a guide was asked for. It's only shown while they're unchanged. */
 type Asked = { title: string; description: string; photo?: File };
 type Answer = { asked: Asked } & ({ result: PriceSuggestion } | { error: string });
-
-const dollars = (amount: number) => `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(amount)}`;
 
 /**
  * An optional rough price guide for sellers (off unless the server turns it on). It never changes the price field,
@@ -63,9 +61,9 @@ export function PriceGuide({ title, description, photo }: { title: string; descr
     <div><button type="button" className="button" disabled={asking} onClick={() => void ask()}>{asking ? "Working out a price…" : current && "result" in current ? "Suggest again" : "Suggest a price"}</button></div>
     <small>Not sure what to charge? This sends your title, description{feature.photo ? " and first photo" : ""} to Claude, Anthropic’s AI. It never changes your price.</small>
     <div role="status">{asking ? <p>Claude is working out a rough price…</p> : current && ("error" in current ? <p>{current.error}</p> : <div className="suggestions">
-      <p><strong>Rough guide: about {dollars(current.result.typical)} (usually {dollars(current.result.low)}–{dollars(current.result.high)})</strong></p>
+      <p><strong>{priceGuideHeadline(current.result)}</strong></p>
       <p className="suggestion-text">{current.result.reason}</p>
-      <p>This is a rough guide from Claude. It hasn’t been checked against Davis prices. You choose the price.</p>
+      <p>{PRICE_GUIDE_NOTE}</p>
     </div>)}</div>
   </div>;
 }
