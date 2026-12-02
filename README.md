@@ -61,6 +61,8 @@ The access rule, the same everywhere: `request.auth.token.firebase.sign_in_provi
 
 ### Switch-over order
 
+**Once this branch is on `main`, whoever merges it, any app or rules deploy from `main` is this switch-over.** It changes the live site to Google-only sign-in, refuses the old password accounts, and turns on all three Claude features: listing suggestions, condition estimates and the price guide. So don't deploy from `main` for any other reason until the switch-over below is done. Merging alone deploys nothing.
+
 Every step needs Tony's yes. **Never run a bare `firebase deploy` or `--only firestore`.** Expect an outage of at least 10 minutes. Before starting, the privacy policy and terms must be live, the live Google client must exist with `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in `apphosting.yaml`, and the server account must have Service Account Token Creator on itself only. Because `apphosting.yaml` turns on the Claude features, the server account must also be able to read the `anthropic-api-key` secret, or the app build fails. **That access was granted on 2026-12-02, at Tony's instruction** (`secretAccessor` and `viewer` on that one secret only, plus `secretVersionManager` for the App Hosting service agent, the same as `resend-api-key`), so don't repeat it. Set a monthly spend limit for that key in the Anthropic Console first, because Google budget alerts don't cover Anthropic charges.
 
 1. Count the live accounts. **Stop if there aren't exactly 2.**
