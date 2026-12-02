@@ -34,12 +34,3 @@ env:
     availability:
       - BUILD
       - RUNTIME
-  # Verification emails. The key is in Secret Manager; never put its value here.
-  - variable: RESEND_API_KEY
-    secret: resend-api-key
-    availability:
-      - RUNTIME
-  - variable: RESEND_FROM_EMAIL
-    value: "Aggie Marketplace <verify@aggiemarketplace.com>"
-    availability:
-      - RUNTIME

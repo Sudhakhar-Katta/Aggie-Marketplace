@@ -118,14 +118,6 @@ export interface Conversation {
   failedMeetup?: FailedMeetup | null;
 }
 export interface Message { id: string; senderId: string; text: string; createdAt: number }
-/** Exact @ucdavis.edu address (case-insensitive, surrounding spaces ignored). Subdomains and look-alikes are rejected. */
-export function isUcDavisEmail(email: string | null | undefined): boolean {
-  return typeof email === "string" && /^[^\s@]+@ucdavis\.edu$/i.test(email.trim());
-}
-/** A member: a UC Davis email its owner has verified. Mirrors student() in firestore.rules and storage.rules. */
-export function isStudent(email: string | null | undefined, verified: boolean): boolean {
-  return verified && isUcDavisEmail(email);
-}
 export function priceLabel(price: number): string {
   return price === 0 ? "Free" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: price % 1 ? 2 : 0 }).format(price);
 }

@@ -53,6 +53,7 @@ try { await waitForPorts(Object.values(EMULATOR_PORTS)); }
 catch (error) { console.error((error).message); stopAll(1); }
 
 console.log("Emulators ready. Starting next dev on http://127.0.0.1:3000 (Emulator UI: http://127.0.0.1:4000).");
+console.log("Sign in with the emulator test sign-in on /login or /welcome (it never appears in production builds).");
 console.log("Seed sample listings from another terminal:  $env:FIRESTORE_EMULATOR_HOST=\"127.0.0.1:8080\"; $env:FIREBASE_AUTH_EMULATOR_HOST=\"127.0.0.1:9099\"; npm run seed:local");
 const next = run("npx", ["next", "dev", "--hostname", "127.0.0.1"]);
 next.on("exit", code => stopAll(code ?? 0));

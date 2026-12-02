@@ -2,7 +2,8 @@
 // The route creates the Claude client, so tests can use a fake one. Never log photos, prompts, replies, tokens or errors.
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Firestore } from "firebase-admin/firestore";
-import { categories, conditions, isStudent, type Category, type Condition } from "./domain.ts";
+import { categories, conditions, type Category, type Condition } from "./domain.ts";
+import { hasUcDavisAccess, type AccessToken } from "./access.ts";
 import { SUGGESTIONS_UNAVAILABLE, type PhotoRating, type SuggestionFeatures, type Suggestions } from "./listing-suggestions.ts";
 
 type ClaudeRequest = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -239,10 +240,15 @@ export async function saveEstimate(db: Firestore, uid: string, listingId: string
 
 // ---- Request handler ----
 export const noStore = { "Cache-Control": "private, no-store" };
+/** Refusal for a sign-in that didn't come from /api/auth/google (src/lib/access.ts). */
+export const SIGN_IN_WITH_GOOGLE = "Sign in with UC Davis Google to continue.";
 export interface SuggestionDeps {
   features: SuggestionFeatures;
-  /** Throws if the token isn't valid. Returns null if it can't be checked, such as when Firebase Admin isn't set up. */
-  verifyToken(token: string): Promise<{ uid: string; email?: string; email_verified?: boolean } | null>;
+  /**
+   * Throws if the token isn't valid. Returns null if it can't be checked, such as when Firebase Admin isn't set up.
+   * Returns the whole decoded token, which hasUcDavisAccess checks (never its email).
+   */
+  verifyToken(token: string): Promise<(AccessToken & { uid: string }) | null>;
   claimUsage(uid: string): Promise<UsageResult>;
   callClaude(photos: string[]): Promise<ClaudeReply>;
   saveEstimate(uid: string, listingId: string, condition: Condition): Promise<void>;
@@ -259,7 +265,7 @@ export async function handleSuggestionRequest(request: Request, deps: Suggestion
   let identity;
   try { identity = await deps.verifyToken(token); } catch { return fail("Sign in again to continue.", 401); }
   if (!identity) return fail(SUGGESTIONS_UNAVAILABLE, 503);
-  if (!isStudent(identity.email, identity.email_verified === true)) return fail("Verify your UC Davis email.", 403);
+  if (!hasUcDavisAccess(identity)) return fail(SIGN_IN_WITH_GOOGLE, 403);
   if (!deps.features.details && !deps.features.condition) return fail(SUGGESTIONS_UNAVAILABLE, 503);
   try {
     const input = await readSuggestionRequest(request);

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// All of these run in local preview mode (no Firebase config), where step 2 is a disabled
-// account form with a Continue button and the whole flow persists to localStorage.
+// All of these run in local preview mode (no Firebase config), where step 2 shows Google's button switched off
+// with a "Continue in preview" button (nobody is signed in) and the whole flow persists to localStorage.
 
 async function noHorizontalOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -11,8 +11,8 @@ async function walkToIntent(page: Page) {
   await page.goto("/welcome");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture, from one Aggie to the next.");
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByText("Step 2 of 6")).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click(); // preview step 2
+  await expect(page.getByText("Step 2 of 5")).toBeVisible();
+  await page.getByRole("button", { name: "Continue in preview" }).click(); // preview step 2
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
 }
 
@@ -20,9 +20,9 @@ test("walk every step on desktop and capture screenshots", async ({ page }) => {
   await page.goto("/welcome");
   await page.screenshot({ path: "test-results/onboarding-1-welcome.png", fullPage: true });
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByText("Step 2 of 6")).toBeVisible();
+  await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.screenshot({ path: "test-results/onboarding-2-account.png", fullPage: true });
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue in preview" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
   await page.screenshot({ path: "test-results/onboarding-4-intent.png", fullPage: true });
 
@@ -48,8 +48,8 @@ test("walk every step on a 375px phone with no horizontal overflow", async ({ pa
   await noHorizontalOverflow(page);
   await page.screenshot({ path: "test-results/onboarding-phone-1-welcome.png", fullPage: true });
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByText("Step 2 of 6")).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Step 2 of 5")).toBeVisible();
+  await page.getByRole("button", { name: "Continue in preview" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
   await noHorizontalOverflow(page);
   await page.screenshot({ path: "test-results/onboarding-phone-4-intent.png", fullPage: true });
@@ -92,7 +92,7 @@ test("answers persist across a reload", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Your setup" })).toBeVisible();
   // Reload on the setup step, then return to the intent step — the choice is still selected.
   await page.reload();
-  await page.goto("/welcome?step=4");
+  await page.goto("/welcome?step=3");
   await expect(page.getByRole("button", { name: /Find furniture/ })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -133,8 +133,33 @@ test("AccessGate across the app points signed-out visitors to Get started", asyn
   await expect(page.getByRole("link", { name: "Finish later" })).toBeVisible();
 });
 
-test("preview skips the inbox step, since there is no account or email", async ({ page }) => {
-  await page.goto("/welcome?step=3");
-  await expect(page).toHaveURL(/step=4/);
+test("preview step 2 shows UC Davis Google switched off and never pretends to sign in", async ({ page }) => {
+  await page.goto("/welcome?step=2");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in with UC Davis Google" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with UC Davis Google" })).toBeDisabled();
+  await expect(page.getByText("Sign-in is switched off in this preview. Nobody is signed in.")).toBeVisible();
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+  await expect(page.getByLabel("Test account ID")).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue in preview" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
+});
+
+test("preview /login shows the switched-off Google button, no password or reset form, and continues to Browse", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with UC Davis Google" })).toBeDisabled();
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+  await expect(page.getByText("Forgot your password?")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Continue in preview" })).toHaveAttribute("href", "/browse");
+});
+
+test("privacy policy and terms are linked from the homepage and render", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Privacy policy" }).first().click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goto("/");
+  await page.getByRole("link", { name: "Terms of use" }).first().click();
+  await expect(page).toHaveURL(/\/terms$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });

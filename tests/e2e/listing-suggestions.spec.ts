@@ -21,16 +21,13 @@ async function openForm(page: Page, reply: (call: number) => Reply | Promise<Rep
     const { status = 200, body } = await reply(calls.length);
     await route.fulfill({ status, json: body }).catch(() => undefined); // The page may have closed.
   });
-  // Creates an account that's already verified. Each sign-up would count toward the site's 90 verification emails a day.
-  const account = { email: `seller-${crypto.randomUUID()}@ucdavis.edu`, password: "local-emulator-only-12" };
-  const created = await page.request.post("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-aggie-furniture-plus/accounts",
-    { headers: { Authorization: "Bearer owner" }, data: { ...account, displayName: "Seller", emailVerified: true } });
-  expect(created.ok()).toBe(true);
+  // A new student through the emulator-only test sign-in (the same mark /api/auth/google adds), then the name step.
   await page.goto("/welcome?step=2");
-  await page.getByRole("button", { name: "I have an account", exact: true }).click();
-  await page.getByLabel("UC Davis email").fill(account.email);
-  await page.locator(".password-field input").fill(account.password);
-  await page.locator(".auth-form button[type=submit]").click();
+  await page.getByLabel("Test account ID").fill(`seller-${crypto.randomUUID()}`);
+  await page.getByRole("button", { name: "Sign in as a test student" }).click();
+  await page.getByRole("heading", { name: "What should other students call you?" }).waitFor({ timeout: 20_000 });
+  await page.getByLabel("First name").fill("Seller");
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "What brings you here?" })).toBeVisible({ timeout: 20_000 });
   const loaded = page.waitForResponse("**/api/listing-suggestions");
   await page.goto("/sell");

@@ -124,7 +124,8 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
 .site-footer { max-width:1280px; padding:32px; margin:32px auto 0; display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); font-size:13px; color:var(--muted); gap:16px; }
 .site-footer>div { display:flex; flex-direction:column; gap:4px; }
 .footer-brand { color:var(--ink); font-weight:600; font-size:12px; }
-.site-footer>a { display:flex; gap:8px; align-items:center; min-height:44px; }
+.site-footer>a, .footer-links a { display:flex; gap:8px; align-items:center; min-height:44px; }
+.footer-links { display:flex; flex-wrap:wrap; gap:4px 20px; }
 .bottom-nav { display:none; }
 .toast-region { position:fixed; top:112px; right:24px; z-index:60; max-width:calc(100% - 32px); }
 .toast { display:flex; align-items:center; gap:12px; background:var(--ink); color:white; border-radius:var(--radius-card); padding:8px 12px 8px 16px; font-size:13px; box-shadow:0 4px 16px #0001; width:max-content; max-width:100%; }
@@ -183,7 +184,6 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
 .profile-panel>p { color:var(--muted); font-size:14px; margin-bottom:16px; }
 .auth-form { display:flex; flex-direction:column; gap:16px; }
 .auth-form .inline-error { margin:0; }
-.tab-row { display:flex; gap:8px; margin-bottom:24px; }
 .safety-list { padding-left:20px; color:var(--muted); font-size:14px; }
 .safety-list li { margin-bottom:16px; padding-left:4px; }
 .own-listings { margin-top:48px; }
@@ -302,7 +302,7 @@ input[type=radio],input[type=checkbox] { accent-color:var(--action); width:16px;
   .sell-banner .button { margin:0 0 0 72px; }
   .mobile-break { display:block; }
   .site-footer { padding:24px 16px 104px; margin-top:24px; align-items:flex-start; font-size:12px; }
-  .site-footer>a { font-size:12px; }
+  .site-footer>a, .footer-links a { font-size:12px; }
   .footer-brand { font-size:13px; }
   .bottom-nav { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:space-around; align-items:center; height:calc(72px + env(safe-area-inset-bottom)); padding:4px 8px env(safe-area-inset-bottom); border-top:1px solid var(--border); background:white; z-index:40; }
   .bottom-nav>a { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:var(--muted); font-size:12px; min-width:52px; min-height:56px; }
@@ -366,7 +366,6 @@ img { max-width:100%; }
 .profile-panel,.form-panel,.market-results,.hero-copy { min-width:0; }
 .profile-panel { overflow-wrap:anywhere; }
 .safety-list li::marker { color:var(--action); }
-.tab-row { flex-wrap:wrap; }
 .conversation-list a { transition:background 160ms ease; }
 .conversation-list a:hover { background:var(--gold-soft); }
 .message { border-radius:18px 18px 18px 4px; }
@@ -815,10 +814,6 @@ h2 { font-size:24px; font-weight:700; }
 .onboarding-actions { display:flex; gap:12px; align-items:center; margin-top:28px; }
 .onboarding-actions .button.primary { margin-left:auto; }
 .onboarding-note { font-size:13px; padding:16px; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--muted); margin:16px 0; }
-.password-field { position:relative; display:flex; }
-.password-field input { padding-right:76px; }
-.password-field button { position:absolute; right:6px; top:50%; transform:translateY(-50%); min-height:44px; min-width:52px; color:var(--action); font-size:13px; font-weight:600; }
-.onboarding-status { min-height:24px; font-size:14px; color:var(--muted); margin:12px 0; }
 .onboarding-teach { margin-top:24px; border-top:1px solid var(--border); padding-top:24px; }
 .onboarding-teach > h2 { font-size:20px; margin-bottom:4px; }
 .onboarding-teach > p { color:var(--muted); font-size:14px; margin-bottom:12px; }
@@ -903,3 +898,11 @@ h2 { font-size:24px; font-weight:700; }
 .dashboard-action { justify-content:flex-start; gap:10px; min-height:52px; }
 @media(min-width:768px) { .dashboard-action-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 @media(max-width:380px) { .dashboard-action-grid { grid-template-columns:1fr; } }
+
+/* UC Davis Google sign-in (google-sign-in.tsx) */
+.google-button { min-height:44px; width:100%; max-width:400px; }
+.google-placeholder { width:100%; max-width:400px; justify-content:center; }
+.google-help { display:flex; flex-direction:column; gap:8px; }
+.google-help summary { cursor:pointer; color:var(--action); }
+.emulator-sign-in { display:flex; flex-direction:column; gap:12px; margin-top:16px; }
+.account-id { word-break:break-all; }

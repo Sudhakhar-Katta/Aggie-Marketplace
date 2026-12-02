@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, filterPriceError, groupByDay, isStudent, isUcDavisEmail, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, canTransition, checkMessage, dayLabel, defaultFilters, filterListings, filterPriceError, groupByDay, isUnread, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
 const fixture = (id: string, values: Partial<Listing>): Listing => ({ ...input, id, ownerId: "seller", ownerName: "Student", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0, ...values });
@@ -13,15 +13,6 @@ test('invalid shared price ranges cannot return eligible listings', () => {
     assert.deepEqual(filterListings([fixture('desk', { price: 10 })], filters), []);
   }
   assert.equal(filterPriceError({ minPrice: 0, maxPrice: 0 }), null);
-});
-test("only a verified, exact @ucdavis.edu email is a student account", () => {
-  for (const email of ["aggie@ucdavis.edu", "aggie@UCDAVIS.EDU", "Aggie@UCDavis.Edu", "  aggie@ucdavis.edu  ", String.fromCharCode(9) + "aggie@ucdavis.edu" + String.fromCharCode(10)]) { assert.equal(isStudent(email, true), true, email); assert.equal(isStudent(email, false), false, email); }
-  for (const email of ["aggie@other.edu", "aggie@ucdavis.edu.evil.com", "aggie@alumni.ucdavis.edu", "aggie@sub.ucdavis.edu", "aggie@gmail.com", "@ucdavis.edu", "x y@ucdavis.edu", "", "   ", null, undefined]) assert.equal(isStudent(email, true), false, String(email));
-});
-test("isUcDavisEmail accepts exact UC Davis addresses regardless of case and surrounding spaces", () => {
-  assert.equal(isUcDavisEmail("A@UCDavis.edu"), true);
-  assert.equal(isUcDavisEmail(" a@ucdavis.edu "), true);
-  for (const email of ["x@other.edu", "x@ucdavis.edu.evil.com", "x@alumni.ucdavis.edu", "x@evilucdavis.edu", "x@health.ucdavis.edu", "", null, undefined]) assert.equal(isUcDavisEmail(email), false, String(email));
 });
 test("listing validation handles free furniture, cents, malformed prices and private pickup areas", () => {
   assert.equal(validateListing(input), null);

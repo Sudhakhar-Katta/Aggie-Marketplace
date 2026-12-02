@@ -80,25 +80,30 @@ test("onboardingToFilters surfaces budget, area and condition only", () => {
   assert.deepEqual(onboardingToFilters(null), { maxPrice: null, area: "", condition: "" });
 });
 
-test("onboarding is six steps in order, with email verification right after the account", () => {
-  assert.deepEqual([...onboardingSteps], ["welcome", "account", "verify", "intent", "setup", "guidelines"]);
-  assert.equal(STEP_COUNT, 6);
-  assert.deepEqual(onboardingSteps.map(stepNumber), [1, 2, 3, 4, 5, 6]);
+test("onboarding is five steps in order, with no inbox/verification step", () => {
+  assert.deepEqual([...onboardingSteps], ["welcome", "account", "intent", "setup", "guidelines"]);
+  assert.equal(STEP_COUNT, 5);
+  assert.deepEqual(onboardingSteps.map(stepNumber), [1, 2, 3, 4, 5]);
+  assert.equal((onboardingSteps as readonly string[]).includes("verify"), false);
 });
 
 test("firstUnfinishedStep resumes at the earliest unfinished step", () => {
   const member = { signedIn: true, member: true };
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, { signedIn: false, member: false }), 1);
-  // Not a member yet: back to the account step (/welcome moves an unverified account on to the inbox step).
+  // Signed in without the UC Davis Google mark: back to the account step, never an inbox step.
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, { signedIn: true, member: false }), 2);
-  assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, member), 4);
-  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, intent: "sell" }, member), 4);
-  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent"] }, member), 5);
-  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, maxPrice: 25 }, member), 6);
-  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, categories: ["Beds"] }, member), 6);
-  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent", "setup"] }, member), 6);
-  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, guidelinesAcceptedAt: 9 }, member), 6);
-  assert.equal(firstUnfinishedStep(complete(), member), 6);
+  // Signed in with UC Davis Google but no first name yet: the name box in step 2, even with later steps done.
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, { ...member, named: false }), 2);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent"] }, { ...member, named: false }), 2);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent"] }, { ...member, named: true }), 4);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding }, member), 3);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, intent: "sell" }, member), 3);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent"] }, member), 4);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, maxPrice: 25 }, member), 5);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, categories: ["Beds"] }, member), 5);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["intent", "setup"] }, member), 5);
+  assert.equal(firstUnfinishedStep({ ...defaultOnboarding, guidelinesAcceptedAt: 9 }, member), 5);
+  assert.equal(firstUnfinishedStep(complete(), member), 5);
   for (let i = 0; i < 20; i++) assert.ok(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["setup"] }, member) <= STEP_COUNT);
 });
 

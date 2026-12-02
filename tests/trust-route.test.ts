@@ -23,7 +23,7 @@ async function feedback({ estimates = [] as object[], flagged = true, clientTime
     "listings/desk": { price: 40, condition: "Like new", ...(flagged ? { conditionSource: "ai-estimate" } : {}) },
   };
   services.current = {
-    auth: { verifyIdToken: async () => ({ uid: "buyer", email: "buyer@ucdavis.edu", email_verified: true }), getUser: async () => ({ metadata: {} }) },
+    auth: { verifyIdToken: async () => ({ uid: "buyer", firebase: { sign_in_provider: "custom" }, ucdavis: true }), getUser: async () => ({ metadata: {} }) },
     db: {
       doc: (path: string) => ({
         get: async () => ({ id: path.split("/")[1], exists: path in saved, data: () => saved[path], createTime: { toMillis: () => STARTED } }),

@@ -5,10 +5,15 @@ import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebas
 import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getBytes, deleteObject } from "firebase/storage";
 import { commitPurchaseAction } from "../src/lib/purchase-confirmation.ts";
+import { hasUcDavisAccess } from "../src/lib/access.ts";
 
 let env;
 const projectId = "demo-aggie-furniture-plus";
-const student = uid => env.authenticatedContext(uid, { email: `${uid}@ucdavis.edu`, email_verified: true });
+// A sign-in made by /api/auth/google: a custom token whose developer claims carry ucdavis: true.
+const markedToken = { firebase: { sign_in_provider: "custom", identities: {} }, ucdavis: true };
+const student = uid => env.authenticatedContext(uid, markedToken);
+// `emulators:exec` sets these; the defaults match firebase.json.
+const hostPort = (value, port) => { const [host, p] = (value || `127.0.0.1:${port}`).split(":"); return { host, port: Number(p) }; };
 const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 20 × 30 in", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0 };
 const conversation = { listingId: "desk", listingTitle: listing.title, buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], buyerName: "Buyer", sellerName: "Seller", requestStatus: "none", createdAt: 1 };
 async function seedAccepted(extra = {}) {
@@ -28,8 +33,8 @@ async function reportMeetup(db) {
 }
 before(async () => {
   env = await initializeTestEnvironment({ projectId,
-    firestore: { host: "127.0.0.1", port: 8080, rules: await readFile("firestore.rules", "utf8") },
-    storage: { host: "127.0.0.1", port: 9199, rules: await readFile("storage.rules", "utf8") },
+    firestore: { ...hostPort(process.env.FIRESTORE_EMULATOR_HOST, 8080), rules: await readFile("firestore.rules", "utf8") },
+    storage: { ...hostPort(process.env.FIREBASE_STORAGE_EMULATOR_HOST, 9199), rules: await readFile("storage.rules", "utf8") },
   });
 });
 beforeEach(async () => {
@@ -37,39 +42,90 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "listings/desk"), listing); });
 });
 after(async () => { await env?.cleanup(); });
-test("anonymous, unverified and non-university accounts cannot browse or upload", async () => {
-  for (const context of [
-    env.unauthenticatedContext(),
-    env.authenticatedContext("unverified", { email: "student@ucdavis.edu", email_verified: false }),
-    env.authenticatedContext("no-claim", { email: "student@ucdavis.edu" }),
-    env.authenticatedContext("outsider", { email: "student@other.edu", email_verified: true }),
-    env.authenticatedContext("spoof", { email: "student@ucdavis.edu.evil.com", email_verified: true }),
-    env.authenticatedContext("alumni", { email: "student@alumni.ucdavis.edu", email_verified: true }),
-    env.authenticatedContext("no-email", {}),
-  ]) {
-    await assertFails(getDocs(query(collection(context.firestore(), "listings"), where("hidden", "==", false))));
+const png = new Uint8Array([137, 80, 78, 71]);
+const providers = (provider) => ({ sign_in_provider: provider, identities: {} });
+// Every way a sign-in could look. Only the first passes: a custom-token sign-in from our server with the boolean mark.
+const tokenCases = [
+  ["custom token with ucdavis: true (our server)", markedToken, true],
+  ["custom token without the mark", { firebase: providers("custom") }, false],
+  ["custom token with ucdavis: false", { firebase: providers("custom"), ucdavis: false }, false],
+  ['custom token with ucdavis: "true" (text)', { firebase: providers("custom"), ucdavis: "true" }, false],
+  ["custom token with ucdavis: 1", { firebase: providers("custom"), ucdavis: 1 }, false],
+  ["custom token with another mark value", { firebase: providers("custom"), ucdavis: "rotated-value" }, false],
+  // A permanent ucdavis claim set on an account shows up in every later sign-in, including password and Google ones.
+  ["password sign-in with a permanent ucdavis claim", { firebase: providers("password"), ucdavis: true, email: "student@ucdavis.edu", email_verified: true }, false],
+  ["Google sign-in with a permanent ucdavis claim", { firebase: providers("google.com"), ucdavis: true, email: "student@ucdavis.edu", email_verified: true }, false],
+  ["anonymous sign-in with a permanent ucdavis claim", { firebase: providers("anonymous"), ucdavis: true }, false],
+  ["phone sign-in with a permanent ucdavis claim", { firebase: providers("phone"), ucdavis: true }, false],
+  ["passkey/OIDC-style sign-in with the mark", { firebase: providers("oidc.example"), ucdavis: true }, false],
+  // Version 1's attack: the attacker's old password session on an address the student later confirmed. Today's rules let this in.
+  ["old password session with a verified @ucdavis.edu email", { firebase: providers("password"), email: "student@ucdavis.edu", email_verified: true }, false],
+  ["Google sign-in with a verified @ucdavis.edu email", { firebase: providers("google.com"), email: "student@ucdavis.edu", email_verified: true }, false],
+  ["token with no firebase section but the mark", { firebase: undefined, ucdavis: true }, false],
+  ["token with firebase: null but the mark", { firebase: null, ucdavis: true }, false],
+];
+
+test("only our server's marked custom-token sign-ins can use Firestore and Storage", async () => {
+  await env.withSecurityRulesDisabled(async context => { await uploadBytes(ref(context.storage(), "listings/seller/desk/photo"), png, { contentType: "image/png" }); });
+  const anonymous = env.unauthenticatedContext();
+  await assertFails(getDocs(query(collection(anonymous.firestore(), "listings"), where("hidden", "==", false))));
+  await assertFails(getBytes(ref(anonymous.storage(), "listings/seller/desk/photo")));
+  for (const [label, token, allowed] of tokenCases) {
+    const uid = `u${tokenCases.findIndex(row => row[0] === label)}`;
+    const context = env.authenticatedContext(uid, token);
+    const check = allowed ? assertSucceeds : assertFails;
+    await check(getDocs(query(collection(context.firestore(), "listings"), where("hidden", "==", false)))).catch(error => { throw new Error(`${label} (Firestore read): ${error.message}`); });
+    await check(setDoc(doc(context.firestore(), `users/${uid}/saved/desk`), { createdAt: 1 })).catch(error => { throw new Error(`${label} (Firestore write): ${error.message}`); });
+    await check(getBytes(ref(context.storage(), "listings/seller/desk/photo"))).catch(error => { throw new Error(`${label} (Storage read): ${error.message}`); });
+    await check(uploadBytes(ref(context.storage(), `listings/${uid}/desk/photo`), png, { contentType: "image/png" })).catch(error => { throw new Error(`${label} (Storage upload): ${error.message}`); });
   }
-  await assertSucceeds(getDocs(query(collection(student("buyer").firestore(), "listings"), where("hidden", "==", false))));
-  const upload = (uid, claims) => uploadBytes(ref(env.authenticatedContext(uid, claims).storage(), `listings/${uid}/desk/photo`), new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" });
-  await assertSucceeds(upload("mixed", { email: "Student@UCDavis.edu", email_verified: true }));
-  await assertFails(upload("unverified", { email: "Student@UCDavis.edu", email_verified: false }));
-  await assertFails(upload("outsider2", { email: "x@other.edu", email_verified: true }));
 });
-test("an unverified UC Davis account has no access, even to its own data or as a moderator", async () => {
+
+test("the shared TypeScript check gives the same answer as the rules for every token", async () => {
+  for (const [label, token, allowed] of tokenCases) {
+    // The rules saw the token above as JSON, so compare against the same JSON shape.
+    assert.equal(hasUcDavisAccess(JSON.parse(JSON.stringify(token))), allowed, label);
+  }
+  assert.equal(hasUcDavisAccess(null), false);
+  assert.equal(hasUcDavisAccess(undefined), false);
+});
+
+test("lookup records (googleAccounts) can't be read or written by anyone but the server", async () => {
   await env.withSecurityRulesDisabled(async context => {
-    await setDoc(doc(context.firestore(), "users/pending/saved/desk"), { createdAt: 1 });
-    await setDoc(doc(context.firestore(), "admins/pending"), { createdAt: 1 });
-    await setDoc(doc(context.firestore(), "reports/desk_buyer"), { status: "open" });
+    await setDoc(doc(context.firestore(), "googleAccounts/1234567890"), { uid: "buyer", email: "buyer@ucdavis.edu", createdAt: 1 });
+    await setDoc(doc(context.firestore(), "admins/moderator"), { createdAt: 1 });
   });
-  const at = verified => env.authenticatedContext("pending", { email: "pending@ucdavis.edu", email_verified: verified }).firestore();
-  await assertFails(getDoc(doc(at(false), "listings/desk")));
-  await assertFails(setDoc(doc(at(false), "listings/new"), { ...listing, ownerId: "pending" }));
-  await assertFails(getDoc(doc(at(false), "users/pending/saved/desk")));
-  await assertFails(getDoc(doc(at(false), "reports/desk_buyer")));
-  // The same account, once verified.
-  await assertSucceeds(getDoc(doc(at(true), "users/pending/saved/desk")));
-  await assertSucceeds(getDoc(doc(at(true), "reports/desk_buyer")));
+  for (const uid of ["buyer", "moderator", "stranger"]) {
+    const db = student(uid).firestore();
+    await assertFails(getDoc(doc(db, "googleAccounts/1234567890")));
+    await assertFails(getDocs(collection(db, "googleAccounts")));
+    await assertFails(getDocs(query(collection(db, "googleAccounts"), where("uid", "==", uid))));
+    await assertFails(setDoc(doc(db, "googleAccounts/1234567890"), { uid, email: `${uid}@ucdavis.edu`, createdAt: 2 }));
+    await assertFails(setDoc(doc(db, "googleAccounts/999"), { uid, email: `${uid}@ucdavis.edu`, createdAt: 2 }));
+    await assertFails(updateDoc(doc(db, "googleAccounts/1234567890"), { uid }));
+  }
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "googleAccounts/1234567890")));
+  // A password session with a permanent claim can't touch them either.
+  const permanent = env.authenticatedContext("buyer", { firebase: providers("password"), ucdavis: true });
+  await assertFails(getDoc(doc(permanent.firestore(), "googleAccounts/1234567890")));
 });
+
+test("moderator access needs the marked sign-in too, even with an admins record", async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "admins/moderator"), { createdAt: 1 });
+    await setDoc(doc(context.firestore(), "reports/desk_buyer"), { listingId: "desk", reporterId: "buyer", reason: "Looks unsafe", status: "open", createdAt: 1 });
+    await setDoc(doc(context.firestore(), "trustScores/buyer"), { score: 10, band: "review" });
+  });
+  await assertSucceeds(getDoc(doc(student("moderator").firestore(), "trustScores/buyer")));
+  // A rollback risk the plan calls out: a password added to a moderator's account must never get moderator access.
+  for (const provider of ["password", "google.com"]) {
+    const db = env.authenticatedContext("moderator", { firebase: providers(provider), ucdavis: true, email: "mod@ucdavis.edu", email_verified: true }).firestore();
+    await assertFails(getDoc(doc(db, "trustScores/buyer")));
+    await assertFails(getDocs(query(collection(db, "reports"), where("status", "==", "open"))));
+    await assertFails(getDoc(doc(db, "admins/moderator")));
+  }
+});
+
 test("only the owner can create and edit valid listings; ownership is immutable", async () => {
   const seller = student("seller").firestore(); const buyer = student("buyer").firestore();
   await assertSucceeds(setDoc(doc(seller, "listings/new"), listing));

@@ -1,5 +1,5 @@
 import { adminServices } from '@/lib/firebase-admin';
-import { isStudent } from '@/lib/domain';
+import { hasUcDavisAccess } from '@/lib/access';
 import { parseTrustInput, planTrustEvents, toTrustListing, TrustInputError, type TrustConversation } from '@/lib/trust-events';
 
 // Records trust events for the Python trust agent (ml/trust/agent.py), which rescores the students in trustQueue
@@ -16,7 +16,8 @@ export async function POST(request: Request) {
     const { auth, db } = adminServices();
     let identity;
     try { identity = await auth.verifyIdToken(token, true); } catch { return Response.json({ error: 'Sign in again to continue.' }, { status: 401, headers }); }
-    if (!isStudent(identity.email, identity.email_verified === true)) return Response.json({ error: 'Sign in with your UC Davis email.' }, { status: 403, headers });
+    // The whole decoded token, never its email: only sign-ins made by /api/auth/google carry the mark.
+    if (!hasUcDavisAccess(identity)) return Response.json({ error: 'Sign in with UC Davis Google to continue.' }, { status: 403, headers });
     const text = await request.text();
     if (text.length > 4096) return Response.json({ error: 'Request too large.' }, { status: 413, headers });
     let body: Record<string, unknown>;
