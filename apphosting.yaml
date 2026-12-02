@@ -35,7 +35,7 @@ env:
       - BUILD
       - RUNTIME
   # Claude features (Tony's decision, 2026-12-02: turn everything on at launch). The key comes from Secret Manager;
-  # the server account needs read access to this one secret first, or the build fails. See README → Switch-over order.
+  # The live server account can read this one secret (granted 2026-12-02, at Tony's instruction). See README → Switch-over order.
   - variable: ANTHROPIC_API_KEY
     secret: anthropic-api-key
     availability:

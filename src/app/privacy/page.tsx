@@ -50,7 +50,7 @@ export default function PrivacyPage() {
       <p>Claude only suggests: no action, a closer look, or a warning. A moderator reads each finding and decides. The tool never restricts anyone on its own. Separately, a listing reported by three different students is hidden automatically until a moderator reviews it.</p>
 
       <h2>AI features</h2>
-      <p>These features are off unless the site’s owners turn them on. When they’re on, the form says so where you use them, and what you send goes to Claude, an AI model from Anthropic, through Anthropic’s API. Anthropic’s own policies apply to what it receives.</p>
+      <p>The site’s owners decide which of these features are on. When one is on, the form says so where you use them, and what you send goes to Claude, an AI model from Anthropic, through Anthropic’s API. Anthropic’s own policies apply to what it receives.</p>
       <ul className="safety-list">
         <li><strong>Listing suggestions and condition estimates:</strong> when you tap “Suggest details” or “Get AI estimate”, or publish while the photo check is on, your listing’s photos (up to four) are sent to Claude.</li>
         <li><strong>Price guide:</strong> when you ask for a price guide, your listing’s title and description, and the first photo if that option is on, are sent to Claude in two requests.</li>
