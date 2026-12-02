@@ -146,9 +146,10 @@ const MAX_REQUEST_BYTES = 6_000_000;
 const MAX_PHOTO_BYTES = 1_048_576;
 // The form never sends larger photos. More pixels cost more, and the photo test doesn't cover them.
 const MAX_PHOTO_SIDE = 1200;
-type RequestResult = { listingId: string; photos: string[] } | { error: string; status: 400 | 413 };
-const tooLarge: RequestResult = { error: "These photos are too large. Use up to 4 photos, 1 MB each.", status: 413 };
-const invalidRequest: RequestResult = { error: "Invalid photo request.", status: 400 };
+export type BodyError = { error: string; status: 400 | 413 };
+type RequestResult = { listingId: string; photos: string[] } | BodyError;
+const tooLarge: BodyError = { error: "These photos are too large. Use up to 4 photos, 1 MB each.", status: 413 };
+const invalidRequest: BodyError = { error: "Invalid photo request.", status: 400 };
 
 /** Reads a JPEG's size without decoding it. Returns null if there's no size before the image data. */
 function jpegSize(bytes: Buffer): { width: number; height: number } | null {
@@ -162,8 +163,8 @@ function jpegSize(bytes: Buffer): { width: number; height: number } | null {
   return null;
 }
 
-/** Reads a body of { listingId: string, photos: string[] }, with 1-4 base64 JPEGs. Stops as soon as the body is too large. */
-export async function readSuggestionRequest(request: Request): Promise<RequestResult> {
+/** Reads a JSON body of up to 6 MB, and stops as soon as it's too large. The price route uses it too. */
+export async function readJsonBody(request: Request): Promise<{ body: unknown } | BodyError> {
   // This header can be missing or wrong, so it can only reject a request early. The real bytes are counted below.
   if (Number(request.headers.get("content-length")) > MAX_REQUEST_BYTES) return tooLarge;
   if (!request.body) return invalidRequest;
@@ -179,23 +180,36 @@ export async function readSuggestionRequest(request: Request): Promise<RequestRe
     }
     chunks.push(part.value);
   }
-  let body: unknown;
-  try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return invalidRequest; }
+  try { return { body: JSON.parse(Buffer.concat(chunks).toString()) }; } catch { return invalidRequest; }
+}
+
+/** Checks one photo: a complete JPEG in strict base64, 1 MiB or less and 1,200 pixels or less on each side. The price route uses it too. */
+export function photoError(photo: unknown): BodyError | null {
+  if (typeof photo !== "string") return invalidRequest;
+  const bytes = Buffer.from(photo, "base64");
+  // Node ignores invalid base64, so encode it again and check that it matches exactly. This also rejects URLs.
+  if (bytes.toString("base64") !== photo) return invalidRequest;
+  if (bytes.length > MAX_PHOTO_BYTES) return tooLarge;
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
+  if (!isJpeg) return { error: "Photos must be complete JPEG files.", status: 400 };
+  const size = jpegSize(bytes);
+  if (!size || Math.min(size.width, size.height) < 1 || Math.max(size.width, size.height) > MAX_PHOTO_SIDE) return { error: "Photos must be 1,200 pixels or less on each side.", status: 400 };
+  return null;
+}
+
+/** Reads a body of { listingId: string, photos: string[] }, with 1-4 base64 JPEGs. Stops as soon as the body is too large. */
+export async function readSuggestionRequest(request: Request): Promise<RequestResult> {
+  const read = await readJsonBody(request);
+  if ("error" in read) return read;
+  const { body } = read;
   if (!isObject(body) || Object.keys(body).length !== 2 || !Array.isArray(body.photos)) return invalidRequest;
   const { listingId } = body;
   if (typeof listingId !== "string" || !listingId || listingId.length > 128) return invalidRequest;
   const photos: unknown[] = body.photos;
   if (photos.length < 1 || photos.length > 4) return { error: "Send 1 to 4 photos.", status: 400 };
   for (const photo of photos) {
-    if (typeof photo !== "string") return invalidRequest;
-    const bytes = Buffer.from(photo, "base64");
-    // Node ignores invalid base64, so encode it again and check that it matches exactly. This also rejects URLs.
-    if (bytes.toString("base64") !== photo) return invalidRequest;
-    if (bytes.length > MAX_PHOTO_BYTES) return tooLarge;
-    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
-    if (!isJpeg) return { error: "Photos must be complete JPEG files.", status: 400 };
-    const size = jpegSize(bytes);
-    if (!size || Math.min(size.width, size.height) < 1 || Math.max(size.width, size.height) > MAX_PHOTO_SIDE) return { error: "Photos must be 1,200 pixels or less on each side.", status: 400 };
+    const error = photoError(photo);
+    if (error) return error;
   }
   return { listingId, photos: photos as string[] };
 }
@@ -210,9 +224,12 @@ const limitMessages = {
   "site-limit": "AI suggestions have reached today's limit for the whole site. You can still fill in the form yourself.",
 };
 
-/** Counts one Claude call before it's made. Failed calls still count. It throws if a saved count isn't valid. */
-export async function claimUsage(db: Firestore, uid: string, now: number): Promise<UsageResult> {
-  const site = db.collection("aiUsage").doc(new Date(now).toISOString().slice(0, 10));
+/**
+ * Counts one Claude request before it's made. Failed calls still count. It throws if a saved count isn't valid.
+ * Price suggestions keep their own counts in `priceUsage`, with the same limits.
+ */
+export async function claimUsage(db: Firestore, uid: string, now: number, collection: "aiUsage" | "priceUsage" = "aiUsage"): Promise<UsageResult> {
+  const site = db.collection(collection).doc(new Date(now).toISOString().slice(0, 10));
   const student = site.collection("students").doc(uid);
   return db.runTransaction(async tx => {
     const [siteCount, studentCount] = (await Promise.all([tx.get(site), tx.get(student)])).map(saved => {
