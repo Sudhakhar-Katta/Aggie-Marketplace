@@ -86,7 +86,6 @@ export function LoginGate() {
   // After Google sign-in the provider sees the new member, and the effect above sends them on (to the name box if they have no name).
   return <Shell><div className="page-container narrow-page auth-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
     {demo && <PreviewNote />}
-    {view.signedIn && !view.member && !demo && <p className="info-note">This browser has an older kind of sign-in that can&rsquo;t be used here any more. Continue with UC Davis Google instead.</p>}
     <GoogleSignIn
       disabled={demo}
       disabledAction={<Link href="/browse" className="button primary">Continue in preview<Icon name="arrow" size={18} /></Link>}

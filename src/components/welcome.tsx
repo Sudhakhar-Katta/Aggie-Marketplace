@@ -105,7 +105,7 @@ export function WelcomeFlow() {
     if (!demo && member && !named) {
       return <OnboardingShell step={step} edit={edit}><NameStep headingRef={headingRef} onDone={() => router.replace(afterName)} /></OnboardingShell>;
     }
-    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} oldSession={!!user && !member} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
+    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 3 — What brings you here?
@@ -130,15 +130,14 @@ export function WelcomeFlow() {
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;
 }
 
-function SignInStep({ demo, oldSession, onPreviewContinue, back, headingRef }: {
-  demo: boolean; oldSession: boolean; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
+function SignInStep({ demo, onPreviewContinue, back, headingRef }: {
+  demo: boolean; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1>
       <p>Use your UC Davis Google account. New here? Signing in creates your account. We don&rsquo;t save your Google name or photo.</p>
       {demo && <p className="onboarding-note">Student sign-in is unavailable in this preview. Google&rsquo;s button is shown switched off and nobody is signed in. Continue to walk through setup with sample furniture.</p>}
-      {oldSession && <p className="onboarding-note">This browser has an older kind of sign-in that can&rsquo;t be used here any more. Continue with UC Davis Google instead.</p>}
       {/* After sign-in this step re-renders: the name box if the account has no name, otherwise the next step. */}
       <GoogleSignIn
         disabled={demo}
