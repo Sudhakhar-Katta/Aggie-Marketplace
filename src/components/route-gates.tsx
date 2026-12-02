@@ -82,7 +82,7 @@ export function LoginGate() {
   if (loading) return <LoadingState label="Loading" />;
   if (resolveAuthPage(view, next).kind !== "render") return <LoadingState label="Loading" />;
 
-  return <Shell><div className="page-container narrow-page"><header className="page-heading"><span className="eyebrow">WELCOME BACK</span><h1>Sign in</h1><p>Use your UC Davis email and password.</p></header><section className="profile-panel">
+  return <Shell><div className="page-container narrow-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis email and password.</p></header><section className="profile-panel">
     <AuthForm
       initialMode="signin"
       disabled={demo}

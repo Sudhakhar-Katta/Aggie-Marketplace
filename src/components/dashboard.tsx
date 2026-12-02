@@ -69,7 +69,7 @@ export function Dashboard() {
   const picksCard = (
     <section className="profile-panel dashboard-card dashboard-picks" aria-labelledby="dash-picks">
       <div className="dashboard-card-head">
-        <div><span className="eyebrow">PICKED FOR YOU</span><h2 id="dash-picks">Picks for you</h2></div>
+        <div><h2 id="dash-picks">Picks for you</h2></div>
         <Link className="text-link" href="/discover">Teach Discover more<Icon name="arrow" size={14} /></Link>
       </div>
       {loading ? <LoadingState label="Finding picks for you" count={4} />
@@ -81,7 +81,7 @@ export function Dashboard() {
   const listingsCard = (
     <section className="profile-panel dashboard-card dashboard-listings" aria-labelledby="dash-listings">
       <div className="dashboard-card-head">
-        <div><span className="eyebrow">YOUR LISTINGS</span><h2 id="dash-listings">Your listings</h2></div>
+        <div><h2 id="dash-listings">Your listings</h2></div>
         <Link className="text-link" href="/sell">List another<Icon name="plus" size={14} /></Link>
       </div>
       {own.length ? <ul className="dashboard-list">
@@ -102,7 +102,7 @@ export function Dashboard() {
   const inboxCard = (
     <section className="profile-panel dashboard-card dashboard-inbox" aria-labelledby="dash-inbox">
       <div className="dashboard-card-head">
-        <div><span className="eyebrow">MESSAGES</span><h2 id="dash-inbox">Inbox{unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</h2></div>
+        <div><h2 id="dash-inbox">Inbox{unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</h2></div>
         <Link className="text-link" href="/inbox">Open inbox<Icon name="arrow" size={14} /></Link>
       </div>
       {recent.length ? <ul className="dashboard-list">
@@ -123,7 +123,7 @@ export function Dashboard() {
   const savedCard = (
     <section className="profile-panel dashboard-card dashboard-saved" aria-labelledby="dash-saved">
       <div className="dashboard-card-head">
-        <div><span className="eyebrow">KEPT CLOSE</span><h2 id="dash-saved">Saved{saved.length > 0 && <span className="count" aria-label={`${saved.length} saved`}>{saved.length}</span>}</h2></div>
+        <div><h2 id="dash-saved">Saved{saved.length > 0 && <span className="count" aria-label={`${saved.length} saved`}>{saved.length}</span>}</h2></div>
         <Link className="text-link" href="/saved">See all saved<Icon name="arrow" size={14} /></Link>
       </div>
       {savedListings.length ? <FurnitureGrid listings={savedListings} />
@@ -134,7 +134,7 @@ export function Dashboard() {
   return <Shell>
     <div className="page-container dashboard">
       <header className="page-heading dashboard-greeting">
-        <span className="eyebrow">YOUR HOME BASE</span>
+        
         <h1>Hi, {firstName}</h1>
         <p>{supportLine}</p>
       </header>
