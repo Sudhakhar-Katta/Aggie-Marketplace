@@ -52,7 +52,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {appChrome ? <>
         <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}{item.label === "Inbox" && unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</Link>)}{admin && <Link className="nav-admin" href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>Moderation</Link>}</nav>
         <div className="header-actions"><Link className="button primary sell-link" href="/sell" aria-label="Sell furniture"><Icon name="plus" size={18} /><span>Sell furniture</span></Link><Link href="/profile" className="avatar" aria-label={user ? "Your profile" : "Your account"}><Icon name="user" size={20} /></Link></div>
-      </> : <div className="header-actions"><Link className="text-link" href="/login">Sign in</Link><Link className="button primary" href="/welcome">Get started<Icon name="arrow" size={18} /></Link></div>}
+      </> : <div className="header-actions signed-out-actions"><Link className="text-link" href="/login">Sign in</Link><Link className="button primary" href="/welcome">Get started<Icon name="arrow" size={18} /></Link></div>}
     </div></header>
     {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
@@ -96,6 +96,10 @@ export function FurnitureGrid({ listings }: { listings: Listing[] }) {
 }
 export function LoadingState({ label = 'Loading furniture', count = 6 }: { label?: string; count?: number }) {
   return <div role="status" aria-label={label} className={`skeleton-grid ${count === 2 ? 'comparison-skeleton' : ''}`}><span className="sr-only">{label}</span>{Array.from({ length: count }, (_, i) => <div aria-hidden="true" className="skeleton" key={i} />)}</div>;
+}
+/** The loading state drawn in place of a page's signed-out view while that view is hidden (see "First HTML" in globals.css). */
+export function PendingView() {
+  return <div className="page-container pending-view"><LoadingState label="Loading" /></div>;
 }
 export function EmptyState({ icon = "sofa", title, children, action }: { icon?: IconName; title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return <div className="empty-state"><span className="empty-icon"><Icon name={icon} size={32} /></span><h2>{title}</h2><p>{children}</p>{action}</div>;

@@ -2,14 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { resolveAuthPage, resolveDashboard, resolveHome, type AuthView } from "@/lib/routing";
 import { defaultOnboarding, firstUnfinishedStep } from "@/lib/onboarding";
 import { useMarketplace } from "./marketplace-provider";
 import { GoogleSignIn } from "./google-sign-in";
 import { Dashboard } from "./dashboard";
 import { Landing } from "./landing";
-import { Icon, LoadingState, Shell } from "./ui";
+import { Icon, LoadingState, PendingView, Shell } from "./ui";
+import { useUrlParams } from "./url-params";
 
 const RESUME_KEY = "aggie-onboarding-redirected";
 
@@ -21,16 +22,21 @@ function useView(): { view: AuthView; loading: boolean; demo: boolean; resumeSte
   return { view, loading, demo, resumeStep };
 }
 
+/** Header, footer and a loading state: what a gate shows while it works out where to send someone. */
+function GateLoading({ label = "Loading" }: { label?: string }) {
+  return <Shell><div className="page-container"><LoadingState label={label} /></div></Shell>;
+}
+
 /** `/` — landing for visitors, redirect for members; `?q=` forwards to /browse. */
 export function HomeGate() {
   const router = useRouter();
-  const params = useSearchParams();
-  const q = params.get("q");
+  const { params, reader } = useUrlParams();
+  const q = params?.get("q") ?? null;
   const { view, loading, resumeStep } = useView();
   const handled = useRef(false);
 
   useEffect(() => {
-    if (handled.current) return;
+    if (handled.current || !params) return;
     if (q !== null) { handled.current = true; router.replace(`/browse?q=${encodeURIComponent(q)}`); return; }
     if (loading) return;
     const res = resolveHome(view, resumeStep);
@@ -40,10 +46,13 @@ export function HomeGate() {
     if (sessionStorage.getItem(RESUME_KEY)) { router.replace("/dashboard"); return; }
     sessionStorage.setItem(RESUME_KEY, "1");
     router.replace(`/welcome?step=${res.step}`);
-  }, [q, loading, view, resumeStep, router]);
+  }, [params, q, loading, view, resumeStep, router]);
 
-  if (q !== null || loading) return <LoadingState label="Loading" />;
-  return resolveHome(view, resumeStep).kind === "landing" ? <Landing /> : <LoadingState label="Loading" />;
+  // The landing page is the first HTML, and it stays up while sign-in state loads: most visits to `/` are signed
+  // out, and they shouldn't see it swapped for a loading state and then drawn again. A member doesn't see it: the
+  // first-paint hint (src/lib/first-paint.ts) hides it until Firebase answers, and `view.member` takes it down then.
+  const landing = q === null && !view.member && (loading || resolveHome(view, resumeStep).kind === "landing");
+  return <>{reader}{landing ? <Landing /> : <GateLoading />}</>;
 }
 
 /** `/dashboard` — members only; everyone else goes to login. */
@@ -58,8 +67,8 @@ export function DashboardGate() {
     if (res.kind === "redirect") { handled.current = true; router.replace(res.to); }
   }, [loading, view, router]);
 
-  if (loading) return <LoadingState label="Loading your dashboard" />;
-  return resolveDashboard(view).kind === "render" ? <Dashboard /> : <LoadingState label="Loading your dashboard" />;
+  if (loading) return <GateLoading label="Loading your dashboard" />;
+  return resolveDashboard(view).kind === "render" ? <Dashboard /> : <GateLoading label="Loading your dashboard" />;
 }
 
 function PreviewNote() {
@@ -69,22 +78,23 @@ function PreviewNote() {
 /** `/login` — real sign-in; members are sent on to `next`/dashboard. */
 export function LoginGate() {
   const router = useRouter();
-  const params = useSearchParams();
-  const next = params.get("next");
+  const { params, reader } = useUrlParams();
+  const next = params?.get("next") ?? null;
   const { view, loading, demo } = useView();
   const handled = useRef(false);
 
   useEffect(() => {
-    if (loading || handled.current) return;
+    if (!params || loading || handled.current) return;
     const res = resolveAuthPage(view, next);
     if (res.kind === "redirect") { handled.current = true; router.replace(res.to); }
-  }, [loading, view, next, router]);
+  }, [params, loading, view, next, router]);
 
-  if (loading) return <LoadingState label="Loading" />;
-  if (resolveAuthPage(view, next).kind !== "render") return <LoadingState label="Loading" />;
+  // Only a member is sent on from here, and `next` only says where to, so the form waits for neither the URL nor
+  // Firebase: it is the first HTML and stays up while sign-in state loads. The first-paint hint hides it from a member.
+  if (view.member) return <>{reader}<GateLoading /></>;
 
   // After Google sign-in the provider sees the new member, and the effect above sends them on (to the name box if they have no name).
-  return <Shell><div className="page-container narrow-page auth-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
+  return <>{reader}<Shell><div className="page-container narrow-page auth-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
     {demo && <PreviewNote />}
     <GoogleSignIn
       disabled={demo}
@@ -92,22 +102,22 @@ export function LoginGate() {
       actionsClassName="form-actions"
     />
     <p className="field-help login-new">New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
-  </section></div></Shell>;
+  </section></div><PendingView /></Shell></>;
 }
 
 /** `/signup` — account creation lives in onboarding; send everyone to /welcome (or on for signed-in members). */
 export function SignupGate() {
   const router = useRouter();
-  const params = useSearchParams();
-  const next = params.get("next");
+  const { params, reader } = useUrlParams();
+  const next = params?.get("next") ?? null;
   const { view, loading } = useView();
 
   useEffect(() => {
-    if (loading) return;
+    if (!params || loading) return;
     if (view.demo || !view.signedIn) { router.replace("/welcome"); return; }
     const res = resolveAuthPage(view, next);
     router.replace(res.kind === "redirect" ? res.to : "/welcome");
-  }, [loading, view, next, router]);
+  }, [params, loading, view, next, router]);
 
-  return <LoadingState label="Loading" />;
+  return <>{reader}<GateLoading /></>;
 }

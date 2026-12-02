@@ -2,7 +2,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useMarketplace } from "./marketplace-provider";
-import { Icon, Shell } from "./ui";
+import { Icon, PendingView, Shell } from "./ui";
 
 const steps = [
   { icon: "shield", title: "Sign in with UC Davis Google", copy: "Your UC Davis Google account keeps the community to Aggies. No new password." },
@@ -80,5 +80,6 @@ export function Landing() {
       </section>
 
     </div>
+    <PendingView />
   </Shell>;
 }

@@ -10,7 +10,7 @@ async function noHorizontalOverflow(page: Page) {
 async function walkToIntent(page: Page) {
   await page.goto("/welcome");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture, from one Aggie to the next.");
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByRole("link", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.getByRole("button", { name: "Continue in preview" }).click(); // preview step 2
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();
@@ -19,7 +19,7 @@ async function walkToIntent(page: Page) {
 test("walk every step on desktop and capture screenshots", async ({ page }) => {
   await page.goto("/welcome");
   await page.screenshot({ path: "test-results/onboarding-1-welcome.png", fullPage: true });
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByRole("link", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.screenshot({ path: "test-results/onboarding-2-account.png", fullPage: true });
   await page.getByRole("button", { name: "Continue in preview" }).click();
@@ -47,7 +47,7 @@ test("walk every step on a 375px phone with no horizontal overflow", async ({ pa
   await page.goto("/welcome");
   await noHorizontalOverflow(page);
   await page.screenshot({ path: "test-results/onboarding-phone-1-welcome.png", fullPage: true });
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByRole("link", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.getByRole("button", { name: "Continue in preview" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();

@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { claudePhoto } from "@/lib/claude-photo";
 import { areas, categories, conditions, resolveCondition, validateListing, validatePhotos, type Condition, type ConditionChoice, type Listing, type ListingInput } from "@/lib/domain";
 import { compareRating, featuresOff, fillEmpty, SUGGESTIONS_UNAVAILABLE, type SuggestedDetails, type Suggestions } from "@/lib/listing-suggestions";
 import { useMarketplace } from "./marketplace-provider";
 import { PriceGuide } from "./price-guide";
-import { AccessGate, FurniturePhoto, Icon, Shell } from "./ui";
+import { AccessGate, FurniturePhoto, Icon, LoadingState, Shell } from "./ui";
+import { useUrlParams } from "./url-params";
 
 // The condition is kept separately: new listings start without one.
 type Draft = Omit<ListingInput, "condition" | "conditionSource">;
@@ -33,9 +34,13 @@ async function requestSuggestions(listingId: string, files: File[], getToken: ()
 
 export function ListingForm() {
   const { listings, uid, loading } = useMarketplace();
-  const editId = useSearchParams().get("edit");
+  const { params, reader } = useUrlParams();
+  const editId = params?.get("edit") ?? null;
   const existing = listings.find(item => item.id === editId && item.ownerId === uid);
-  return <Shell><div className="page-container narrow-page"><header className="page-heading"><h1>{editId ? "Edit your listing" : "Sell furniture"}</h1><p>{editId ? "Update the details students see." : "Photos, the basics, and where to pick it up."}</p></header><AccessGate>{editId && !existing && !loading ? <div className="info-note">This listing is unavailable or belongs to another student. <Link className="text-link" href="/profile">Back to your listings</Link></div>
+  return <Shell>{reader}<div className="page-container narrow-page"><header className="page-heading sell-heading"><h1>{editId ? "Edit your listing" : "Sell furniture"}</h1><p>{editId ? "Update the details students see." : "Photos, the basics, and where to pick it up."}</p></header><AccessGate>{
+    // Until the URL is read, nobody knows whether this is a new listing or an edit, so the form waits.
+    !params ? <LoadingState label="Loading listing form" />
+    : editId && !existing && !loading ? <div className="info-note">This listing is unavailable or belongs to another student. <Link className="text-link" href="/profile">Back to your listings</Link></div>
     // Keyed by listing, so live updates to the listing don't erase what the seller is typing.
     : <ListingEditor key={existing?.id ?? "new"} existing={existing} />}</AccessGate></div></Shell>;
 }
