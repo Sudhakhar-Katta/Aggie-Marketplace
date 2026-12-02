@@ -93,6 +93,6 @@ export function PreferenceDiscovery({ filters = noConstraints, onClearFilters }:
     <p className="preference-status" role="status" aria-live="polite">{comparison && <>{comparison.a.category === comparison.b.category ? comparison.a.category : `${comparison.a.category} vs ${comparison.b.category}`} &middot; </>}{busy ? 'Loading preferences…' : feedback} {result && `${result.state.interactionCount} comparisons learned.`}</p>
     <button className="text-button" disabled={busy || (!!result && !comparison)} onClick={() => void load()}>Load another pair</button>
     {demo && <p className="comparison-preview-note">Preview learning stays in this browser. Sign in for account persistence.</p>}
-    {result && <><header className="recommendation-heading"><span className="eyebrow">KEEP EXPLORING</span><h2>Your next finds</h2><p>{result.state.interactionCount ? 'Ranked using your comparisons, with exploration in upcoming pairs.' : 'A varied selection while you get started.'}</p></header><FurnitureGrid listings={result.recommendations} /></>}
+    {result && <><header className="recommendation-heading"><h2>Your next finds</h2><p>{result.state.interactionCount ? 'Ranked using your comparisons, with exploration in upcoming pairs.' : 'A varied selection while you get started.'}</p></header><FurnitureGrid listings={result.recommendations} /></>}
   </section>;
 }

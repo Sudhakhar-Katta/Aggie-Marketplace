@@ -8,7 +8,7 @@ async function noOverflow(page: Page) {
 
 async function completeOnboarding(page: Page) {
   await page.goto("/welcome");
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByRole("link", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.getByRole("button", { name: "Continue in preview" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "What brings you here?" })).toBeVisible();

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
 import { preferenceKey } from './preference-key';
+import { startWithSampleListings } from './sample-preview';
 
 for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and shortlist at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 });
@@ -47,6 +48,8 @@ for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and
 });
 
 test('desktop comparison keeps lower filters accessible inside a bounded sidebar', async ({ page }) => {
+  // The last step needs a pickup area with a single listing: South Davis, among the 8 sample listings.
+  await startWithSampleListings(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/discover');
   await expect(page.locator('.preference-card')).toHaveCount(2);
@@ -99,6 +102,8 @@ test('comparison trains once, neither preserves model and retry storage failure 
 });
 
 test('shared category, price, condition, location and reset filters constrain both modes', async ({ page }) => {
+  // The 8 sample listings have one bed, one Good listing in North Davis and nothing in East Davis.
+  await startWithSampleListings(page);
   await page.goto('/discover');
   const rail = page.locator('.discovery-filter');
   await rail.getByRole('radio', { name: 'Beds', exact: true }).check();

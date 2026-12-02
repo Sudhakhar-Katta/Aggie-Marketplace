@@ -1,10 +1,8 @@
-// DRAFT: Tony and Satya must approve this text before it is deployed. Not reviewed by anyone with legal or campus-policy experience.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Shell } from "@/components/ui";
 
-// Placeholder: Tony will create a shared inbox and replace this address.
-const CONTACT = "CONTACT_EMAIL_PLACEHOLDER@example.com";
+const CONTACT = "satyakatta11@gmail.com";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -13,8 +11,8 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return <Shell><div className="page-container narrow-page">
-    <header className="page-heading"><span className="eyebrow">YOUR DATA, PLAINLY</span><h1>Privacy policy</h1><p>What Aggie Furniture Plus saves, who can see it, and where it goes.</p></header>
-    <p className="info-note">Draft, last updated December 2, 2026. This text has not been reviewed by a lawyer or by UC Davis.</p>
+    <header className="page-heading"><h1>Privacy policy</h1><p>What Aggie Furniture Plus saves, who can see it, and where it goes.</p></header>
+    <p className="info-note">Last updated December 2, 2026.</p>
     <section className="profile-panel">
       <h2>Signing in</h2>
       <p>You sign in with your UC Davis Google account. Google shows the sign-in button and sends you to UC Davis to sign in, so Google’s and UC Davis’s own policies cover that step. We never see your password.</p>

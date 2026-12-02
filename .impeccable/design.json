@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T00:00:00Z",
+  "title": "Design System: Aggie Furniture Plus",
+  "extensions": {
+    "colorMeta": {
+      "navy": { "role": "primary", "displayName": "Campus Navy", "canonical": "#0A2342", "tonalRamp": ["#061833", "#0A2342", "#1C3A63", "#34557F", "#5A779C", "#8A9FBA", "#BFCBDA", "#E8EDF3"] },
+      "lime": { "role": "secondary", "displayName": "Quad Lime", "canonical": "#D4FF4F", "tonalRamp": ["#4A5A12", "#6F861C", "#98B826", "#C2F032", "#D4FF4F", "#E0FF85", "#ECFFB5", "#F7FFE3"] },
+      "canvas": { "role": "neutral", "displayName": "Canvas", "canonical": "#F5F6F3" },
+      "surface": { "role": "neutral", "displayName": "Card White", "canonical": "#FFFFFF" },
+      "surface-sunk": { "role": "neutral", "displayName": "Sunk Grey", "canonical": "#ECEEF0" },
+      "text-muted": { "role": "neutral", "displayName": "Slate", "canonical": "#4F5B6B" },
+      "line": { "role": "neutral", "displayName": "Hairline", "canonical": "#DDE1E6" },
+      "condition-green": { "role": "semantic", "displayName": "Condition Green", "canonical": "#167347" },
+      "danger": { "role": "semantic", "displayName": "Alert Red", "canonical": "#B42318" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Landing hero only." },
+      "headline": { "displayName": "Headline", "purpose": "One page heading per page." },
+      "title": { "displayName": "Title", "purpose": "Card titles, section and sheet headings." },
+      "body": { "displayName": "Body", "purpose": "Running text, max 65ch." },
+      "small": { "displayName": "Small", "purpose": "Meta: area, time, seller." },
+      "label": { "displayName": "Label", "purpose": "Chips, badges, tabs, buttons." },
+      "price": { "displayName": "Price", "purpose": "Every price, tabular figures." }
+    },
+    "shadows": [
+      { "name": "rest", "value": "0 1px 2px rgba(10,35,66,.06), 0 6px 20px rgba(10,35,66,.07)", "purpose": "Cards and panels at rest; scrolled header." },
+      { "name": "lift", "value": "0 2px 4px rgba(10,35,66,.08), 0 14px 32px rgba(10,35,66,.12)", "purpose": "Card hover/focus with a 2px rise." },
+      { "name": "float", "value": "0 10px 30px rgba(6,24,51,.28)", "purpose": "Phone tab bar, sheets, toasts." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(.2,.7,.2,1)", "purpose": "All hover/press/lift transitions." },
+      { "name": "duration-fast", "value": "150ms", "purpose": "Color and press changes." },
+      { "name": "duration-base", "value": "200ms", "purpose": "Card lift, sheet and chip transitions." }
+    ],
+    "breakpoints": [
+      { "name": "phone", "value": "375px" },
+      { "name": "tablet", "value": "768px" },
+      { "name": "rail", "value": "1050px" },
+      { "name": "desktop", "value": "1200px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Default primary action: navy pill.",
+      "html": "<button class=\"ds-btn-primary\">Message seller</button>",
+      "css": ".ds-btn-primary { background:#0A2342; color:#fff; font:700 13px/1.2 Manrope, system-ui, sans-serif; min-height:44px; padding:12px 20px; border:0; border-radius:999px; cursor:pointer; transition:background 150ms cubic-bezier(.2,.7,.2,1), transform 150ms cubic-bezier(.2,.7,.2,1); } .ds-btn-primary:hover { background:#1C3A63; } .ds-btn-primary:active { background:#061833; transform:scale(.98); } .ds-btn-primary:focus-visible { outline:3px solid #0A2342; outline-offset:2px; }"
+    },
+    {
+      "name": "Sell Button",
+      "kind": "button",
+      "refersTo": "button-accent",
+      "description": "Lime accent, reserved for Sell.",
+      "html": "<button class=\"ds-btn-accent\">Sell</button>",
+      "css": ".ds-btn-accent { background:#D4FF4F; color:#0A2342; font:800 13px/1.2 Manrope, system-ui, sans-serif; min-height:44px; padding:12px 20px; border:0; border-radius:999px; cursor:pointer; transition:background 150ms cubic-bezier(.2,.7,.2,1); } .ds-btn-accent:hover { background:#C2F032; } .ds-btn-accent:focus-visible { outline:3px solid #0A2342; outline-offset:2px; }"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Filter chip; selected is navy with a check.",
+      "html": "<button class=\"ds-chip\">Under $50</button> <button class=\"ds-chip ds-chip-on\" aria-pressed=\"true\">✓ Seating</button>",
+      "css": ".ds-chip { background:#fff; color:#0A2342; font:700 13px/1.2 Manrope, system-ui, sans-serif; min-height:44px; padding:10px 14px; border:1px solid #DDE1E6; border-radius:999px; cursor:pointer; } .ds-chip-on { background:#0A2342; color:#fff; border-color:#0A2342; } .ds-chip:focus-visible { outline:3px solid #0A2342; outline-offset:2px; }"
+    },
+    {
+      "name": "Listing Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Photo-first borderless card, price on the photo.",
+      "html": "<article class=\"ds-card\"><div class=\"ds-card-photo\"><span class=\"ds-price\">$40</span></div><div class=\"ds-card-body\"><h3>Mid-century armchair</h3><p><span class=\"ds-badge\">Good</span> West Village</p></div></article>",
+      "css": ".ds-card { width:240px; background:#fff; border-radius:20px; overflow:hidden; box-shadow:0 1px 2px rgba(10,35,66,.06), 0 6px 20px rgba(10,35,66,.07); font-family:Manrope, system-ui, sans-serif; color:#0A2342; transition:box-shadow 200ms cubic-bezier(.2,.7,.2,1), transform 200ms cubic-bezier(.2,.7,.2,1); } .ds-card:hover { transform:translateY(-2px); box-shadow:0 2px 4px rgba(10,35,66,.08), 0 14px 32px rgba(10,35,66,.12); } .ds-card-photo { position:relative; aspect-ratio:4/3; background:#ECEEF0; } .ds-price { position:absolute; left:12px; bottom:12px; background:#0A2342; color:#fff; font:800 20px/1 Manrope, system-ui, sans-serif; font-variant-numeric:tabular-nums; padding:6px 12px; border-radius:999px; } .ds-card-body { padding:12px 14px 16px; } .ds-card-body h3 { margin:0 0 8px; font:700 18px/1.3 Manrope, system-ui, sans-serif; } .ds-card-body p { margin:0; font:500 14px/1.43 Manrope, system-ui, sans-serif; color:#4F5B6B; display:flex; gap:8px; align-items:center; } .ds-badge { background:#167347; color:#fff; font:700 13px/1.2 Manrope, system-ui, sans-serif; padding:4px 10px; border-radius:999px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Labelled input, navy focus.",
+      "html": "<label class=\"ds-field\">Title<input placeholder=\"e.g. IKEA desk\"></label>",
+      "css": ".ds-field { display:grid; gap:6px; font:700 13px/1.2 Manrope, system-ui, sans-serif; color:#0A2342; } .ds-field input { height:48px; padding:12px 14px; border:1px solid #DDE1E6; border-radius:12px; background:#fff; font:500 16px/1.5 Manrope, system-ui, sans-serif; color:#0A2342; } .ds-field input:focus-visible { outline:3px solid #0A2342; outline-offset:1px; border-color:#0A2342; }"
+    },
+    {
+      "name": "Phone Tab Bar",
+      "kind": "nav",
+      "refersTo": "tab-bar",
+      "description": "Floating navy tab bar with a lime Sell button.",
+      "html": "<nav class=\"ds-tabs\"><a class=\"on\">Home</a><a>Browse</a><a class=\"ds-sell\">+</a><a>Saved</a><a>Inbox</a></nav>",
+      "css": ".ds-tabs { display:flex; align-items:center; justify-content:space-around; width:340px; height:64px; background:#0A2342; border-radius:28px; box-shadow:0 10px 30px rgba(6,24,51,.28); font:700 12px/1 Manrope, system-ui, sans-serif; } .ds-tabs a { color:rgba(255,255,255,.7); min-width:44px; min-height:44px; display:grid; place-items:center; } .ds-tabs a.on { color:#fff; } .ds-tabs .ds-sell { width:52px; height:52px; border-radius:999px; background:#D4FF4F; color:#0A2342; font-size:24px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Modern Campus App",
+    "overview": "This should feel like the shopping app a student actually wants on their home screen. Deep navy carries the trust: headers, primary actions, the tab bar and the price. A single shot of lime carries the energy, and it only ever sits on navy or behind navy text. Everything else is a warm off-white canvas where furniture photos are the loudest thing on the screen. The interface chrome stays in the background until you reach for it.",
+    "keyCharacteristics": [
+      "Navy + lime on a warm canvas; lime is rare and always paired with navy.",
+      "Photo-first, borderless cards with the price on the photo.",
+      "Heavy Manrope headings, medium-weight body, tabular prices.",
+      "Pills for actions and chips; generous 20px card corners.",
+      "One soft shadow, plus a lift on hover. No hairline boxes.",
+      "Floating navy tab bar on phones."
+    ],
+    "rules": [
+      { "name": "The Lime Leash Rule", "body": "Lime appears only on a navy surface or behind navy text. Lime text on white, or a lime fill with white text, is forbidden (about 1.1:1).", "section": "colors" },
+      { "name": "The One Shot Rule", "body": "One lime element leads each screen: the Sell button, a Free tag, or a progress fill. If two compete, the one that isn't the primary action becomes navy.", "section": "colors" },
+      { "name": "The One Line Rule", "body": "A page heading gets at most one supporting line, and no eyebrow labels above it.", "section": "typography" },
+      { "name": "The Price Speaks Loudest Rule", "body": "On a card, the price is the heaviest text. The title is 700 and the price is 800.", "section": "typography" },
+      { "name": "The No Box Rule", "body": "Cards never get a border. If a surface needs separation, it gets the Rest shadow or a canvas gap, not a 1px line.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do let the photo fill the card's full width and put the price on it.",
+      "Do keep lime on navy or behind navy text (The Lime Leash Rule).",
+      "Do use the Rest shadow for separation and the Lift shadow for hover.",
+      "Do keep every target at least 44px and give every control a visible focus ring.",
+      "Do turn off all motion under prefers-reduced-motion, including smooth scroll and card lift.",
+      "Do keep hover and press transitions to 150–200ms (cubic-bezier(.2,.7,.2,1))."
+    ],
+    "donts": [
+      "Don't use #0066FF, system-font-only stacks, or 1px grey boxes around cards.",
+      "Don't stack an eyebrow, title and tagline above a page heading.",
+      "Don't show counts, distances, ratings or reviews that aren't computed from real data.",
+      "Don't make the condition badge any color but Condition Green.",
+      "Don't let a toast or sheet cover the phone tab bar's Sell button."
+    ]
+  }
+}

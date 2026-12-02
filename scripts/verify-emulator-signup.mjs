@@ -14,7 +14,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 const page = await browser.newPage();
 try {
   await page.goto(`${BASE}/welcome`);
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByRole("link", { name: "Create account", exact: true }).click();
   await page.getByText("Step 2 of 5").waitFor();
   await page.getByRole("heading", { name: "Sign in with UC Davis Google" }).waitFor();
   await page.screenshot({ path: "test-results/step2-emulator.png", fullPage: true });

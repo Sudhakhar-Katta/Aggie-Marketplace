@@ -41,12 +41,12 @@ test("a sold demo listing shows in Browse marked Sold, and its example chat is r
   await expect(page.getByRole("heading", { name: "What brings you here?" })).toBeVisible({ timeout: 20_000 });
 
   await page.goto("/browse");
-  await page.getByPlaceholder(/A desk, a cozy chair/).fill(run);
+  await page.getByRole("searchbox", { name: "Search furniture" }).fill(run);
   const card = (title: string) => page.locator(".listing-card", { hasText: `${title} ${run}` });
   await expect(card("Demo sold desk")).toBeVisible({ timeout: 20_000 });
-  await expect(card("Demo sold desk").locator(".sold-badge")).toHaveText("Sold");
+  await expect(card("Demo sold desk").locator(".status-badge.is-sold")).toHaveText("Sold");
   await expect(card("Open desk")).toBeVisible();
-  await expect(card("Open desk").locator(".sold-badge")).toHaveCount(0);
+  await expect(card("Open desk").locator(".status-badge.is-sold")).toHaveCount(0);
   await expect(card("Plain sold desk")).toHaveCount(0);
 
   await card("Demo sold desk").getByRole("link", { name: `Demo sold desk ${run}` }).click();

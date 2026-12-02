@@ -6,6 +6,7 @@
 //
 //   PowerShell (while `npm run dev:local` is running, in a second terminal):
 //     $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"; npm run seed:local
+import { readFile } from "node:fs/promises";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -63,6 +64,14 @@ items.forEach((item, index) => {
     status: "available", hidden: false, reportCount: 0, createdAt: now - index * 3_600_000,
   });
 });
+// Plus the 60 Pixabay-photo listings from `npm run fetch:pixabay` (photos are served from public/images/listings).
+const pixabay = JSON.parse(await readFile(new URL("../src/lib/pixabay-listings.json", import.meta.url), "utf8"));
+pixabay.forEach(({ photoCredit: _credit, id, ...item }, index) => {
+  const seller = sellers[index % 2];
+  batch.set(db.doc(`listings/seed-${id}`), {
+    ...item, ownerId: seller.uid, ownerName: seller.displayName, createdAt: now - (items.length + index) * 3_600_000,
+  });
+});
 await batch.commit();
-console.log(`Seeded ${items.length} fictional listings into the ${projectId} emulator.`);
+console.log(`Seeded ${items.length + pixabay.length} fictional listings into the ${projectId} emulator.`);
 process.exit(0);

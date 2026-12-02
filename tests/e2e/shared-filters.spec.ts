@@ -12,6 +12,8 @@ for (const width of [1440, 390]) {
   test(`filter design is consistent on every screen at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     let reference: unknown;
+    // Saved hides its controls while empty, so give it something saved.
+    await page.addInitScript(listings => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: [listings[0].id], skipped: [], blocked: [], conversations: [] })), sampleListings);
     for (const screen of screens) {
       await page.goto(screen.route);
       if (screen.mode) await page.getByRole('button', { name: screen.mode, exact: true }).click();

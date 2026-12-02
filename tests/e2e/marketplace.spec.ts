@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { previewBrowseCount } from "./sample-preview";
 
 for (const width of [375, 768, 1280]) {
   test(`browse layout at ${width}px has no overflow and correct navigation`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/browse");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Make yourselfat home.");
-    await expect(page.locator(".listing-card")).toHaveCount(8);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find your kind of furniture");
+    await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);
     const firstPhoto = page.locator(".listing-card img").first();
     await expect(firstPhoto).toHaveCSS("object-fit", "contain");
     await expect(firstPhoto).toHaveJSProperty("complete", true);
@@ -21,12 +22,14 @@ for (const width of [375, 768, 1280]) {
 }
 test("search, free budget filter, empty state and reset", async ({ page }) => {
   await page.goto("/browse");
-  await page.getByRole("searchbox", { name: "Search furniture" }).fill("solid wood");
+  // A whole title, because several sample listings mention "solid wood".
+  await page.getByRole("searchbox", { name: "Search furniture" }).fill("Solid wood study desk");
   await expect(page.locator(".listing-card")).toHaveCount(1);
+  await expect(page.locator(".listing-card")).toContainText("Solid wood study desk");
   await page.getByRole("button", { name: "Free", exact: true }).click();
   await expect(page.getByRole("heading", { name: "No furniture matches just yet." })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
-  await expect(page.locator(".listing-card")).toHaveCount(8);
+  await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);
 });
 test("saving persists through refresh and can be undone", async ({ page }) => {
   await page.goto("/browse");
@@ -123,8 +126,9 @@ for (const width of [375, 1280]) test(`AI-estimated conditions are labeled for b
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goto("/discover");
   await expect(page.locator(".swipe-stage .furniture-card")).toContainText(note);
+  // On the listing page the note sits under the price and condition badge, in the copy beside the photo.
   await page.goto("/listings/theirs");
-  await expect(page.locator(".detail-facts")).toContainText(note);
+  await expect(page.locator(".detail-copy")).toContainText(note);
   await expect(page.getByText("Inspect the item before you pay.")).toBeVisible();
 
   // Keeping the estimate keeps the label. Choosing the same rating yourself removes it.
@@ -133,12 +137,12 @@ for (const width of [375, 1280]) test(`AI-estimated conditions are labeled for b
   await page.getByLabel("Listing title").fill("Edited flagged desk");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Edited flagged desk");
-  await expect(page.locator(".detail-facts")).toContainText(note);
+  await expect(page.locator(".detail-copy")).toContainText(note);
   await page.getByRole("link", { name: "Edit listing", exact: true }).click();
   await page.getByLabel(/^Condition/).selectOption("Good");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.locator(".detail-facts")).toContainText("Good");
-  await expect(page.locator(".detail-facts")).not.toContainText(note);
+  await expect(page.locator(".detail-copy .condition-badge")).toHaveText("Good");
+  await expect(page.locator(".detail-copy")).not.toContainText(note);
 
   // New photos need a new rating.
   await seed("available", "ai-estimate");
@@ -156,7 +160,7 @@ for (const width of [375, 1280]) test(`AI-estimated conditions are labeled for b
   await page.getByLabel("Listing title").fill("Reserved flagged desk");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reserved flagged desk");
-  await expect(page.locator(".detail-facts")).toContainText(note);
+  await expect(page.locator(".detail-copy")).toContainText(note);
   await seed("reserved");
   await page.goto("/sell?edit=mine");
   await expect(page.getByLabel(/^Condition/)).toBeDisabled();
@@ -196,11 +200,11 @@ test("reports reach the moderation page, where an admin can hide and restore a l
   await expect(card).toContainText("Asked me to pay before pickup.");
   await card.getByRole("button", { name: "Hide", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hidden, waiting for review (1)" })).toBeVisible();
-  await page.goto("/browse"); await expect(page.locator(".listing-card")).toHaveCount(7);
+  await page.goto("/browse"); await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount - 1);
   await page.goto("/admin");
   await page.getByRole("button", { name: "Restore listing" }).click();
   await expect(page.getByRole("heading", { name: "Hidden, waiting for review (0)" })).toBeVisible();
-  await page.goto("/browse"); await expect(page.locator(".listing-card")).toHaveCount(8);
+  await page.goto("/browse"); await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);
 });
 test("in-app messaging: quick replies, Enter to send, previews and unread badges", async ({ page }) => {
   await page.goto("/listings/sample-1");

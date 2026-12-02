@@ -2,17 +2,17 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useMarketplace } from "./marketplace-provider";
-import { Icon, Shell } from "./ui";
+import { Icon, PendingView, Shell } from "./ui";
 
 const steps = [
   { icon: "shield", title: "Sign in with UC Davis Google", copy: "Your UC Davis Google account keeps the community to Aggies. No new password." },
   { icon: "sofa", title: "Find or list furniture", copy: "Browse secondhand pieces or post your own in minutes." },
-  { icon: "pin", title: "Meet up around Davis", copy: "Arrange a safe local pickup — no shipping, no strangers far off." },
+  { icon: "pin", title: "Meet up around Davis", copy: "Agree on a public spot nearby and pick it up in person. No shipping." },
 ] as const;
 
 const safety = [
   { icon: "shield", copy: "UC Davis Google accounts only." },
-  { icon: "pin", copy: "Pickup only, around Davis — no shipping." },
+  { icon: "pin", copy: "Pickup only, around Davis. No shipping." },
   { icon: "close", copy: "Report and block anything that feels off." },
   { icon: "check", copy: "Moderators review every report." },
 ] as const;
@@ -24,9 +24,8 @@ export function Landing() {
     <div className="landing">
       <section className="landing-hero">
         <div className="landing-hero-copy">
-          <span className="eyebrow"><span className="tiny-dot" />FOR AGGIES, BY AGGIES</span>
           <h1>Your next place, furnished by Aggies.</h1>
-          <p>Buy and sell secondhand furniture with UC Davis students — pickup right around Davis.</p>
+          <p>Buy and sell secondhand furniture with UC Davis students, with pickup right around Davis.</p>
           <div className="landing-cta">
             {/* In preview, starting onboarding from here is a fresh visitor: new preference id, new Compare pairs. */}
             <Link href={primary.href} className="button primary" onClick={() => { if (demo) restartPreviewOnboarding(); }}>{primary.label}<Icon name="arrow" size={18} /></Link>
@@ -70,7 +69,6 @@ export function Landing() {
             <span className="landing-safety-icon"><Icon name={point.icon} size={20} /></span>{point.copy}
           </li>)}
         </ul>
-        <Link href="/welcome" className="text-link">Read the community guidelines<Icon name="arrow" size={18} /></Link>
       </section>
 
       <section className="landing-sell" aria-labelledby="landing-sell-title">
@@ -81,12 +79,7 @@ export function Landing() {
         <Link href="/welcome" className="button primary">List an item<Icon name="plus" size={18} /></Link>
       </section>
 
-      <section className="landing-final">
-        <h2 className="landing-section-title">Ready when you are.</h2>
-        <Link href="/welcome" className="button primary">Get started<Icon name="arrow" size={18} /></Link>
-        <p className="landing-footer-line">Made for the UC Davis community.</p>
-        <p className="landing-footer-line"><Link href="/privacy" className="text-link">Privacy policy</Link> · <Link href="/terms" className="text-link">Terms of use</Link></p>
-      </section>
     </div>
+    <PendingView />
   </Shell>;
 }

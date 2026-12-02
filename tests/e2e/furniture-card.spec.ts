@@ -105,7 +105,7 @@ test('card appearance remains intact without the Discover page styling wrapper',
   await expect(card).toHaveCSS('padding', '0px');
   await expect(card).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(card.locator('h2')).toHaveCSS('font-size', '18px');
-  await expect(card.locator('.furniture-card-title strong')).toHaveCSS('color', 'rgb(32, 58, 79)');
+  await expect(card.locator('.furniture-card-title strong')).toHaveCSS('color', 'rgb(10, 35, 66)');
   await expect(card.locator('.furniture-card-copy p').first()).toHaveCSS('font-size', '14px');
   await expect(card.locator('.furniture-card-photo img')).toHaveCSS('object-fit', 'contain');
   await card.screenshot({ path: 'test-results/furniture-card-standalone.png' });

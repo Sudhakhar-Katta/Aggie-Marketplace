@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
 import { comparisonConstraints, noConstraints } from "@/lib/preferences";
 import { budgetOptions, defaultOnboarding, firstUnfinishedStep, moveTimingLabels, moveTimings, onboardingCategories, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding } from "@/lib/onboarding";
@@ -12,11 +12,12 @@ import { DEFAULT_NAME, useMarketplace } from "./marketplace-provider";
 import { GoogleSignIn } from "./google-sign-in";
 import { FurnitureGrid, Icon } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
+import { useUrlParams } from "./url-params";
 
 const GUIDELINES = [
   "Share a general pickup area, never your exact address.",
   "Meet in a public place where practical, and bring a friend for pickup.",
-  "Pickup only — there's no shipping or delivery on Aggie Furniture Plus.",
+  "Pickup only. There's no shipping or delivery on Aggie Furniture Plus.",
   "Inspect the furniture and agree on payment before you hand anything over.",
   "Report or block anything that feels off.",
 ];
@@ -30,7 +31,7 @@ function OnboardingShell({ step, edit, children }: { step: number; edit: boolean
         <Link href="/" className="onboarding-finish">Finish later</Link>
       </div>
       <div className="onboarding-progress">
-        <p>{edit ? "EDITING YOUR SETUP" : `STEP ${step} OF ${STEP_COUNT}`}</p>
+        <p>{edit ? "Editing your setup" : `Step ${step} of ${STEP_COUNT}`}</p>
         {!edit && <div className="onboarding-track" aria-hidden="true"><span style={{ width: `${(step / STEP_COUNT) * 100}%` }} /></div>}
       </div>
       <section className="onboarding-step">{children}</section>
@@ -38,9 +39,16 @@ function OnboardingShell({ step, edit, children }: { step: number; edit: boolean
   );
 }
 
+const NO_PARAMS = new URLSearchParams();
+
+/** `/welcome`. With no query string it is step 1 for everyone, signed in or not, so step 1 is the first HTML. */
 export function WelcomeFlow() {
+  const { params, reader } = useUrlParams();
+  return <>{reader}<WelcomeSteps searchParams={params ?? NO_PARAMS} /></>;
+}
+
+function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { demo, user, member, displayName, loading, onboarding, saveOnboarding, listings, blocked, notify } = useMarketplace();
 
   // 1 Welcome · 2 UC Davis Google, then first name · 3 What brings you here · 4 Your setup · 5 Guidelines. Edit mode = steps 3–4.
@@ -87,12 +95,13 @@ export function WelcomeFlow() {
         <div className="onboarding-photo"><Image src="/images/hero.png" alt="" fill sizes="(max-width: 767px) 100vw, 720px" style={{ objectFit: "cover" }} priority /></div>
         <ul className="onboarding-values">
           <li><Icon name="shield" size={20} /><span><strong>UC Davis Google only</strong><span>Everyone signs in with their UC Davis Google account. No new password to remember.</span></span></li>
-          <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby — no shipping, no couriers.</span></span></li>
+          <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby. No shipping, no couriers.</span></span></li>
           <li><Icon name="sparkles" size={20} /><span><strong>Discover learns your taste</strong><span>Compare a few pieces and your picks get better.</span></span></li>
         </ul>
         <div className="onboarding-actions">
-          <button type="button" className="button primary" onClick={() => goStep(2)}>Create account<Icon name="arrow" size={18} /></button>
-          <button type="button" className="button" onClick={() => goStep(2)}>I already have an account</button>
+          {/* A link, not a button: step 1 is in the first HTML, and a link works before the page's JavaScript has loaded. */}
+          <Link href={buildHref(2)} className="button primary">Create account<Icon name="arrow" size={18} /></Link>
+          <Link href="/login" className="button">I already have an account</Link>
         </div>
       </OnboardingShell>
     );
@@ -105,7 +114,7 @@ export function WelcomeFlow() {
     if (!demo && member && !named) {
       return <OnboardingShell step={step} edit={edit}><NameStep headingRef={headingRef} onDone={() => router.replace(afterName)} /></OnboardingShell>;
     }
-    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} oldSession={!!user && !member} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
+    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 3 — What brings you here?
@@ -130,15 +139,14 @@ export function WelcomeFlow() {
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;
 }
 
-function SignInStep({ demo, oldSession, onPreviewContinue, back, headingRef }: {
-  demo: boolean; oldSession: boolean; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
+function SignInStep({ demo, onPreviewContinue, back, headingRef }: {
+  demo: boolean; onPreviewContinue: () => void; back: React.ReactNode; headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1>
       <p>Use your UC Davis Google account. New here? Signing in creates your account. We don&rsquo;t save your Google name or photo.</p>
       {demo && <p className="onboarding-note">Student sign-in is unavailable in this preview. Google&rsquo;s button is shown switched off and nobody is signed in. Continue to walk through setup with sample furniture.</p>}
-      {oldSession && <p className="onboarding-note">This browser has an older kind of sign-in that can&rsquo;t be used here any more. Continue with UC Davis Google instead.</p>}
       {/* After sign-in this step re-renders: the name box if the account has no name, otherwise the next step. */}
       <GoogleSignIn
         disabled={demo}
@@ -202,8 +210,8 @@ function IntentStep({ onboarding, busy, setBusy, setError, error, onContinue, on
       <div className="option-grid" role="group" aria-label="What brings you here?">
         {options.map(o => <button key={o.value} type="button" className="option-card" aria-pressed={intent === o.value} onClick={() => setIntent(o.value)}>{o.label}<small>{o.hint}</small></button>)}
       </div>
-      <fieldset className="onboarding-fieldset" style={{ marginTop: 16 }}>
-        <legend>When do you move? <span style={{ fontWeight: 400, color: "var(--muted)" }}>(optional)</span></legend>
+      <fieldset className="onboarding-fieldset onboarding-move">
+        <legend>When do you move? <span className="optional">(optional)</span></legend>
         <div className="chip-wrap">
           {moveTimings.map(t => <button key={t} type="button" className={`chip ${moveTiming === t ? "selected" : ""}`} aria-pressed={moveTiming === t} onClick={() => setMoveTiming(current => current === t ? undefined : t)}>{moveTimingLabels[t]}</button>)}
         </div>
@@ -238,7 +246,7 @@ function SetupStep({ onboarding, busy, error, setError, onContinue, onSkip, back
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>Your setup</h1>
-      <p>All optional — it just tailors your browsing. Skip anything you&rsquo;re unsure about.</p>
+      <p>All optional. It just tailors your browsing. Skip anything you&rsquo;re unsure about.</p>
 
       <fieldset className="onboarding-fieldset">
         <legend>Categories you need</legend>
@@ -252,7 +260,7 @@ function SetupStep({ onboarding, busy, error, setError, onContinue, onSkip, back
 
       <label className="form-field">Pickup area<select value={setup.area} onChange={e => setSetup(s => ({ ...s, area: e.target.value }))}><option value="">Anywhere in Davis</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
 
-      <fieldset className="onboarding-fieldset" style={{ marginTop: 24 }}>
+      <fieldset className="onboarding-fieldset">
         <legend>Lowest condition you&rsquo;d accept</legend>
         <div className="chip-wrap"><button type="button" className={`chip ${setup.minCondition === "" ? "selected" : ""}`} aria-pressed={setup.minCondition === ""} onClick={() => setSetup(s => ({ ...s, minCondition: "" }))}>Any</button>{conditions.map(c => <button key={c} type="button" className={`chip ${setup.minCondition === c ? "selected" : ""}`} aria-pressed={setup.minCondition === c} onClick={() => setSetup(s => ({ ...s, minCondition: c }))}>{c}</button>)}</div>
       </fieldset>
@@ -297,15 +305,15 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
         <p>Welcome to Aggie Furniture Plus. Here&rsquo;s a good place to start.</p>
         {showBuy && <div className="onboarding-picks">
           <h2>Your picks</h2>
-          {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet — browse everything to get started.</p>}
-          <div className="onboarding-actions" style={{ position: "static", border: 0, padding: 0 }}><Link href="/discover" className="button primary">Teach Discover your taste<Icon name="arrow" size={18} /></Link></div>
+          {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet. Browse everything to get started.</p>}
+          <div className="onboarding-actions is-inline"><Link href="/discover" className="button primary">Teach Discover your taste<Icon name="arrow" size={18} /></Link></div>
         </div>}
-        {showSell && <div className="onboarding-picks" style={{ marginTop: 24 }}>
+        {showSell && <div className="onboarding-picks">
           <h2>List your first item</h2>
-          <p>Pass a piece on to the next Aggie — it takes a couple of minutes.</p>
-          <div className="onboarding-actions" style={{ position: "static", border: 0, padding: 0 }}><Link href="/sell" className="button primary">List an item<Icon name="plus" size={18} /></Link></div>
+          <p>Pass a piece on to the next Aggie. It takes a couple of minutes.</p>
+          <div className="onboarding-actions is-inline"><Link href="/sell" className="button primary">List an item<Icon name="plus" size={18} /></Link></div>
         </div>}
-        {!showBuy && !showSell ? null : <p style={{ marginTop: 24 }}><Link href="/browse" className="text-link">Go to Browse<Icon name="arrow" size={16} /></Link></p>}
+        {!showBuy && !showSell ? null : <p className="onboarding-browse"><Link href="/browse" className="text-link">Go to Browse<Icon name="arrow" size={16} /></Link></p>}
       </>
     );
   }
@@ -313,8 +321,8 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>A few community guidelines</h1>
-      <p>UC Davis Google sign-in keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety — these keep pickups smooth.</p>
-      <ul className="safety-list" style={{ marginTop: 16 }}>{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ul>
+      <p>UC Davis Google sign-in keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety; these keep pickups smooth.</p>
+      <ul className="safety-list onboarding-guidelines">{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ul>
       <label className="onboarding-agree"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />I understand and agree to these community guidelines.</label>
       {error && <div role="alert" className="inline-error">{error}</div>}
       <div className="onboarding-actions">{back}<button type="button" className="button primary" disabled={busy || !agreed} onClick={onFinish}>Finish<Icon name="check" size={18} /></button></div>
