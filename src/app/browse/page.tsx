@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import { BrowsePage } from "@/components/browse";
 
@@ -8,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function Browse() {
-  return <Suspense><BrowsePage /></Suspense>;
+  return <BrowsePage />;
 }
