@@ -71,15 +71,23 @@ export function FurniturePhoto({ src, title, className = "", eager = false }: { 
   useEffect(() => setSource(imageSource), [imageSource]);
   return <Image src={source} alt={title} width={700} height={600} sizes="(max-width: 767px) 45vw, (max-width: 1050px) 35vw, 28vw" unoptimized={!source.startsWith("/images/")} className={className} loading={eager ? "eager" : "lazy"} onError={() => setSource("/images/furniture-placeholder.svg")} />;
 }
+/** Price on the photo: navy pill, lime when free (DESIGN.md price-tag). */
+export function PriceTag({ price, className = "" }: { price: number; className?: string }) {
+  return <span className={`price-tag${price === 0 ? " is-free" : ""}${className ? ` ${className}` : ""}`}>{priceLabel(price)}</span>;
+}
+/** The one condition badge used by every card (Condition Green, white text). */
+export function ConditionBadge({ condition, className = "" }: { condition: string; className?: string }) {
+  return <span className={`condition-badge${className ? ` ${className}` : ""}`} data-condition={condition}>{condition}</span>;
+}
 export function ListingCard({ listing }: { listing: Listing }) {
   const { saved, toggleSave, notify } = useMarketplace();
   const isSaved = saved.includes(listing.id);
   return <article className="listing-card">
     <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><FurniturePhoto src={listing.imageUrls[0]} title={listing.title} /></Link>
-      {listing.price === 0 && <span className="free-badge">Free to a good home</span>}
+      <PriceTag price={listing.price} className="card-price" />
       <button className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${listing.title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} fill={isSaved ? "currentColor" : "none"} /></button>
     </div>
-    <div className="card-copy"><div className={`card-price ${listing.price === 0 ? "free-price" : ""}`}>{priceLabel(listing.price)}<span>{listing.condition}</span></div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p><Icon name="pin" size={13} />{listing.area}</p></div>
+    <div className="card-copy"><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p className="card-meta"><ConditionBadge condition={listing.condition} className="is-inline" /><span className="card-area"><Icon name="pin" size={14} />{listing.area}</span></p></div>
   </article>;
 }
 export function FurnitureGrid({ listings }: { listings: Listing[] }) {
