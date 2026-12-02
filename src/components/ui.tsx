@@ -48,19 +48,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="header-inner">
-      <Link href={appChrome ? "/dashboard" : "/"} className="brand" aria-label="Aggie Furniture Plus home"><span className="brand-mark"><Icon name="sofa" size={25} /></span><span>Aggie Furniture<span className="brand-plus"> Plus</span><small>A SECOND HOME FOR GOOD FURNITURE</small></span></Link>
+      <Link href={appChrome ? "/dashboard" : "/"} className="brand" aria-label="Aggie Furniture Plus home"><span className="brand-mark"><Icon name="sofa" size={22} /></span><span>Aggie Furniture<span className="brand-plus"> Plus</span></span></Link>
       {appChrome ? <>
         <nav className="desktop-nav" aria-label="Main navigation">{navigation.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}{item.label === "Saved" && saved.length > 0 && <span className="count">{saved.length}</span>}{item.label === "Inbox" && unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</Link>)}{admin && <Link className="nav-admin" href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>Moderation</Link>}</nav>
         <div className="header-actions"><Link className="button primary sell-link" href="/sell" aria-label="Sell furniture"><Icon name="plus" size={18} /><span>Sell furniture</span></Link><Link href="/profile" className="avatar" aria-label={user ? "Your profile" : "Your account"}><Icon name="user" size={20} /></Link></div>
       </> : <div className="header-actions"><Link className="text-link" href="/login">Sign in</Link><Link className="button primary" href="/welcome">Get started<Icon name="arrow" size={18} /></Link></div>}
     </div></header>
-    {demo && <div className="preview-banner">Local preview <span aria-hidden="true">·</span> Sample listings. Changes stay in this browser. <Link href="/welcome">Get started <span aria-hidden="true">↗</span></Link></div>}
+    {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
-    <footer className="site-footer"><div><span className="footer-brand">Good furniture. New beginnings.</span><span>Made for the UC Davis community.</span></div><Link href="/profile#safety">Community & safety <Icon name="arrow" size={16} /></Link></footer>
+    <footer className="site-footer"><span>Aggie Furniture Plus · Made for the UC Davis community</span><Link href="/profile#safety">Community & safety <Icon name="arrow" size={16} /></Link></footer>
     {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
       {mobileLeft.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></Link>)}
       <Link href="/sell" className="mobile-sell" aria-current={pathname === "/sell" ? "page" : undefined}><span className="sell-circle"><Icon name="plus" /></span><span>Sell</span></Link>
-      {mobileRight.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><span className="nav-icon"><Icon name={item.icon} />{item.label === "Inbox" && unread > 0 && <span className="nav-dot" aria-label={`${unread} unread`} />}</span><span>{item.label}</span></Link>)}
+      {mobileRight.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}><span className="nav-icon"><Icon name={item.icon} />{item.label === "Inbox" && unread > 0 && <span className="nav-dot" aria-hidden="true" />}</span><span>{item.label}{item.label === "Inbox" && unread > 0 && <span className="sr-only">, {unread} unread</span>}</span></Link>)}
     </nav>}
     <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast"><Icon name="check" size={18} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => notify("")}><Icon name="close" size={16} /></button></div>}</div>
   </>;
