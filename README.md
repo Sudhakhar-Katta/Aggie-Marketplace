@@ -36,6 +36,23 @@ If the project has no Storage bucket, creating a listing with photos shows "Phot
 - Until the updated rules are deployed, the live rules still require `email_verified`, so a new account can sign in but can't read any data.
 - `POST /api/auth/send-verification` and the `RESEND_*` settings are kept but unused; `npm run check:env` lists `RESEND_*` as optional.
 
+## Locking an account (`npm run lock-account`)
+
+`scripts/lock-account.mjs` (logic in `scripts/lib/lock-account.mjs`):
+
+- `npm run lock-account -- <uid>` **locks** (bans): disables the account, or creates it already disabled if it doesn't exist (so a saved token can't create it later), then ends its sessions. It retries if the account is deleted or recreated while it runs, and reports success only after reading the account back disabled. Remove any `admins/<uid>` record by hand. **Never delete an account to ban someone**: signing in again recreates the same ID without the ban.
+- `--recover` is for a copied sign-in: it locks the account, then, while it's still locked, removes every added sign-in method (password, linked Google, phone) and the email, confirms none are left, ends sessions again and leaves it locked. A plain lock never does this.
+- `--unlock` ends sessions first, then turns the account back on. Restore any moderator record last, by hand.
+- Without `--live` it refuses unless `FIREBASE_AUTH_EMULATOR_HOST` is set and the project starts with `demo-`. With `--live --project <id>` it shows the project and account ID and makes you type both; it uses Application Default Credentials (`gcloud auth application-default login`) and refuses downloaded keys. Each live use needs Tony's yes.
+
+## Old-session check (switch-over steps 3 and 6)
+
+`scripts/session-check.js` is a read-only snippet for the browser profile that holds the **old password** sign-in. Open a static file on the site in that profile (for example `/images/sofa.png`), fill in `SETTINGS` (the expected account ID, sign-in type `password`, and the expected codes: step 3 = Firestore 200 and Storage 404, step 6 = both 403), then paste the file into the DevTools console. It reads the saved session, never shows, saves or refreshes the token, requests `users/<uid>` and a made-up photo at `listings/check/check/check`, and prints only the account ID, sign-in type, expiry and the two response codes, with PASS or FAIL. It fails if the account or sign-in type is wrong or the token has expired. Only paste this reviewed file from the repo. It's a console snippet because step 3 runs before the new app is deployed, so the check has to read the old session where it's stored.
+
+Tests: `npm test` runs the unit tests (`tests/lock-account.test.mjs`, `tests/session-check.test.mjs`); the emulator tests run with
+`firebase emulators:exec --project demo-aggie-furniture-plus --only auth,firestore,storage "npm run test:ops:emulator"`.
+These tools are for the planned UC Davis Google sign-in switch-over (2026-12-01); nothing live has been run with them.
+
 ## Run locally against emulators (`npm run dev:local`)
 
 Prerequisites: **Java 21+** on `PATH` (the Firestore emulator needs it) and the **Firebase CLI** (`npm i -g firebase-tools`).
