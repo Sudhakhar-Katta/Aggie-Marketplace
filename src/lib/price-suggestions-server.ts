@@ -18,11 +18,21 @@ type ClaudeReply = Anthropic.Beta.Messages.BetaMessage;
 export const PRICE_MODEL = "claude-opus-5-5";
 export const PRICE_EFFORT = "high";
 /**
- * Models whose price suggestions passed a test of THIS app's own request. The feature stays off until PRICE_MODEL is
- * listed, and only listed models' replies are used. No such test has run: the PC's runs went through Claude Code.
+ * Models whose price suggestions may be shown. The feature stays off unless PRICE_MODEL is listed, and only listed
+ * models' replies are used.
+ *
+ * Tony decided to turn it on (2026-12-02, relayed by the orchestrator, after being told no feature had passed its
+ * test): "it is fine to turn on the claude features -- we need to test and ensure that they work." It rests on:
+ *   - a live test of this app's own request on 2026-12-02: 9 guides, 0 misses, and every browser check passed.
+ *     That tests behaviour, not accuracy.
+ *   - accuracy on 142 held-out 2023 Northeast Craigslist listings (the PC's app-route test, route d): about 50%
+ *     typical error, about 12% low.
+ *   - The plan's 40% limit was not met, and there's no Davis check.
+ * Listing a model doesn't turn anything on in production: that also needs ANTHROPIC_API_KEY and AI_PRICE_SUGGESTIONS=on
+ * in the hosting config, and a deploy.
  * Clear this list whenever the model, effort, either prompt, the mapping, PRICE_ROUTE, the context or the photo settings change.
  */
-export const PRICE_TESTED_MODELS: readonly string[] = [];
+export const PRICE_TESTED_MODELS: readonly string[] = ["claude-opus-5-5"];
 /**
  * Route "d" also sends the seller's first photo to the pricing call, before the text. Route "c" prices from the
  * text details only. The PC's pricing comparison (167 held-out 2023 listings, Qwen's details) found route (d) clearly
@@ -32,8 +42,9 @@ export const PRICE_TESTED_MODELS: readonly string[] = [];
  */
 export const PRICE_ROUTE: "c" | "d" = "d";
 /**
- * TODO: pending Tony's decision. The price type and market are the planning session's placeholder, not tested values.
- * The PC tested "asking price" with "US north-east, autumn 2023". The month here is the current UTC month.
+ * TODO (Tony): this goes live as is, "asking price" in "Davis, California, <current UTC month>", unless Tony chooses
+ * "sale price". It's the planning session's placeholder, not a tested value: the PC tested "asking price" with
+ * "US north-east, autumn 2023". Changing it is a context change, so clear PRICE_TESTED_MODELS too.
  */
 export function priceContext(now: number): PriceContext {
   const month = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(now);
