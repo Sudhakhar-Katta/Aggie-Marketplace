@@ -1520,7 +1520,7 @@ html { scroll-behavior:smooth; }
 .card-area { display:block; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .card-area svg { display:inline-block; vertical-align:-2px; margin-right:3px; }
 .condition-group { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
-.ai-mark { display:inline-flex; align-items:center; min-height:22px; padding:2px 8px; border-radius:var(--radius-pill); background:var(--navy-tint); color:var(--navy); font-size:12px; font-weight:700; line-height:1.2; }
+.ai-mark { display:inline-flex; align-items:center; min-height:22px; padding:2px 8px; border-radius:var(--radius-pill); background:var(--navy-tint); color:var(--navy); font-size:13px; font-weight:700; line-height:1.2; }
 .card-flags { position:absolute; top:10px; left:10px; z-index:2; display:flex; gap:6px; align-items:center; }
 .card-flags .card-status,.card-flags .condition-badge,.furniture-card-photo .card-flags .condition-badge { position:static; }
 .furniture-card-photo .card-flags { top:12px; left:12px; }
@@ -1529,8 +1529,8 @@ html { scroll-behavior:smooth; }
 .ai-short { display:none; }
 @media(max-width:767px) {
   .card-flags { top:8px; left:8px; }
-  .status-badge { min-height:24px; padding:3px 10px; font-size:12px; }
-  .ai-mark { padding:2px 7px; font-size:11px; }
+  .status-badge { min-height:24px; padding:3px 10px; font-size:13px; }
+  .ai-mark { padding:2px 7px; font-size:13px; }
   .ai-long { display:none; } .ai-short { display:inline; }
 }
 
@@ -1539,7 +1539,7 @@ html { scroll-behavior:smooth; }
 .filter-bar .search-box { flex:1 1 auto; min-width:0; }
 .filter-bar-controls { display:flex; gap:8px; flex-shrink:0; }
 .bar-select { display:block; min-width:0; }
-.bar-select select { min-height:52px; width:auto; max-width:220px; padding:0 40px 0 18px; border:1px solid var(--field-line); border-radius:var(--radius-pill); background-color:white; font-size:15px; font-weight:700; color:var(--navy); cursor:pointer; }
+.bar-select select { min-height:52px; width:auto; max-width:220px; padding:0 40px 0 18px; border:1px solid var(--field-line); border-radius:var(--radius-pill); background-color:white; font-size:16px; font-weight:700; color:var(--navy); cursor:pointer; }
 .bar-select select:focus-visible { border-color:var(--navy); }
 .filter-trigger { min-height:52px; padding:0 18px; }
 .filter-trigger[aria-expanded=true] { background:var(--navy-tint); }
@@ -1591,7 +1591,7 @@ html { scroll-behavior:smooth; }
 @media(max-width:767px) {
   .category-tiles { gap:8px; margin-bottom:10px; }
   .category-tile { min-height:60px; padding:8px 12px; }
-  .category-tile span, .category-tile.is-free span { font-size:15px; }
+  .category-tile span, .category-tile.is-free span { font-size:16px; }
   .category-tile.is-free svg { width:20px; height:20px; }
   /* One row of chips that scrolls sideways, instead of wrapping onto two or three lines. */
   .active-filter-list { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin:0 -16px; padding:2px 16px; max-width:calc(100% + 32px); }
@@ -1606,7 +1606,7 @@ html { scroll-behavior:smooth; }
 .furniture-card .furniture-facts .comparison-category { font-weight:800; color:var(--navy); }
 .furniture-facts .furniture-location { display:inline-flex; align-items:center; gap:4px; }
 .furniture-size { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
-.furniture-size .ai-mark { font-size:12px; }
+.furniture-size .ai-mark { font-size:13px; }
 .preference-card .furniture-card-title h2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:2.6em; }
 .preference-card .furniture-card-actions .button.primary { flex:1 1 auto; max-width:240px; min-height:52px; font-size:16px; }
 .comparison-workspace .comparison-footer { flex-direction:column; align-items:center; text-align:center; gap:6px; margin:16px auto 12px; }
@@ -1623,6 +1623,10 @@ html { scroll-behavior:smooth; }
   .auth-aside li { display:flex; align-items:center; gap:12px; }
   .auth-aside li svg { flex-shrink:0; color:var(--lime); }
 }
+
+/* ===== Round 2 · Sweep ===== */
+/* Two-line card titles break evenly instead of leaving one word on the second line. */
+.listing-card h3, .furniture-card .furniture-card-title h2, .page-heading h1, .browse-intro h1 { text-wrap:balance; }
 
 /* ===== Round 2 · Saved: a short list ends with a next step ===== */
 .saved-next { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px 24px; margin-top:24px; padding:18px 20px; border-radius:var(--radius-card); background:var(--navy-tint); }
