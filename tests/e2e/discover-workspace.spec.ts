@@ -1,17 +1,20 @@
 ﻿import { test, expect } from '@playwright/test';
+import { closeFilters, openFilters } from './filters';
 
 test('Discover filters, explicit sorting, saved preference ranking and shortlist order', async ({ page }) => {
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
-  await page.getByRole('radio', { name: 'Seating', exact: true }).check();
+  const sheet = await openFilters(page);
+  await sheet.getByRole('radio', { name: 'Seating', exact: true }).check();
   await expect(page.locator('.swipe-stage .furniture-card')).toContainText('Seating');
-  await page.getByLabel('Maximum price', { exact: true }).fill('0');
+  await sheet.getByLabel('Maximum price', { exact: true }).fill('0');
   await expect(page.locator('.swipe-card-motion')).toHaveCount(0);
-  await page.getByLabel('Maximum price', { exact: true }).fill('200');
-  await page.getByLabel('Filter by condition').selectOption('Good');
+  await sheet.getByLabel('Maximum price', { exact: true }).fill('200');
+  await sheet.getByLabel('Filter by condition').selectOption('Good');
   await expect(page.locator('.swipe-stage .furniture-card')).toContainText('Good');
-  await page.getByRole('radio', { name: 'All furniture', exact: true }).check();
-  await page.getByLabel('Filter by condition').selectOption('');
-  await page.getByLabel('Maximum price', { exact: true }).fill('');
+  await sheet.getByRole('radio', { name: 'All furniture', exact: true }).check();
+  await sheet.getByLabel('Filter by condition').selectOption('');
+  await sheet.getByLabel('Maximum price', { exact: true }).fill('');
+  await closeFilters(page);
   await page.getByLabel('Sort by', { exact: true }).selectOption('price-desc');
   const title = await page.locator('.swipe-stage .furniture-card h2').innerText();
   await page.getByRole('button', { name: 'Like and save', exact: true }).click();
@@ -28,7 +31,7 @@ test('Discover filters, explicit sorting, saved preference ranking and shortlist
   const data = await page.evaluate(() => JSON.parse(localStorage.getItem('aggie-preview-v1')!));
   const expected = data.listings.filter((i: { status: string; id: string }) => i.status === 'available' && !data.saved.includes(i.id)).sort((a: {createdAt: number}, b: {createdAt: number}) => b.createdAt - a.createdAt)[0];
   await expect(page.locator('.swipe-stage .furniture-card h2')).toHaveText(expected.title);
-  await page.getByLabel('Filter by pickup area').selectOption('West Davis');
+  await (await openFilters(page)).getByLabel('Filter by pickup area').selectOption('West Davis');
   await expect(page.locator('.swipe-stage .furniture-card')).toContainText('West Davis');
 });
 
@@ -48,7 +51,7 @@ test('Discover undo reverses only the last decision and respects changed filters
   await page.reload(); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-card h2')).not.toHaveText(first);
   await page.getByRole('button', { name: 'Like and save', exact: true }).click();
-  await page.getByRole('radio', { name: 'Beds', exact: true }).check();
+  await page.getByLabel('Category', { exact: true }).selectOption('Beds');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(0);
   await expect(page.locator('.swipe-stage .furniture-card')).toContainText('Beds');
