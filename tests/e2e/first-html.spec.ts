@@ -13,7 +13,9 @@ test('/browse shows its header, heading, search box and filters before JavaScrip
   await expect(page.getByRole('banner')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find your kind of furniture');
   await expect(page.getByRole('searchbox', { name: 'Search furniture' })).toBeVisible();
-  await expect(page.locator('.filter-controls')).toHaveCount(1);
+  // Every filter lives in the Filters sheet; the first HTML holds the bar that opens it.
+  await expect(page.locator('.filter-bar')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Filters/ })).toBeVisible();
 });
 
 // The server never knows what a student saved, so Saved's first HTML is its empty state, which (in the redesign)

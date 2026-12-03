@@ -80,6 +80,8 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
         trailing={<><p className="result-count" aria-live="polite">{savedOnly ? "" : resultLabel}</p>{sort}</>} />}
       <div className="market-results">
         <h2 className="sr-only">{savedOnly ? "Saved furniture" : "Results"}</h2><AccessGate>{visible.length ? <FurnitureGrid listings={visible} areaFixed={Boolean(filters.area)} /> : <EmptyState icon={savedOnly ? "heart" : "search"} title={savedEmpty ? "Your next favorite is out there." : "No furniture matches just yet."} action={savedEmpty ? <Link href="/browse" className="button primary">Explore furniture<Icon name="arrow" size={18} /></Link> : <button onClick={resetEverything} className="button primary">Clear filters</button>}>{savedEmpty ? "Tap the heart on any listing to keep it here for later." : "Try a different search or loosen a filter to see more."}</EmptyState>}</AccessGate>
+        {/* A short Saved list ends with a next step instead of empty space. */}
+        {savedOnly && !savedEmpty && saved.length <= 3 && <div className="saved-next"><p>Keep looking: the more you save, the easier it is to choose.</p><div><Link href="/browse" className="button">Browse furniture</Link><Link href="/discover" className="button">Compare in Discover<Icon name="arrow" size={16} /></Link></div></div>}
         {!savedOnly && <Link href="/discover" className="discover-prompt"><span className="discover-prompt-icon"><Icon name="sparkles" size={22} /></span><span><strong>Not sure what you want?</strong> Compare a few pieces in Discover and we'll learn your taste.</span><Icon name="arrow" size={20} /></Link>}
       </div>
     </section>
