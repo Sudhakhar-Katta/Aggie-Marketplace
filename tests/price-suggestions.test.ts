@@ -334,7 +334,8 @@ test("the handler returns the drivers in Claude's order, with long notes cut, an
   assert.deepEqual(guide.drivers.slice(0, 4), ordered);
   assert.equal(guide.drivers[4].feature, 'defects');
   assert.ok(Array.from(guide.drivers[4].note as string).length <= DRIVER_NOTE_MAX && guide.drivers[4].note.endsWith('…'));
-  const miss = await run({ callClaude: answers(message(details), message(`Drivers first: ${JSON.stringify({ ...price, drivers })}`)) });
+  const missed = message(`Drivers first: ${JSON.stringify({ ...price, drivers })}`);
+  const miss = await run({ callClaude: answers(message(details), missed, missed) });
   assert.deepEqual(miss.body, { error: PRICE_UNAVAILABLE });
 });
 
@@ -389,10 +390,14 @@ test('each daily limit has its own message, and Claude is never called', async (
 });
 
 test('an unusable details reply stops before the pricing call, and still counts', async () => {
-  for (const reply of [
-    message(details, { stop_reason: 'refusal' }), message(details, { stop_reason: 'max_tokens' }), message(details, { model: 'claude-opus-5' }),
-    message('no JSON here'), message('[1, 2]'), message('{"age_years": NaN, "item_type": "sofa"}'),
-  ]) assert.deepEqual(await run({ callClaude: answers(reply, message(price)) }), { ...unavailable, calls: [verified, counted, askedDetails] });
+  // Refused, cut off or from an untested model: it stops after that one call.
+  for (const reply of [message(details, { stop_reason: 'refusal' }), message(details, { stop_reason: 'max_tokens' }), message(details, { model: 'claude-opus-5' })]) {
+    assert.deepEqual(await run({ callClaude: answers(reply, message(details), message(price)) }), { ...unavailable, calls: [verified, counted, askedDetails] });
+  }
+  // Not a JSON object: it's asked for once more, and never priced if that fails too.
+  for (const reply of [message('no JSON here'), message('[1, 2]'), message('{"age_years": NaN, "item_type": "sofa"}')]) {
+    assert.deepEqual(await run({ callClaude: answers(reply, reply, message(price)) }), { ...unavailable, calls: [verified, counted, askedDetails, askedDetails] });
+  }
 });
 
 test('a details reply with nothing usable in it is still priced, as tested', async () => {
@@ -401,28 +406,34 @@ test('a details reply with nothing usable in it is still priced, as tested', asy
   assert.equal(calls.length, 4);
 });
 
-test('a pricing reply that fails any check shows nothing, after both calls', async () => {
-  for (const reply of [message(price, { stop_reason: 'refusal' }), message({ ...price, low_usd: 500 }), message(`Sure: ${JSON.stringify(price)}`), message(price, { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } })]) {
-    assert.deepEqual(await run({ callClaude: answers(message(details), reply) }), { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
+test('a pricing reply that fails any check shows nothing', async () => {
+  // Refused, or answered by an untested fallback: it stops after both calls.
+  for (const reply of [message(price, { stop_reason: 'refusal' }), message(price, { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } })]) {
+    assert.deepEqual(await run({ callClaude: answers(message(details), reply, message(price)) }), { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
   }
+  // Failed parsing or validation: the pricing call is sent once more, and nothing shows if that fails too.
+  for (const reply of [message({ ...price, low_usd: 500 }), message(`Sure: ${JSON.stringify(price)}`)]) {
+    assert.deepEqual(await run({ callClaude: answers(message(details), reply, reply, message(price)) }), { ...unavailable, calls: [verified, counted, askedDetails, askedPrice, askedPrice] });
+  }
+  // A call that throws isn't sent again.
   assert.deepEqual(await run({ callClaude: async params => { if (params.messages[0].content === t2Prompt(title, description)) return message(details); throw new Error('timeout'); } }),
     { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
 });
 
-test('a miss under the strict reply rule (3.6% of tested replies) shows no suggestion: no prices, only the message', async () => {
+test('a miss under the strict reply rule (3.6% of tested replies), twice in a row, shows no suggestion: no prices, only the message', async () => {
   const good = JSON.stringify(price);
   const misses = [
     `Here is my estimate:\n${good}`, `${good}\nLet me know if you need more.`, '```json\n' + good + '\n```\n```json\n{}\n```',
     good.slice(0, -1), '', '   ', `[${good}]`, JSON.stringify({ ...price, drivers: undefined }), JSON.stringify({ ...price, reason: '' }),
   ];
   for (const text of misses) {
-    const result = await run({ callClaude: answers(message(details), message(text)) });
-    assert.deepEqual(result, { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] }, text);
+    const result = await run({ callClaude: answers(message(details), message(text), message(text)) });
+    assert.deepEqual(result, { ...unavailable, calls: [verified, counted, askedDetails, askedPrice, askedPrice] }, text);
     assert.deepEqual(Object.keys(result.body), ['error']);
   }
   // A reply split across two text blocks is a miss too.
   const split = message('', { content: [{ type: 'text', text: good.slice(0, 40) }, { type: 'text', text: 'and then ' + good.slice(40) }] });
-  assert.deepEqual(await run({ callClaude: answers(message(details), split) }), { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
+  assert.deepEqual(await run({ callClaude: answers(message(details), split, split) }), { ...unavailable, calls: [verified, counted, askedDetails, askedPrice, askedPrice] });
   // One code fence around the object is allowed, as in the hand-off.
   assert.equal((await run({ callClaude: answers(message(details), message('```json\n' + good + '\n```')) })).status, 200);
 });
@@ -465,13 +476,22 @@ test('error text is never returned or logged: a failure logs one fixed reason co
 });
 
 // ---- The failure log: one fixed reason code per failed request ----
-/** Runs the handler and returns the lines it logged. */
-async function logged(over: Partial<PriceDeps> = {}, request?: Request, testedModels?: readonly string[]) {
+/** Runs the handler and returns its result with the lines it logged. */
+async function runLogged(over: Partial<PriceDeps> = {}, request?: Request, testedModels?: readonly string[]) {
   const lines: string[] = [];
-  await run({ ...over, log: line => { lines.push(line); } }, request, testedModels);
-  return lines;
+  const result = await run({ ...over, log: line => { lines.push(line); } }, request, testedModels);
+  return { result, lines };
 }
+const logged = async (...args: Parameters<typeof runLogged>) => (await runLogged(...args)).lines;
 const failed = (reason: string) => [`price-suggestion: failed (${reason})`];
+const retrying = (reason: string) => [`price-suggestion: retrying (${reason})`];
+/** Answers the details call, then gives the pricing call each of these in turn. */
+const pricingAnswers = (...replies: (Reply | Error)[]): PriceDeps['callClaude'] => async params => {
+  if (params.messages[0].content === t2Prompt(title, description)) return message(details);
+  const next = replies.shift()!;
+  if (next instanceof Error) throw next;
+  return next;
+};
 /** A stand-in for the SDK's APIError: the text must never be logged, and `status` is the HTTP status. */
 const apiError = (status?: number) => Object.assign(new Error(`sk-ant-test-secret ${title} ${photo} $180`), status === undefined ? {} : { status });
 
@@ -534,25 +554,120 @@ test('every failure logs one line with its reason, and a guide that works logs n
     ['details-cut-off', { callClaude: answers(message(details, { stop_reason: 'max_tokens' })) }],
     ['details-not-finished', { callClaude: answers(message(details, { stop_reason: 'pause_turn' })) }],
     ['details-untested-model', { callClaude: answers(message(details, { model: 'claude-opus-5' })) }],
-    ['details-parse', { callClaude: answers(message('no JSON here')) }],
     ['details-reply-error', { callClaude: answers(message(details, { content: null })) }],
-    ['pricing-call-error, status 429', { callClaude: async params => { if (params.messages[0].content === t2Prompt(title, description)) return message(details); throw apiError(429); } }],
-    ['pricing-call-error', { callClaude: async params => { if (params.messages[0].content === t2Prompt(title, description)) return message(details); throw apiError(); } }],
-    ['pricing-refused', { callClaude: answers(message(details), message(price, { stop_reason: 'refusal' })) }],
-    ['pricing-cut-off', { callClaude: answers(message(details), message(price, { stop_reason: 'max_tokens' })) }],
-    ['pricing-untested-model', { callClaude: answers(message(details), message(price, { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } })) }],
-    ['pricing-parse', { callClaude: answers(message(details), message(`Sure: ${JSON.stringify(price)}`)) }],
-    ['pricing-invalid-prices', { callClaude: answers(message(details), message({ ...price, low_usd: 500 })) }],
-    ['pricing-invalid-drivers', { callClaude: answers(message(details), message({ ...price, drivers: [] })) }],
-    ['pricing-reply-error', { callClaude: answers(message(details), message(price, { content: null })) }],
+    ['pricing-call-error, status 429', { callClaude: pricingAnswers(apiError(429)) }],
+    ['pricing-call-error', { callClaude: pricingAnswers(apiError()) }],
+    ['pricing-refused', { callClaude: pricingAnswers(message(price, { stop_reason: 'refusal' })) }],
+    ['pricing-cut-off', { callClaude: pricingAnswers(message(price, { stop_reason: 'max_tokens' })) }],
+    ['pricing-untested-model', { callClaude: pricingAnswers(message(price, { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } })) }],
+    ['pricing-reply-error', { callClaude: pricingAnswers(message(price, { content: null })) }],
   ];
-  for (const [reason, over, request] of cases) {
+  // A reply that fails parsing or validation is asked for again, so the same miss twice logs two lines.
+  const twice = (reply: Reply) => pricingAnswers(reply, reply);
+  const retried: typeof cases = [
+    ['details-parse', { callClaude: answers(message('no JSON here'), message('no JSON here')) }],
+    ['pricing-parse', { callClaude: twice(message(`Sure: ${JSON.stringify(price)}`)) }],
+    ['pricing-invalid-keys', { callClaude: twice(message({ ...price, extra: 1 })) }],
+    ['pricing-invalid-prices', { callClaude: twice(message({ ...price, low_usd: 500 })) }],
+    ['pricing-invalid-reason', { callClaude: twice(message({ ...price, reason: '' })) }],
+    ['pricing-invalid-drivers', { callClaude: twice(message({ ...price, drivers: [] })) }],
+  ];
+  for (const [reason, over, request] of [...cases, ...retried]) {
     const lines = await logged(over, request);
-    assert.deepEqual(lines, failed(reason), reason);
+    assert.deepEqual(lines, cases.some(([code]) => code === reason) ? failed(reason) : [...retrying(reason), ...failed(reason)], reason);
     // Codes only: lower-case words, and at most the API's three-digit status.
-    assert.match(lines[0], /^price-suggestion: failed \([a-z]+(-[a-z]+)*(, status \d{3})?\)$/);
+    for (const line of lines) assert.match(line, /^price-suggestion: (failed|retrying) \([a-z]+(-[a-z]+)*(, status \d{3})?\)$/);
   }
   assert.deepEqual(await logged({}, undefined, []), failed('details-untested-model'));
+});
+
+// ---- One retry per request, for a reply that fails parsing or validation ----
+const wordy = message(`Sure: ${JSON.stringify(price)}`);
+
+test('a pricing reply that fails parsing or validation is asked for once more, and the guide shows if that works', async () => {
+  const misses: [Reply, string][] = [[wordy, 'pricing-parse'], [message({ ...price, low_usd: 500 }), 'pricing-invalid-prices'], [message({ ...price, drivers: [] }), 'pricing-invalid-drivers']];
+  for (const [miss, reason] of misses) {
+    const { result, lines } = await runLogged({ callClaude: answers(message(details), miss, message(price)) });
+    // The same pricing request is sent again, and the request is counted once.
+    assert.deepEqual(result, { status: 200, body: shown, calls: [verified, counted, askedDetails, askedPrice, askedPrice] }, reason);
+    // The miss stays in the log, though the seller got a guide.
+    assert.deepEqual(lines, retrying(reason));
+  }
+});
+
+test("a details reply that isn't a JSON object is asked for once more, then priced as usual", async () => {
+  const { result, lines } = await runLogged({ callClaude: answers(message('no JSON here'), message(details), message(price)) });
+  assert.deepEqual(result, { status: 200, body: shown, calls: [verified, counted, askedDetails, askedDetails, askedPrice] });
+  assert.deepEqual(lines, retrying('details-parse'));
+});
+
+test('a request retries once at most, so it never makes more than 3 Claude calls', async () => {
+  // The details retry is the request's one retry, so a pricing miss after it fails, even with a good reply waiting.
+  const both = await runLogged({ callClaude: answers(message('no JSON here'), message(details), wordy, message(price)) });
+  assert.deepEqual(both.result, { ...unavailable, calls: [verified, counted, askedDetails, askedDetails, askedPrice] });
+  assert.deepEqual(both.lines, [...retrying('details-parse'), ...failed('pricing-parse')]);
+  // Replies that never pass stop after the retry. The stand-in throws after 5 calls, so a retry loop would fail here, not hang.
+  const never = (reply: (isDetails: boolean) => Reply): PriceDeps['callClaude'] => {
+    let asked = 0;
+    return async params => { if (++asked > 5) throw new Error('too many Claude calls'); return reply(params.messages[0].content === t2Prompt(title, description)); };
+  };
+  const neverDetails = await runLogged({ callClaude: never(() => message('no JSON here')) });
+  assert.deepEqual(neverDetails.result, { ...unavailable, calls: [verified, counted, askedDetails, askedDetails] });
+  assert.deepEqual(neverDetails.lines, [...retrying('details-parse'), ...failed('details-parse')]);
+  const neverPricing = await runLogged({ callClaude: never(isDetails => isDetails ? message(details) : wordy) });
+  assert.deepEqual(neverPricing.result, { ...unavailable, calls: [verified, counted, askedDetails, askedPrice, askedPrice] });
+  assert.deepEqual(neverPricing.lines, [...retrying('pricing-parse'), ...failed('pricing-parse')]);
+});
+
+test("the retry's own failure is final, whatever it is", async () => {
+  const cases: [Reply | Error, string][] = [
+    [wordy, 'pricing-parse'], [message({ ...price, reason: '' }), 'pricing-invalid-reason'],
+    [message(price, { stop_reason: 'refusal' }), 'pricing-refused'], [message(price, { stop_reason: 'max_tokens' }), 'pricing-cut-off'],
+    [message(price, { model: 'claude-opus-5' }), 'pricing-untested-model'], [apiError(529), 'pricing-call-error, status 529'], [apiError(), 'pricing-call-error'],
+  ];
+  for (const [second, reason] of cases) {
+    const { result, lines } = await runLogged({ callClaude: pricingAnswers(wordy, second, message(price)) });
+    assert.deepEqual(result, { ...unavailable, calls: [verified, counted, askedDetails, askedPrice, askedPrice] }, reason);
+    assert.deepEqual(lines, [...retrying('pricing-parse'), ...failed(reason)]);
+  }
+});
+
+test('nothing else is sent again: a call that throws, a refused or cut-off reply, or an untested model', async () => {
+  // A good reply is waiting each time, so a retry would show a guide.
+  const once: [PriceDeps['callClaude'], Call[]][] = [
+    [async () => { throw apiError(529); }, [askedDetails]],
+    [async () => { throw apiError(); }, [askedDetails]],
+    [answers(message(details, { stop_reason: 'refusal' }), message(details), message(price)), [askedDetails]],
+    [answers(message(details, { stop_reason: 'max_tokens' }), message(details), message(price)), [askedDetails]],
+    [answers(message(details, { model: 'claude-opus-5' }), message(details), message(price)), [askedDetails]],
+    [pricingAnswers(apiError(500), message(price)), [askedDetails, askedPrice]],
+    [pricingAnswers(apiError(), message(price)), [askedDetails, askedPrice]],
+    [pricingAnswers(message(price, { stop_reason: 'refusal' }), message(price)), [askedDetails, askedPrice]],
+    [pricingAnswers(message(price, { stop_reason: 'max_tokens' }), message(price)), [askedDetails, askedPrice]],
+    [pricingAnswers(message(price, { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } }), message(price)), [askedDetails, askedPrice]],
+  ];
+  for (const [callClaude, asked] of once) {
+    const { result, lines } = await runLogged({ callClaude });
+    assert.deepEqual(result, { ...unavailable, calls: [verified, counted, ...asked] });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^price-suggestion: failed /);
+  }
+});
+
+test("a seller who left gets no retry", async () => {
+  const left = new AbortController();
+  let pricingCalls = 0;
+  const { result, lines } = await runLogged({
+    // The seller leaves as the first pricing reply comes back. A good reply is waiting, but it's never asked for.
+    callClaude: async params => {
+      if (params.messages[0].content === t2Prompt(title, description)) return message(details);
+      if (pricingCalls++) return message(price);
+      left.abort();
+      return wordy;
+    },
+  }, new Request(json(body, signedIn), { signal: left.signal }));
+  assert.deepEqual(result, { ...unavailable, calls: [verified, counted, askedDetails, askedPrice] });
+  assert.deepEqual(lines, failed('pricing-parse'));
 });
 
 test("the log never holds the seller's text, the photo, a price, the token or an error's text", async () => {
@@ -565,12 +680,12 @@ test("the log never holds the seller's text, the photo, a price, the token or an
     ...await logged({ callClaude: async () => { throw leak; } }),
     ...await logged({ callClaude: async () => { throw null; } }),
     ...await logged({ callClaude: answers(message(`${leak} ${JSON.stringify(details)}`, { stop_reason: 'refusal' })) }),
-    ...await logged({ callClaude: answers(message(details), message(`${leak} ${JSON.stringify(price)}`)) }),
-    ...await logged({ callClaude: answers(message(details), message({ ...price, reason: '', drivers: [{ feature: leak, effect: leak, note: leak }] })) }),
     ...await logged({}, json({ ...body, title: leak }, signedIn)),
   ];
-  assert.deepEqual(lines, [
-    'bad-token', 'usage-error', 'details-call-error', 'details-call-error', 'details-call-error', 'details-call-error',
-    'details-refused', 'pricing-parse', 'pricing-invalid-reason', 'bad-body',
-  ].flatMap(failed));
+  assert.deepEqual(lines, ['bad-token', 'usage-error', 'details-call-error', 'details-call-error', 'details-call-error', 'details-call-error', 'details-refused', 'bad-body'].flatMap(failed));
+  // The same for the replies that are asked for again.
+  const wordyLeak = message(`${leak} ${JSON.stringify(price)}`), invalidLeak = message({ ...price, reason: '', drivers: [{ feature: leak, effect: leak, note: leak }] });
+  assert.deepEqual(await logged({ callClaude: answers(message(leak), message(leak)) }), [...retrying('details-parse'), ...failed('details-parse')]);
+  assert.deepEqual(await logged({ callClaude: pricingAnswers(wordyLeak, wordyLeak) }), [...retrying('pricing-parse'), ...failed('pricing-parse')]);
+  assert.deepEqual(await logged({ callClaude: pricingAnswers(invalidLeak, invalidLeak) }), [...retrying('pricing-invalid-reason'), ...failed('pricing-invalid-reason')]);
 });

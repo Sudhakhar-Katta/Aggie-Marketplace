@@ -1,12 +1,13 @@
 // Server only: price suggestions for sellers. The switches, the two Claude requests, the reply checks and the request handler.
 // It runs the PC prototype's tested chain exactly (price-features.ts): text details from the title and description,
-// person_part, a merge with a blank photo part, then the pricing call. That's 2 Claude calls per request.
-// The route creates the Claude client, so tests can use a fake one. A failed request logs one fixed reason code, and nothing else is logged.
+// person_part, a merge with a blank photo part, then the pricing call. That's 2 Claude calls per request, or 3 when one
+// reply fails its checks and is asked for again (see handlePriceRequest).
+// The route creates the Claude client, so tests can use a fake one. A failed request or a retry logs one fixed reason code, and nothing else is logged.
 // Never log titles, descriptions, photos, prompts, replies, prices, tokens or error text.
 import type Anthropic from "@anthropic-ai/sdk";
 import { hasUcDavisAccess, type AccessToken } from "./access.ts";
 import { noStore, photoError, readJsonBody, SIGN_IN_WITH_GOOGLE, type BodyError, type UsageResult } from "./listing-suggestions-server.ts";
-import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt, type PriceContext } from "./price-features.ts";
+import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt, type DetailsRow, type PriceContext } from "./price-features.ts";
 import { blankExtraction, merge, parseReply, validateSuggestion, type FeatureRecord } from "./price-record.ts";
 import { capNote, PRICE_UNAVAILABLE, priceDetailsProblem, PRICE_DETAILS_NEEDED, type PriceDriver, type PriceSuggestion } from "./price-suggestions.ts";
 import { isDict, num, type PyFloat } from "./py-json.ts";
@@ -169,6 +170,11 @@ export interface PriceDeps {
  * Every failure logs one line, "price-suggestion: failed (<reason>)", so the server log shows which exit was taken.
  * Each reason is a fixed code from this file (the README lists them). A Claude call that throws also logs the API's
  * HTTP status, if the error has one. The seller's message doesn't change.
+ *
+ * One retry per request (Tony's decision, 2026-12-02): a reply that finished but fails parsing or validation is asked
+ * for once more, with the same request, and logs "price-suggestion: retrying (<reason>)". It isn't counted again in
+ * priceUsage, so one request is 3 Claude calls at most. Never retried: a call that threw, a refused or cut-off reply,
+ * an untested model, or anything after the seller left.
  */
 export async function handlePriceRequest(request: Request, deps: PriceDeps, { testedModels = PRICE_TESTED_MODELS, route = PRICE_ROUTE } = {}): Promise<Response> {
   const log = deps.log ?? ((line: string) => console.warn(line));
@@ -185,6 +191,14 @@ export async function handlePriceRequest(request: Request, deps: PriceDeps, { te
   if (!deps.enabled) return fail("switched-off", PRICE_UNAVAILABLE, 503);
   // Where a thrown error came from, for the log.
   let step: "request" | "usage" | "details-call" | "details-reply" | "pricing-call" | "pricing-reply" = "request";
+  let retried = false;
+  /** True if the call whose reply failed its checks should be sent again: once per request, and not if the seller left. */
+  const retry = (reason: string) => {
+    if (retried || request.signal.aborted) return false;
+    retried = true;
+    log(`price-suggestion: retrying (${reason})`);
+    return true;
+  };
   try {
     const input = await readPriceRequest(request, route);
     if ("error" in input) return fail(input.status === 413 ? "body-too-large" : "bad-body", input.error, input.status);
@@ -195,26 +209,35 @@ export async function handlePriceRequest(request: Request, deps: PriceDeps, { te
     if (usage !== "ok") return fail(usage, limitMessages[usage], 429);
 
     // Call 1, then the tested mapping: features.check, person_part (0.7, age 0 as unknown), and a blank photo part.
-    step = "details-call";
-    const details = await deps.callClaude(buildDetailsRequest(input.title, input.description));
-    step = "details-reply";
-    const detailsText = replyText(details, testedModels);
-    if (detailsText === null) return fail(`details-${replyProblem(details, testedModels)}`, PRICE_UNAVAILABLE, 503);
-    const [row, reset] = check(T2_FIELDS, detailsText);
-    // App rule: a details reply that isn't a JSON object stops here. Python would go on and price nine unknowns.
-    if (reset === null) return fail("details-parse", PRICE_UNAVAILABLE, 503);
+    const detailsRequest = buildDetailsRequest(input.title, input.description);
+    let row: DetailsRow;
+    for (;;) {
+      step = "details-call";
+      const details = await deps.callClaude(detailsRequest);
+      step = "details-reply";
+      const detailsText = replyText(details, testedModels);
+      if (detailsText === null) return fail(`details-${replyProblem(details, testedModels)}`, PRICE_UNAVAILABLE, 503);
+      const [checked, reset] = check(T2_FIELDS, detailsText);
+      if (reset !== null) { row = checked; break; }
+      // App rule: a details reply that isn't a JSON object is never priced. Python would go on and price nine unknowns.
+      if (!retry("details-parse")) return fail("details-parse", PRICE_UNAVAILABLE, 503);
+    }
     const record = merge(PRICE_RECORD_ID, personPart(row), blankExtraction());
     if (request.signal.aborted) return fail("aborted", PRICE_UNAVAILABLE, 503);
 
     // Call 2: the price. A miss, or any failed check, shows nothing.
-    step = "pricing-call";
-    const pricing = await deps.callClaude(buildPricingRequest(record, input.photo, priceContext(deps.now())));
-    step = "pricing-reply";
-    const pricingText = replyText(pricing, testedModels);
-    if (pricingText === null) return fail(`pricing-${replyProblem(pricing, testedModels)}`, PRICE_UNAVAILABLE, 503);
-    const suggestion = readSuggestion(pricingText);
-    if (!suggestion) return fail(suggestionProblem(pricingText), PRICE_UNAVAILABLE, 503);
-    return Response.json(suggestion, { headers: noStore });
+    const pricingRequest = buildPricingRequest(record, input.photo, priceContext(deps.now()));
+    for (;;) {
+      step = "pricing-call";
+      const pricing = await deps.callClaude(pricingRequest);
+      step = "pricing-reply";
+      const pricingText = replyText(pricing, testedModels);
+      if (pricingText === null) return fail(`pricing-${replyProblem(pricing, testedModels)}`, PRICE_UNAVAILABLE, 503);
+      const suggestion = readSuggestion(pricingText);
+      if (suggestion) return Response.json(suggestion, { headers: noStore });
+      const problem = suggestionProblem(pricingText);
+      if (!retry(problem)) return fail(problem, PRICE_UNAVAILABLE, 503);
+    }
   } catch (error) {
     // Don't log or return the error, because it could include the seller's text, the photo or account details.
     // Log only the step it came from and, for a Claude call, the API's HTTP status (the SDK's APIError.status).
