@@ -342,6 +342,37 @@ For example: "Condition in photos: pushes it down (visible stain on the seat)". 
 
 The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and every price must be finite. If it doesn't, the seller sees nothing.
 
+**When a request fails,** the seller sees the same short message as before, such as "Price guides aren't available right now. You can still choose your own price." The server also logs one line for each failed request, with `console.warn`:
+
+`price-suggestion: failed (<reason>)`
+
+- **The reason is a fixed code** set in `handlePriceRequest`, so the server log shows which exit was taken. On the live site, search the App Hosting server log for `price-suggestion: failed`.
+- **A Claude call that throws also logs the API's HTTP status,** if the error has one. For example: `price-suggestion: failed (pricing-call-error, status 529)`.
+- **Only codes are logged.** The title, description, photo, replies, prices, sign-in token, API key, account ID and error text never are.
+- **A guide that works logs nothing.**
+- **There's no retry on the server.** A failed request stays failed. The seller can tap **Suggest a price** again, which is a new request: 2 more Claude calls, and one more of the day's 10.
+
+| Reason | What happened | Status sent |
+|---|---|---|
+| `no-token`, `bad-token` | Not signed in, or the sign-in has expired | 401 |
+| `not-ucdavis-google` | Signed in, but not through UC Davis Google | 403 |
+| `auth-unavailable` | The server couldn't check the sign-in, because its Firebase setup isn't working | 503 |
+| `switched-off` | The feature is off: no key, the switch isn't `on`, or `PRICE_TESTED_MODELS` doesn't list the model | 503 |
+| `bad-body`, `body-too-large` | The body wasn't a valid title, description and photo, or was too large | 400, 413 |
+| `request-error` | Reading the body threw | 503 |
+| `aborted` | The seller left before it finished | 503 |
+| `student-limit`, `site-limit` | A daily limit was reached | 429 |
+| `usage-error` | The count in `priceUsage` couldn't be saved | 503 |
+| `details-call-error`, `pricing-call-error` | That Claude call threw: an API error (with its status), a timeout or a network problem. A timeout has no status, and its request takes at least 45 seconds | 503 |
+| `details-refused`, `pricing-refused` | Claude declined to answer (`stop_reason` is `refusal`) | 503 |
+| `details-cut-off`, `pricing-cut-off` | The reply hit `max_tokens` | 503 |
+| `details-not-finished`, `pricing-not-finished` | The reply stopped for any other reason | 503 |
+| `details-untested-model`, `pricing-untested-model` | A model that isn't in `PRICE_TESTED_MODELS` answered | 503 |
+| `details-parse` | The details reply wasn't a JSON object | 503 |
+| `pricing-parse` | The pricing reply wasn't exactly one JSON object | 503 |
+| `pricing-invalid-keys`, `pricing-invalid-prices`, `pricing-invalid-reason`, `pricing-invalid-drivers` | The pricing reply failed `validate_suggestion` on that part (the first one that failed). `pricing-invalid-prices` also covers a price that isn't finite | 503 |
+| `details-reply-error`, `pricing-reply-error` | Reading that reply threw | 503 |
+
 **Files:**
 - `src/lib/price-record.ts` ports `feature_record.py`.
 - `src/lib/price-features.ts` holds the text-details instruction, `check`, `personPart` and `pricingMessage`.
@@ -357,6 +388,7 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
   - **This is a test of behaviour, not accuracy.**
 - **Accuracy:** on 142 held-out 2023 Northeast Craigslist listings, the prototype's app-route test (route d, with Claude reading the details itself) had **about 50% typical error, about 12% low**. **The plan's 40% limit wasn't met, and there's no Davis check.**
 - **Not tested:** accuracy on Davis prices, the live site, phones, Safari and screen readers.
+- **Failures on the live site:** in a check on 2026-12-02, 1 of 3 requests returned 503, and a second try worked. The cause isn't known, because nothing was logged then. The failure log above was added for this, on the branch `claude/price-guide-failure-logging`. **It isn't deployed,** and it has only been tested with stand-in Claude replies.
 - **Route:** `PRICE_ROUTE` is route (d), with one photo.
   - In the prototype's comparison on 2023 listings, route (d) was clearly better than route (c), which ran about 30% low.
   - The app-route test confirmed route (d). Route (c) is still supported.
@@ -422,6 +454,8 @@ After the "What moved the price" merge (`eb9e169`): typecheck and build pass; `n
 After the price guide's turn-on merge (`68ac285`): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key, so the price guide stayed hidden and no paid calls were made. The other suites weren't rerun, for the same reason.
 
 After the price type note merge (`b8e5c07`, a comment and README line only): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key.
+
+After the price guide's failure log (branch `claude/price-guide-failure-logging`, from `main` at `ba78e01`): typecheck and build pass; `npm test` 271/271, up from 267 on `main`. The new tests use stand-in Claude replies and cover every reason code, the API status, and that no seller text, photo, price, token or error text is logged. No paid calls were made. The browser, emulator and Python suites weren't run, because the change is in `src/lib/price-suggestions-server.ts` and its unit tests only.
 
 Condition estimates on (`abb0d0e`): a paid local test with real Claude calls (13 calls, about $0.27, emulators only) showed detail suggestions, condition estimates, the publish-time photo check, refusals and both daily limits working. Accuracy isn't tested. After merging it (`df5d447`): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key.
 

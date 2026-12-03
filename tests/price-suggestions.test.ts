@@ -11,7 +11,7 @@ import {
 import { FIELDS } from '../src/lib/price-record.ts';
 import {
   PRICE_EFFORT, PRICE_MODEL, PRICE_RECORD_ID, PRICE_ROUTE, PRICE_TESTED_MODELS, buildDetailsRequest, buildPricingRequest, handlePriceRequest,
-  priceContext, priceSuggestionsEnabled, readPriceRequest, readSuggestion, replyText, type PriceDeps,
+  priceContext, priceSuggestionsEnabled, readPriceRequest, readSuggestion, replyProblem, replyText, suggestionProblem, type PriceDeps,
 } from '../src/lib/price-suggestions-server.ts';
 
 type Reply = Parameters<typeof replyText>[0];
@@ -303,9 +303,10 @@ type Call = ['verify', string] | ['usage', string] | ['claude', unknown];
 async function run(over: Partial<PriceDeps> = {}, request = json(body, signedIn), testedModels: readonly string[] = tested) {
   const calls: Call[] = [];
   const replies = [message(details), message(price)];
-  const deps: PriceDeps = { enabled: true, now: () => noon, verifyToken: async () => access, claimUsage: async () => 'ok', callClaude: async () => replies.shift()!, ...over };
+  // Failures log a line. It's dropped here unless a test passes its own `log`; `log: undefined` uses the handler's console.warn.
+  const deps: PriceDeps = { enabled: true, now: () => noon, verifyToken: async () => access, claimUsage: async () => 'ok', callClaude: async () => replies.shift()!, log: () => {}, ...over };
   const response = await handlePriceRequest(request, {
-    enabled: deps.enabled, now: deps.now,
+    enabled: deps.enabled, now: deps.now, log: deps.log,
     verifyToken: token => { calls.push(['verify', token]); return deps.verifyToken(token); },
     claimUsage: uid => { calls.push(['usage', uid]); return deps.claimUsage(uid); },
     callClaude: params => { calls.push(['claude', params]); return deps.callClaude(params); },
@@ -443,15 +444,133 @@ test("if the seller leaves before the count or between the calls, nothing more i
   assert.deepEqual(late, { ...unavailable, calls: [verified, counted, askedDetails] });
 });
 
-test('error text is never returned or logged', async t => {
-  const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(name => t.mock.method(console, name, () => {}));
+test('error text is never returned or logged: a failure logs one fixed reason code with console.warn', async t => {
+  const [log, info, warn, error, debug] = (['log', 'info', 'warn', 'error', 'debug'] as const).map(name => t.mock.method(console, name, () => {}));
   const secret = 'sk-ant-test-secret';
   const boom = async () => { throw Object.assign(new Error(`${secret} Bearer good-token ${title} ${photo}`), { status: 401, headers: { 'x-api-key': secret } }); };
   for (const [name, expected] of [['verifyToken', 401], ['claimUsage', 503], ['callClaude', 503]] as const) {
-    const { status, body: response } = await run({ [name]: boom });
+    const { status, body: response } = await run({ [name]: boom, log: undefined });
     assert.equal(status, expected);
     assert.deepEqual(Object.keys(response), ['error']);
     for (const text of ['sk-ant', 'good-token', title, photo]) assert.equal(JSON.stringify(response).includes(text), false, text);
   }
-  for (const log of logs) assert.equal(log.mock.callCount(), 0);
+  // One line each, and the only thing taken from an error is the Claude API's HTTP status.
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    ['price-suggestion: failed (bad-token)'], ['price-suggestion: failed (usage-error)'], ['price-suggestion: failed (details-call-error, status 401)'],
+  ]);
+  for (const other of [log, info, error, debug]) assert.equal(other.mock.callCount(), 0);
+  // A guide that works logs nothing.
+  assert.equal((await run({ log: undefined })).status, 200);
+  assert.equal(warn.mock.callCount(), 3);
+});
+
+// ---- The failure log: one fixed reason code per failed request ----
+/** Runs the handler and returns the lines it logged. */
+async function logged(over: Partial<PriceDeps> = {}, request?: Request, testedModels?: readonly string[]) {
+  const lines: string[] = [];
+  await run({ ...over, log: line => { lines.push(line); } }, request, testedModels);
+  return lines;
+}
+const failed = (reason: string) => [`price-suggestion: failed (${reason})`];
+/** A stand-in for the SDK's APIError: the text must never be logged, and `status` is the HTTP status. */
+const apiError = (status?: number) => Object.assign(new Error(`sk-ant-test-secret ${title} ${photo} $180`), status === undefined ? {} : { status });
+
+test('a reply that can\'t be used has a fixed code: refused, cut off, not finished or an untested model', () => {
+  assert.equal(replyProblem(message('{}'), tested), null);
+  assert.equal(replyProblem(message('{}', { stop_reason: 'refusal' }), tested), 'refused');
+  assert.equal(replyProblem(message('{}', { stop_reason: 'max_tokens' }), tested), 'cut-off');
+  for (const stop_reason of ['pause_turn', 'tool_use', 'stop_sequence', 'model_context_window_exceeded', null]) assert.equal(replyProblem(message('{}', { stop_reason }), tested), 'not-finished');
+  assert.equal(replyProblem(message('{}', { model: 'claude-opus-5' }), tested), 'untested-model');
+  assert.equal(replyProblem(message('{}', { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } }), tested), 'untested-model');
+  assert.equal(replyProblem(message('{}'), []), 'untested-model');
+  // The stop reason is checked first, as before.
+  assert.equal(replyProblem(message('{}', { stop_reason: 'refusal', model: 'claude-opus-5' }), tested), 'refused');
+});
+
+test('a pricing reply that shows nothing has a fixed code: not one JSON object, or the part that failed', () => {
+  const good = JSON.stringify(price);
+  const cases: [string, string][] = [
+    ['not JSON', 'pricing-parse'], ['', 'pricing-parse'], [`Here you go: ${good}`, 'pricing-parse'], [`[${good}]`, 'pricing-parse'], [good.slice(0, -1), 'pricing-parse'],
+    [JSON.stringify({ ...price, extra: 1 }), 'pricing-invalid-keys'], [JSON.stringify({ low_usd: 1, typical_usd: 2, high_usd: 3, reason: 'r' }), 'pricing-invalid-keys'],
+    [JSON.stringify({ ...price, low_usd: 200 }), 'pricing-invalid-prices'], [JSON.stringify({ ...price, typical_usd: '180' }), 'pricing-invalid-prices'],
+    [JSON.stringify({ ...price, reason: ' ' }), 'pricing-invalid-reason'],
+    [JSON.stringify({ ...price, drivers: [] }), 'pricing-invalid-drivers'], [JSON.stringify({ ...price, drivers: [{ feature: 'price', effect: 'raises', note: '' }] }), 'pricing-invalid-drivers'],
+    // The app's own rule: a price that isn't finite passes the hand-off's check.
+    [good.replace('260', '1e400'), 'pricing-invalid-prices'],
+    // Only the first failed part is named.
+    [JSON.stringify({ ...price, low_usd: 200, reason: '', drivers: [] }), 'pricing-invalid-prices'],
+  ];
+  for (const [text, code] of cases) {
+    assert.equal(readSuggestion(text), null, text);
+    assert.equal(suggestionProblem(text), code, text);
+  }
+});
+
+test('every failure logs one line with its reason, and a guide that works logs nothing', async () => {
+  assert.deepEqual(await logged(), []);
+  const gone = () => { const controller = new AbortController(); return { controller, request: new Request(json(body, signedIn), { signal: controller.signal }) }; };
+  const early = gone(), between = gone(), during = gone();
+  const broken = new ReadableStream({ pull() { throw new Error(`${title} ${photo}`); } });
+  const cases: [string, Partial<PriceDeps>, Request?][] = [
+    ['no-token', {}, json(body)],
+    ['bad-token', { verifyToken: async () => { throw new Error('expired'); } }],
+    ['auth-unavailable', { verifyToken: async () => null }],
+    ['not-ucdavis-google', { verifyToken: async () => ({ uid: 'amy', firebase: { sign_in_provider: 'password' }, ucdavis: true }) }],
+    ['switched-off', { enabled: false }],
+    ['bad-body', {}, json({ ...body, price: 50 }, signedIn)],
+    ['bad-body', {}, json({ ...body, title: 'Sofa' }, signedIn)],
+    ['body-too-large', {}, json({ ...body, photo: jpeg(1_048_577).toString('base64') }, signedIn)],
+    ['request-error', {}, post(broken, signedIn)],
+    ['student-limit', { claimUsage: async () => 'student-limit' }],
+    ['site-limit', { claimUsage: async () => 'site-limit' }],
+    // Only a Claude call's error gives a status.
+    ['usage-error', { claimUsage: async () => { throw apiError(503); } }],
+    ['aborted', { verifyToken: async () => { early.controller.abort(); return access; } }, early.request],
+    ['aborted', { callClaude: async () => { between.controller.abort(); return message(details); } }, between.request],
+    ['aborted', { callClaude: async () => { during.controller.abort(); throw apiError(); } }, during.request],
+    ['details-call-error, status 529', { callClaude: async () => { throw apiError(529); } }],
+    ['details-call-error', { callClaude: async () => { throw apiError(); } }],
+    ['details-refused', { callClaude: answers(message(details, { stop_reason: 'refusal' })) }],
+    ['details-cut-off', { callClaude: answers(message(details, { stop_reason: 'max_tokens' })) }],
+    ['details-not-finished', { callClaude: answers(message(details, { stop_reason: 'pause_turn' })) }],
+    ['details-untested-model', { callClaude: answers(message(details, { model: 'claude-opus-5' })) }],
+    ['details-parse', { callClaude: answers(message('no JSON here')) }],
+    ['details-reply-error', { callClaude: answers(message(details, { content: null })) }],
+    ['pricing-call-error, status 429', { callClaude: async params => { if (params.messages[0].content === t2Prompt(title, description)) return message(details); throw apiError(429); } }],
+    ['pricing-call-error', { callClaude: async params => { if (params.messages[0].content === t2Prompt(title, description)) return message(details); throw apiError(); } }],
+    ['pricing-refused', { callClaude: answers(message(details), message(price, { stop_reason: 'refusal' })) }],
+    ['pricing-cut-off', { callClaude: answers(message(details), message(price, { stop_reason: 'max_tokens' })) }],
+    ['pricing-untested-model', { callClaude: answers(message(details), message(price, { usage: { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] } })) }],
+    ['pricing-parse', { callClaude: answers(message(details), message(`Sure: ${JSON.stringify(price)}`)) }],
+    ['pricing-invalid-prices', { callClaude: answers(message(details), message({ ...price, low_usd: 500 })) }],
+    ['pricing-invalid-drivers', { callClaude: answers(message(details), message({ ...price, drivers: [] })) }],
+    ['pricing-reply-error', { callClaude: answers(message(details), message(price, { content: null })) }],
+  ];
+  for (const [reason, over, request] of cases) {
+    const lines = await logged(over, request);
+    assert.deepEqual(lines, failed(reason), reason);
+    // Codes only: lower-case words, and at most the API's three-digit status.
+    assert.match(lines[0], /^price-suggestion: failed \([a-z]+(-[a-z]+)*(, status \d{3})?\)$/);
+  }
+  assert.deepEqual(await logged({}, undefined, []), failed('details-untested-model'));
+});
+
+test("the log never holds the seller's text, the photo, a price, the token or an error's text", async () => {
+  const leak = `sk-ant-test-secret good-token ${title} ${description} ${photo} 120 180 260`;
+  const lines = [
+    ...await logged({ verifyToken: async () => { throw new Error(leak); } }),
+    ...await logged({ claimUsage: async () => { throw new Error(leak); } }),
+    ...await logged({ callClaude: async () => { throw Object.assign(new Error(leak), { status: leak }); } }),
+    ...await logged({ callClaude: async () => { throw Object.assign(new Error(leak), { status: 180.5, error: { message: leak }, headers: { 'x-api-key': leak } }); } }),
+    ...await logged({ callClaude: async () => { throw leak; } }),
+    ...await logged({ callClaude: async () => { throw null; } }),
+    ...await logged({ callClaude: answers(message(`${leak} ${JSON.stringify(details)}`, { stop_reason: 'refusal' })) }),
+    ...await logged({ callClaude: answers(message(details), message(`${leak} ${JSON.stringify(price)}`)) }),
+    ...await logged({ callClaude: answers(message(details), message({ ...price, reason: '', drivers: [{ feature: leak, effect: leak, note: leak }] })) }),
+    ...await logged({}, json({ ...body, title: leak }, signedIn)),
+  ];
+  assert.deepEqual(lines, [
+    'bad-token', 'usage-error', 'details-call-error', 'details-call-error', 'details-call-error', 'details-call-error',
+    'details-refused', 'pricing-parse', 'pricing-invalid-reason', 'bad-body',
+  ].flatMap(failed));
 });
