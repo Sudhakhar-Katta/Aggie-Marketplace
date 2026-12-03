@@ -5,7 +5,7 @@ import { claimUsage, noStore } from '@/lib/listing-suggestions-server';
 import { handlePriceRequest, PRICE_ROUTE, priceSuggestionsEnabled } from '@/lib/price-suggestions-server';
 
 export const runtime = 'nodejs';
-// Per call. A request makes two calls, one after the other.
+// Per call. A request makes two calls, one after the other, or three when the handler asks for one reply again.
 const CLAUDE_TIMEOUT_MS = 45_000;
 
 export async function GET() {
@@ -27,7 +27,8 @@ export async function POST(request: Request) {
       }
     },
     claimUsage: async uid => claimUsage(adminServices().db, uid, Date.now(), 'priceUsage'),
-    // No retries, so one request can't cost more than its two calls. The signal stops a reply that stalls, or a seller who leaves.
+    // No retries by the client. The handler sends one call again at most, and only for a reply that fails its checks, so one
+    // request can't cost more than three calls. The signal stops a reply that stalls, or a seller who leaves.
     callClaude: async params => new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: CLAUDE_TIMEOUT_MS, logLevel: 'off' })
       .beta.messages.create(params, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(CLAUDE_TIMEOUT_MS)]) }),
   });

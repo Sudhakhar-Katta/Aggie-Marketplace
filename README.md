@@ -340,7 +340,48 @@ For example: "Condition in photos: pushes it down (visible stain on the seat)". 
 2. Each detail gets a confidence of 0.7, and an age of 0 becomes unknown (`personPart`). They're merged with a blank photo part into the 15-field record.
 3. The pricing call (`pricing_agent.md`) gets only that record. In route (d), it also gets the seller's first photo.
 
-The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and every price must be finite. If it doesn't, the seller sees nothing.
+The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and every price must be finite. If it doesn't, even after the one retry below, the seller sees nothing.
+
+**One retry (Tony's decision, 2026-12-02):** when a reply finishes normally but fails its checks, the server sends that one call again, with exactly the same request.
+- **What's retried:** a details reply that isn't a JSON object, or a pricing reply that fails `parse_reply`, `validate_suggestion` or the finite-price rule.
+- **What isn't:** a Claude call that threw (an API error, a timeout or a network problem), a refused or cut-off reply, a reply from an untested model, and anything after the seller has left. The Claude client still has `maxRetries: 0`.
+- **Once per request.** A request makes at most 3 Claude calls: its 2, plus one retry of either. If the retry fails too, for any reason, the request fails.
+- **Cost:** the calls that failed are paid for either way. The retry adds one call to a request that would otherwise have failed: about $0.03 for the pricing call, or about $0.01 for the details call. Without it, the seller's own second try is a whole new request, which measured $0.036–0.043 on 2026-12-02 and uses one more of their 10 for the day.
+- **Limits:** the retry belongs to the request that was already counted, so it isn't counted again in `priceUsage`.
+- **What the seller sees:** nothing new. "Claude is working out a rough price…" stays up for one more call, then the guide shows, or the usual message if the retry failed. (A request with no retry took about 13 seconds in the live check.)
+- **The tested request is unchanged,** so `PRICE_TESTED_MODELS` didn't need clearing. A guide shown after a retry comes from the same prompts, model and settings.
+- **Not known:** whether this would have fixed the failure seen on the live site on 2026-12-02. It wouldn't if that was a refusal, a cut-off reply or an API error. The log below will show which.
+
+**When a request fails,** the seller sees the same short message as before, such as "Price guides aren't available right now. You can still choose your own price." The server also logs one line for each failed request, with `console.warn`:
+
+`price-suggestion: failed (<reason>)`
+
+- **The reason is a fixed code** set in `handlePriceRequest`, so the server log shows which exit was taken. On the live site, search the App Hosting server log for `price-suggestion:`.
+- **A Claude call that throws also logs the API's HTTP status,** if the error has one. For example: `price-suggestion: failed (pricing-call-error, status 529)`.
+- **A retry logs `price-suggestion: retrying (<reason>)`,** with the same codes. So a reply that failed its checks stays in the log even when the retry works and the seller gets a guide. If the retry fails as well, a `failed` line follows.
+- **Only codes are logged.** The title, description, photo, replies, prices, sign-in token, API key, account ID and error text never are.
+- **A guide that works first time logs nothing.**
+
+| Reason | What happened | Status sent |
+|---|---|---|
+| `no-token`, `bad-token` | Not signed in, or the sign-in has expired | 401 |
+| `not-ucdavis-google` | Signed in, but not through UC Davis Google | 403 |
+| `auth-unavailable` | The server couldn't check the sign-in, because its Firebase setup isn't working | 503 |
+| `switched-off` | The feature is off: no key, the switch isn't `on`, or `PRICE_TESTED_MODELS` doesn't list the model | 503 |
+| `bad-body`, `body-too-large` | The body wasn't a valid title, description and photo, or was too large | 400, 413 |
+| `request-error` | Reading the body threw | 503 |
+| `aborted` | The seller left before it finished | 503 |
+| `student-limit`, `site-limit` | A daily limit was reached | 429 |
+| `usage-error` | The count in `priceUsage` couldn't be saved | 503 |
+| `details-call-error`, `pricing-call-error` | That Claude call threw: an API error (with its status), a timeout or a network problem. A timeout has no status, and its request takes at least 45 seconds | 503 |
+| `details-refused`, `pricing-refused` | Claude declined to answer (`stop_reason` is `refusal`) | 503 |
+| `details-cut-off`, `pricing-cut-off` | The reply hit `max_tokens` | 503 |
+| `details-not-finished`, `pricing-not-finished` | The reply stopped for any other reason | 503 |
+| `details-untested-model`, `pricing-untested-model` | A model that isn't in `PRICE_TESTED_MODELS` answered | 503 |
+| `details-parse` | The details reply wasn't a JSON object. Retried once | 503 |
+| `pricing-parse` | The pricing reply wasn't exactly one JSON object. Retried once | 503 |
+| `pricing-invalid-keys`, `pricing-invalid-prices`, `pricing-invalid-reason`, `pricing-invalid-drivers` | The pricing reply failed `validate_suggestion` on that part (the first one that failed). `pricing-invalid-prices` also covers a price that isn't finite. Retried once | 503 |
+| `details-reply-error`, `pricing-reply-error` | Reading that reply threw | 503 |
 
 **Files:**
 - `src/lib/price-record.ts` ports `feature_record.py`.
@@ -357,6 +398,7 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
   - **This is a test of behaviour, not accuracy.**
 - **Accuracy:** on 142 held-out 2023 Northeast Craigslist listings, the prototype's app-route test (route d, with Claude reading the details itself) had **about 50% typical error, about 12% low**. **The plan's 40% limit wasn't met, and there's no Davis check.**
 - **Not tested:** accuracy on Davis prices, the live site, phones, Safari and screen readers.
+- **Failures on the live site:** in a check on 2026-12-02, 1 of 3 requests returned 503, and a second try worked. The cause isn't known, because nothing was logged then. The failure log and the one retry above were added for this, on the branch `claude/price-guide-failure-logging`. **They aren't deployed,** and they have only been tested with stand-in Claude replies.
 - **Route:** `PRICE_ROUTE` is route (d), with one photo.
   - In the prototype's comparison on 2023 listings, route (d) was clearly better than route (c), which ran about 30% low.
   - The app-route test confirmed route (d). Route (c) is still supported.
@@ -370,7 +412,7 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
 
 - **Daily limits (UTC):** 10 requests per student and 100 for the whole site.
   - They're counted in `priceUsage`, separately from listing suggestions' `aiUsage`.
-  - Each request is 2 Claude calls, so the site can make up to 200 a day. Failed requests count.
+  - Each request is 2 Claude calls, or 3 with its one retry, so the site can make up to 300 a day. It was 200 before the retry, and it only passes 200 if retries happen. A retry isn't counted again. Failed requests count.
   - No rules change is needed, because Firestore's last rule already blocks students from the counts.
 - **Privacy:**
   - **Sent, only when the seller taps the button:** the title and description, plus a small copy of the first photo in route (d).
@@ -422,6 +464,8 @@ After the "What moved the price" merge (`eb9e169`): typecheck and build pass; `n
 After the price guide's turn-on merge (`68ac285`): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key, so the price guide stayed hidden and no paid calls were made. The other suites weren't rerun, for the same reason.
 
 After the price type note merge (`b8e5c07`, a comment and README line only): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key.
+
+After the price guide's failure log and one retry (branch `claude/price-guide-failure-logging`, from `main` at `ba78e01`): typecheck and build pass; `npm test` 277/277, up from 267 on `main`. The new tests use stand-in Claude replies. They cover every reason code, the API status, that no seller text, photo, price, token or error text is logged, and the retry: what is and isn't sent again, one retry and 3 calls at most per request, one count in `priceUsage`, and no retry after the seller leaves. No paid calls were made. The browser, emulator and Python suites weren't run, because the change is in `src/lib/price-suggestions-server.ts`, two comments in the route and the unit tests.
 
 Condition estimates on (`abb0d0e`): a paid local test with real Claude calls (13 calls, about $0.27, emulators only) showed detail suggestions, condition estimates, the publish-time photo check, refusals and both daily limits working. Accuracy isn't tested. After merging it (`df5d447`): typecheck and build pass; `npm test` 261/261; the AI form browser tests 23/23 against `dev:local`, with no API key.
 

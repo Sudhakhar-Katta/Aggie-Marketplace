@@ -1,11 +1,13 @@
 // Server only: price suggestions for sellers. The switches, the two Claude requests, the reply checks and the request handler.
 // It runs the PC prototype's tested chain exactly (price-features.ts): text details from the title and description,
-// person_part, a merge with a blank photo part, then the pricing call. That's 2 Claude calls per request.
-// The route creates the Claude client, so tests can use a fake one. Never log titles, descriptions, photos, prompts, replies, tokens or errors.
+// person_part, a merge with a blank photo part, then the pricing call. That's 2 Claude calls per request, or 3 when one
+// reply fails its checks and is asked for again (see handlePriceRequest).
+// The route creates the Claude client, so tests can use a fake one. A failed request or a retry logs one fixed reason code, and nothing else is logged.
+// Never log titles, descriptions, photos, prompts, replies, prices, tokens or error text.
 import type Anthropic from "@anthropic-ai/sdk";
 import { hasUcDavisAccess, type AccessToken } from "./access.ts";
 import { noStore, photoError, readJsonBody, SIGN_IN_WITH_GOOGLE, type BodyError, type UsageResult } from "./listing-suggestions-server.ts";
-import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt, type PriceContext } from "./price-features.ts";
+import { check, personPart, pricingMessage, T2_FIELDS, t2Prompt, type DetailsRow, type PriceContext } from "./price-features.ts";
 import { blankExtraction, merge, parseReply, validateSuggestion, type FeatureRecord } from "./price-record.ts";
 import { capNote, PRICE_UNAVAILABLE, priceDetailsProblem, PRICE_DETAILS_NEEDED, type PriceDriver, type PriceSuggestion } from "./price-suggestions.ts";
 import { isDict, num, type PyFloat } from "./py-json.ts";
@@ -79,13 +81,19 @@ export function buildPricingRequest(record: FeatureRecord, photo: string | null,
 }
 
 // ---- Claude replies ----
-/** A reply's text, or null if it can't be used: it didn't finish, or a model that isn't tested answered. */
-export function replyText(message: ClaudeReply, testedModels = PRICE_TESTED_MODELS): string | null {
+/** Why a reply can't be used, as a fixed code for the log, or null if it can: it didn't finish, or a model that isn't tested answered. */
+export function replyProblem(message: ClaudeReply, testedModels = PRICE_TESTED_MODELS): "refused" | "cut-off" | "not-finished" | "untested-model" | null {
   // Check this before reading any content, because a refused or cut-off reply can't be trusted.
-  if (message.stop_reason !== "end_turn") return null;
+  if (message.stop_reason === "refusal") return "refused";
+  if (message.stop_reason === "max_tokens") return "cut-off";
+  if (message.stop_reason !== "end_turn") return "not-finished";
   const answeredBy = [message.model, ...(message.usage.iterations ?? []).flatMap(entry => entry.type === "fallback_message" ? [entry.model] : [])];
-  if (!answeredBy.every(model => testedModels.includes(model))) return null;
-  return message.content.map(block => block.type === "text" ? block.text : "").join("");
+  return answeredBy.every(model => testedModels.includes(model)) ? null : "untested-model";
+}
+
+/** A reply's text, or null if it can't be used (see replyProblem). */
+export function replyText(message: ClaudeReply, testedModels = PRICE_TESTED_MODELS): string | null {
+  return replyProblem(message, testedModels) ? null : message.content.map(block => block.type === "text" ? block.text : "").join("");
 }
 
 /**
@@ -101,6 +109,19 @@ export function readSuggestion(text: string): PriceSuggestion | null {
   if (![low, typical, high].every(Number.isFinite)) return null;
   const drivers = (reply.drivers as PriceDriver[]).map(({ feature, effect, note }) => ({ feature, effect, note: capNote(note) }));
   return { low, typical, high, reason: reply.reason as string, drivers };
+}
+
+/**
+ * Why readSuggestion() showed nothing, as a fixed code for the log: the reply wasn't exactly one JSON object, or the
+ * part that failed the checks (its keys, prices, reason or drivers). It never includes anything from the reply.
+ */
+export function suggestionProblem(text: string): string {
+  const reply = parseReply(text);
+  if (!reply) return "pricing-parse";
+  const [error] = validateSuggestion(reply);
+  // Each validator message starts with the part that failed. With no message, a price wasn't finite (readSuggestion's own rule).
+  const part = ["suggestion", "prices", "reason", "drivers"].find(name => error?.startsWith(`${name}:`)) ?? "prices";
+  return `pricing-invalid-${part === "suggestion" ? "keys" : part}`;
 }
 
 // ---- Request body ----
@@ -138,45 +159,90 @@ export interface PriceDeps {
   claimUsage(uid: string): Promise<UsageResult>;
   callClaude(request: ClaudeRequest): Promise<ClaudeReply>;
   now(): number;
+  /** Gets the one line a failed request logs. Defaults to console.warn. */
+  log?(line: string): void;
 }
 
 /**
  * The order matters: check sign-in, access and the switch before reading the body, count usage only for a valid body
  * and before the first call, and stop before the second call if the first can't be used or the seller left.
+ *
+ * Every failure logs one line, "price-suggestion: failed (<reason>)", so the server log shows which exit was taken.
+ * Each reason is a fixed code from this file (the README lists them). A Claude call that throws also logs the API's
+ * HTTP status, if the error has one. The seller's message doesn't change.
+ *
+ * One retry per request (Tony's decision, 2026-12-02): a reply that finished but fails parsing or validation is asked
+ * for once more, with the same request, and logs "price-suggestion: retrying (<reason>)". It isn't counted again in
+ * priceUsage, so one request is 3 Claude calls at most. Never retried: a call that threw, a refused or cut-off reply,
+ * an untested model, or anything after the seller left.
  */
 export async function handlePriceRequest(request: Request, deps: PriceDeps, { testedModels = PRICE_TESTED_MODELS, route = PRICE_ROUTE } = {}): Promise<Response> {
-  const fail = (error: string, status: number) => Response.json({ error }, { status, headers: noStore });
+  const log = deps.log ?? ((line: string) => console.warn(line));
+  const fail = (reason: string, error: string, status: number) => {
+    log(`price-suggestion: failed (${reason})`);
+    return Response.json({ error }, { status, headers: noStore });
+  };
   const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  if (!token) return fail("Student sign-in required.", 401);
+  if (!token) return fail("no-token", "Student sign-in required.", 401);
   let identity;
-  try { identity = await deps.verifyToken(token); } catch { return fail("Sign in again to continue.", 401); }
-  if (!identity) return fail(PRICE_UNAVAILABLE, 503);
-  if (!hasUcDavisAccess(identity)) return fail(SIGN_IN_WITH_GOOGLE, 403);
-  if (!deps.enabled) return fail(PRICE_UNAVAILABLE, 503);
+  try { identity = await deps.verifyToken(token); } catch { return fail("bad-token", "Sign in again to continue.", 401); }
+  if (!identity) return fail("auth-unavailable", PRICE_UNAVAILABLE, 503);
+  if (!hasUcDavisAccess(identity)) return fail("not-ucdavis-google", SIGN_IN_WITH_GOOGLE, 403);
+  if (!deps.enabled) return fail("switched-off", PRICE_UNAVAILABLE, 503);
+  // Where a thrown error came from, for the log.
+  let step: "request" | "usage" | "details-call" | "details-reply" | "pricing-call" | "pricing-reply" = "request";
+  let retried = false;
+  /** True if the call whose reply failed its checks should be sent again: once per request, and not if the seller left. */
+  const retry = (reason: string) => {
+    if (retried || request.signal.aborted) return false;
+    retried = true;
+    log(`price-suggestion: retrying (${reason})`);
+    return true;
+  };
   try {
     const input = await readPriceRequest(request, route);
-    if ("error" in input) return fail(input.error, input.status);
+    if ("error" in input) return fail(input.status === 413 ? "body-too-large" : "bad-body", input.error, input.status);
     // If the seller left, don't use up a request.
-    if (request.signal.aborted) return fail(PRICE_UNAVAILABLE, 503);
+    if (request.signal.aborted) return fail("aborted", PRICE_UNAVAILABLE, 503);
+    step = "usage";
     const usage = await deps.claimUsage(identity.uid);
-    if (usage !== "ok") return fail(limitMessages[usage], 429);
+    if (usage !== "ok") return fail(usage, limitMessages[usage], 429);
 
     // Call 1, then the tested mapping: features.check, person_part (0.7, age 0 as unknown), and a blank photo part.
-    const detailsText = replyText(await deps.callClaude(buildDetailsRequest(input.title, input.description)), testedModels);
-    if (detailsText === null) return fail(PRICE_UNAVAILABLE, 503);
-    const [row, reset] = check(T2_FIELDS, detailsText);
-    // App rule: a details reply that isn't a JSON object stops here. Python would go on and price nine unknowns.
-    if (reset === null) return fail(PRICE_UNAVAILABLE, 503);
+    const detailsRequest = buildDetailsRequest(input.title, input.description);
+    let row: DetailsRow;
+    for (;;) {
+      step = "details-call";
+      const details = await deps.callClaude(detailsRequest);
+      step = "details-reply";
+      const detailsText = replyText(details, testedModels);
+      if (detailsText === null) return fail(`details-${replyProblem(details, testedModels)}`, PRICE_UNAVAILABLE, 503);
+      const [checked, reset] = check(T2_FIELDS, detailsText);
+      if (reset !== null) { row = checked; break; }
+      // App rule: a details reply that isn't a JSON object is never priced. Python would go on and price nine unknowns.
+      if (!retry("details-parse")) return fail("details-parse", PRICE_UNAVAILABLE, 503);
+    }
     const record = merge(PRICE_RECORD_ID, personPart(row), blankExtraction());
-    if (request.signal.aborted) return fail(PRICE_UNAVAILABLE, 503);
+    if (request.signal.aborted) return fail("aborted", PRICE_UNAVAILABLE, 503);
 
     // Call 2: the price. A miss, or any failed check, shows nothing.
-    const pricingText = replyText(await deps.callClaude(buildPricingRequest(record, input.photo, priceContext(deps.now()))), testedModels);
-    const suggestion = pricingText === null ? null : readSuggestion(pricingText);
-    if (!suggestion) return fail(PRICE_UNAVAILABLE, 503);
-    return Response.json(suggestion, { headers: noStore });
-  } catch {
+    const pricingRequest = buildPricingRequest(record, input.photo, priceContext(deps.now()));
+    for (;;) {
+      step = "pricing-call";
+      const pricing = await deps.callClaude(pricingRequest);
+      step = "pricing-reply";
+      const pricingText = replyText(pricing, testedModels);
+      if (pricingText === null) return fail(`pricing-${replyProblem(pricing, testedModels)}`, PRICE_UNAVAILABLE, 503);
+      const suggestion = readSuggestion(pricingText);
+      if (suggestion) return Response.json(suggestion, { headers: noStore });
+      const problem = suggestionProblem(pricingText);
+      if (!retry(problem)) return fail(problem, PRICE_UNAVAILABLE, 503);
+    }
+  } catch (error) {
     // Don't log or return the error, because it could include the seller's text, the photo or account details.
-    return fail(PRICE_UNAVAILABLE, 503);
+    // Log only the step it came from and, for a Claude call, the API's HTTP status (the SDK's APIError.status).
+    if (request.signal.aborted) return fail("aborted", PRICE_UNAVAILABLE, 503);
+    const status = step.endsWith("-call") ? (error as { status?: unknown } | null)?.status : undefined;
+    return fail(Number.isInteger(status) ? `${step}-error, status ${status}` : `${step}-error`, PRICE_UNAVAILABLE, 503);
   }
 }
