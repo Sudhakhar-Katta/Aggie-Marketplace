@@ -169,7 +169,9 @@ export function filterListings(listings: Listing[], filters: Filters, saved: str
     if (filters.sort === "price-asc") return a.price - b.price || b.createdAt - a.createdAt;
     if (filters.sort === "price-desc") return b.price - a.price || b.createdAt - a.createdAt;
     if (filters.sort === "newest") return b.createdAt - a.createdAt;
-    return Number(preferred.has(b.category)) - Number(preferred.has(a.category)) || a.price - b.price || b.createdAt - a.createdAt;
+    // Recommended: anything you can still get comes before sold examples.
+    return Number(a.status === "sold") - Number(b.status === "sold")
+      || Number(preferred.has(b.category)) - Number(preferred.has(a.category)) || a.price - b.price || b.createdAt - a.createdAt;
   });
 }
 /** What Browse and /saved show: no blocked sellers' listings, plus sold listings that have an example chat. */

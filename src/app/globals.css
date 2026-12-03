@@ -1580,6 +1580,27 @@ html { scroll-behavior:smooth; }
   .active-filters-trailing { margin-left:0; width:100%; justify-content:space-between; }
 }
 
+/* ===== Round 2 · Browse layout: the first row of results fits the first screen ===== */
+.browse-intro { margin:0 0 16px; }
+.category-tiles { margin:0 0 12px; }
+.category-tile { min-height:84px; padding:10px 14px; }
+.category-tile.is-free { flex-direction:row; align-items:flex-end; justify-content:flex-start; gap:10px; }
+.category-tile.is-free svg { width:24px; height:24px; }
+.category-tile.is-free span { font-size:20px; line-height:1; }
+@media(min-width:1200px) { .furniture-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media(max-width:767px) {
+  .category-tiles { gap:8px; margin-bottom:10px; }
+  .category-tile { min-height:60px; padding:8px 12px; }
+  .category-tile span, .category-tile.is-free span { font-size:15px; }
+  .category-tile.is-free svg { width:20px; height:20px; }
+  /* One row of chips that scrolls sideways, instead of wrapping onto two or three lines. */
+  .active-filter-list { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin:0 -16px; padding:2px 16px; max-width:calc(100% + 32px); }
+  .active-filter-list::-webkit-scrollbar { display:none; }
+  .active-filter-list > * { flex-shrink:0; }
+  .active-filters { margin-bottom:8px; gap:4px 16px; }
+  .ago-prefix { display:none; }
+}
+
 /* ── First HTML ────────────────────────────────────────────────────────────────────────────────────────────────
    A page's first HTML is its signed-out view with no query string. The script in <head> (src/lib/first-paint.ts)
    marks <html> before the first paint when that view is the wrong one, and these rules draw a loading state in

@@ -105,7 +105,7 @@ export function ListingCard({ listing, areaFixed = false }: { listing: Listing; 
       <CardFlags listing={listing} />
       <button className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} fill={isSaved ? "currentColor" : "none"} /></button>
     </div>
-    <div className="card-copy"><h3><Link href={`/listings/${listing.id}`}>{title}</Link></h3><p className="card-meta"><ConditionWithSource listing={listing} />{ago ? <span className="card-area">{ago}</span> : <span className="card-area"><Icon name="pin" size={14} />{listing.area}</span>}</p></div>
+    <div className="card-copy"><h3><Link href={`/listings/${listing.id}`}>{title}</Link></h3><p className="card-meta"><ConditionWithSource listing={listing} />{ago ? <span className="card-area"><span className="ago-prefix">Listed </span>{ago.replace(/^Listed /, "")}</span> : <span className="card-area"><Icon name="pin" size={14} />{listing.area}</span>}</p></div>
   </article>;
 }
 export function FurnitureGrid({ listings, areaFixed = false }: { listings: Listing[]; areaFixed?: boolean }) {
