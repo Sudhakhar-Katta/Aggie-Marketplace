@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { priceLabel, type Listing } from '@/lib/domain';
 import { FilterControls, type FilterControlsProps } from './filter-controls';
 import { FurniturePhoto, Icon } from './ui';
+import { displayTitle } from '@/lib/listing-display';
 import { useMarketplace } from './marketplace-provider';
 
 export { FurnitureCard } from './furniture-card';
@@ -50,5 +51,5 @@ export function ShortlistPanel() {
     try { await toggleSave(id); } catch (e) { setError((e as Error).message); }
     finally { lock.current = false; setPending(null); }
   }
-  return <details open className="discovery-shortlist"><summary>Shortlist ({items.length})</summary>{items.length ? <ul>{items.map(item => <li key={item.id}><Link href={`/listings/${item.id}`}><FurniturePhoto src={item.imageUrls[0]} title={item.title} /><span>{item.title}<strong>{priceLabel(item.price)}</strong></span></Link><button className="text-button" disabled={pending !== null} aria-label={`Remove ${item.title} from shortlist`} onClick={() => void remove(item.id)}><Icon name="close" size={16} /></button></li>)}</ul> : <p>Like furniture to save it here.</p>}{error && <p role="alert">{error}</p>}<Link className="text-link" href="/saved">View saved furniture<Icon name="arrow" size={14} /></Link></details>;
+  return <details open className="discovery-shortlist"><summary>Shortlist ({items.length})</summary>{items.length ? <ul>{items.map(item => <li key={item.id}><Link href={`/listings/${item.id}`}><FurniturePhoto src={item.imageUrls[0]} title={displayTitle(item)} /><span>{displayTitle(item)}<strong>{priceLabel(item.price)}</strong></span></Link><button className="text-button" disabled={pending !== null} aria-label={`Remove ${displayTitle(item)} from shortlist`} onClick={() => void remove(item.id)}><Icon name="close" size={16} /></button></li>)}</ul> : <p>Like furniture to save it here.</p>}{error && <p role="alert">{error}</p>}<Link className="text-link" href="/saved">View saved furniture<Icon name="arrow" size={14} /></Link></details>;
 }

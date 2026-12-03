@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AI_CONDITION_NOTE, priceLabel, type Listing } from '@/lib/domain';
 import { useMarketplace } from './marketplace-provider';
 import { ConditionBadge, FurniturePhoto, Icon } from './ui';
+import { displayDescription, displayTitle, isDemoListing } from '@/lib/listing-display';
 
 export interface FurnitureCardProps {
   item: Listing;
@@ -34,8 +35,11 @@ function CarouselImage({ src, title, eager }: { src: string; title: string; eage
   </div>;
 }
 
-function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhotos = false, eager = false, className = '' }: FurnitureCardProps) {
+function FurnitureCardContent({ item: stored, side, busy = false, onPick, showSellerPhotos = false, eager = false, className = '' }: FurnitureCardProps) {
   const { saved, toggleSave } = useMarketplace();
+  // Display copy only: the demo marking moves from the title/description into a badge.
+  const demo = isDemoListing(stored);
+  const item = { ...stored, title: displayTitle(stored), description: displayDescription(stored) };
   const [photo, setPhoto] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -79,7 +83,7 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
       onPointerCancel={() => { photoTouch.current = null; }}
       onLostPointerCapture={() => { photoTouch.current = null; }}>
       {photos.length > 1 ? <CarouselImage key={`${currentPhoto}-${photos[currentPhoto]}`} src={photos[currentPhoto]} title={`${item.title}, photo ${currentPhoto + 1}`} eager={eager} /> : <FurniturePhoto src={photos[0] ?? '/images/furniture-placeholder.svg'} title={photos.length ? `${item.title}, photo 1` : `${item.title}, photo unavailable`} eager={eager} />}
-      <ConditionBadge condition={item.condition} />
+      <span className="card-flags"><ConditionBadge condition={item.condition} />{demo && <span className="status-badge is-demo">Demo</span>}</span>
       <button type="button" className="save-button" onPointerDown={e => e.stopPropagation()} aria-label={`${isSaved ? 'Unsave' : 'Save'} ${side ?? item.title}`} aria-pressed={isSaved} disabled={busy || saving} onClick={() => void save()}>
         <Icon name="heart" fill={isSaved ? 'currentColor' : 'none'} />
       </button>

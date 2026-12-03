@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
 import { AI_CONDITION_NOTE, priceLabel } from "@/lib/domain";
+import { displayTitle, isDemoListing, listedAgo } from "@/lib/listing-display";
 
 export type IconName = "sofa" | "search" | "heart" | "bookmark" | "sparkles" | "message" | "user" | "plus" | "arrow" | "close" | "pin" | "check" | "filter" | "shield" | "leaf" | "chevron" | "send" | "box" | "home";
 export function Icon({ name, size = 22, ...props }: { name: IconName; size?: number } & React.SVGProps<SVGSVGElement>) {
@@ -79,20 +80,36 @@ export function PriceTag({ price, className = "" }: { price: number; className?:
 export function ConditionBadge({ condition, className = "" }: { condition: string; className?: string }) {
   return <span className={`condition-badge${className ? ` ${className}` : ""}`} data-condition={condition}>{condition}</span>;
 }
-export function ListingCard({ listing }: { listing: Listing }) {
+/** Condition badge plus, when Claude estimated it from the photos, a short "AI estimate" marker (full note for screen readers). */
+export function ConditionWithSource({ listing }: { listing: Pick<Listing, "condition" | "conditionSource"> }) {
+  return <span className="condition-group"><ConditionBadge condition={listing.condition} className="is-inline" />{listing.conditionSource && <span className="ai-mark" title={AI_CONDITION_NOTE}><span aria-hidden="true" className="ai-long">AI estimate</span><span aria-hidden="true" className="ai-short">AI</span><span className="sr-only">{AI_CONDITION_NOTE}</span></span>}</span>;
+}
+/** Sold / Demo markers in the photo's top-left corner. */
+export function CardFlags({ listing }: { listing: Listing }) {
+  const demo = isDemoListing(listing);
+  if (listing.status !== "sold" && !demo) return null;
+  return <span className="card-flags">{listing.status === "sold" && <span className="status-badge is-sold card-status">Sold</span>}{demo && <span className="status-badge is-demo">Demo</span>}</span>;
+}
+/**
+ * The grid card. One anatomy on every screen: photo (price on it), a two-line title, one meta line.
+ * When the active filters already fix the pickup area, the meta line says how long ago it was listed instead.
+ */
+export function ListingCard({ listing, areaFixed = false }: { listing: Listing; areaFixed?: boolean }) {
   const { saved, toggleSave, notify } = useMarketplace();
   const isSaved = saved.includes(listing.id);
+  const title = displayTitle(listing);
+  const ago = areaFixed ? listedAgo(listing.createdAt) : "";
   return <article className="listing-card">
-    <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><FurniturePhoto src={listing.imageUrls[0]} title={listing.title} /></Link>
+    <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><FurniturePhoto src={listing.imageUrls[0]} title={title} /></Link>
       <PriceTag price={listing.price} className="card-price" />
-      {listing.status === "sold" && <span className="status-badge is-sold card-status">Sold</span>}
-      <button className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${listing.title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} fill={isSaved ? "currentColor" : "none"} /></button>
+      <CardFlags listing={listing} />
+      <button className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} fill={isSaved ? "currentColor" : "none"} /></button>
     </div>
-    <div className="card-copy"><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p className="card-meta"><ConditionBadge condition={listing.condition} className="is-inline" /><span className="card-area"><Icon name="pin" size={14} />{listing.area}</span></p>{listing.conditionSource && <p className="card-ai-note">{AI_CONDITION_NOTE}</p>}</div>
+    <div className="card-copy"><h3><Link href={`/listings/${listing.id}`}>{title}</Link></h3><p className="card-meta"><ConditionWithSource listing={listing} />{ago ? <span className="card-area">{ago}</span> : <span className="card-area"><Icon name="pin" size={14} />{listing.area}</span>}</p></div>
   </article>;
 }
-export function FurnitureGrid({ listings }: { listings: Listing[] }) {
-  return <div className="furniture-grid">{listings.map(listing => <ListingCard key={listing.id} listing={listing} />)}</div>;
+export function FurnitureGrid({ listings, areaFixed = false }: { listings: Listing[]; areaFixed?: boolean }) {
+  return <div className="furniture-grid">{listings.map(listing => <ListingCard key={listing.id} listing={listing} areaFixed={areaFixed} />)}</div>;
 }
 export function LoadingState({ label = 'Loading furniture', count = 6 }: { label?: string; count?: number }) {
   return <div role="status" aria-label={label} className={`skeleton-grid ${count === 2 ? 'comparison-skeleton' : ''}`}><span className="sr-only">{label}</span>{Array.from({ length: count }, (_, i) => <div aria-hidden="true" className="skeleton" key={i} />)}</div>;

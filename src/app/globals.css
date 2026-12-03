@@ -1510,6 +1510,30 @@ html { scroll-behavior:smooth; }
 .card-ai-note { margin:0; font-size:13px; color:var(--text-muted); }
 .site-footer .footer-links a { font-weight:700; color:var(--navy); }
 
+/* ===== Round 2 · Cards: one 4:3 photo that fills the frame, a two-line title, one meta line ===== */
+.card-image { aspect-ratio:4/3; overflow:hidden; }
+.card-image>a { position:absolute; inset:0; }
+.card-image img,.furniture-card-photo>img,.furniture-carousel-image img { object-fit:cover; object-position:center 58%; }
+.listing-card { display:flex; flex-direction:column; }
+.listing-card h3 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:2.6em; }
+.card-meta { flex-wrap:nowrap; overflow:hidden; white-space:nowrap; min-width:0; }
+.card-area { display:block; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.card-area svg { display:inline-block; vertical-align:-2px; margin-right:3px; }
+.condition-group { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+.ai-mark { display:inline-flex; align-items:center; min-height:22px; padding:2px 8px; border-radius:var(--radius-pill); background:var(--navy-tint); color:var(--navy); font-size:12px; font-weight:700; line-height:1.2; }
+.card-flags { position:absolute; top:10px; left:10px; z-index:2; display:flex; gap:6px; align-items:center; }
+.card-flags .card-status,.card-flags .condition-badge,.furniture-card-photo .card-flags .condition-badge { position:static; }
+.furniture-card-photo .card-flags { top:12px; left:12px; }
+.status-badge.is-demo { background:white; color:var(--navy); box-shadow:0 2px 8px rgba(6,24,51,.18); }
+.demo-note { margin:0; }
+.ai-short { display:none; }
+@media(max-width:767px) {
+  .card-flags { top:8px; left:8px; }
+  .status-badge { min-height:24px; padding:3px 10px; font-size:12px; }
+  .ai-mark { padding:2px 7px; font-size:11px; }
+  .ai-long { display:none; } .ai-short { display:inline; }
+}
+
 /* ── First HTML ────────────────────────────────────────────────────────────────────────────────────────────────
    A page's first HTML is its signed-out view with no query string. The script in <head> (src/lib/first-paint.ts)
    marks <html> before the first paint when that view is the wrong one, and these rules draw a loading state in

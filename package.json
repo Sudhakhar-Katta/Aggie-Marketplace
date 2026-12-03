@@ -11,7 +11,7 @@
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "check:env": "node scripts/check-env.mjs",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/trust.test.ts tests/trust-events.test.ts tests/trust-route.test.ts tests/listing-suggestions.test.ts tests/price-record.test.ts tests/price-suggestions.test.ts tests/photo-test.test.ts tests/access.test.ts tests/lock-account.test.mjs tests/session-check.test.mjs tests/pixabay-listings.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/preferences.test.ts tests/purchase-confirmation.test.ts tests/onboarding.test.ts tests/routing.test.ts tests/pairs.test.ts tests/comparison-submit.test.ts tests/scripts-env.test.ts tests/storage-errors.test.ts tests/trust.test.ts tests/trust-events.test.ts tests/trust-route.test.ts tests/listing-suggestions.test.ts tests/price-record.test.ts tests/price-suggestions.test.ts tests/photo-test.test.ts tests/access.test.ts tests/lock-account.test.mjs tests/session-check.test.mjs tests/pixabay-listings.test.ts tests/listing-display.test.ts",
     "test:preferences:integration": "node --experimental-strip-types --test tests/preferences.integration.test.ts",
     "test:e2e": "playwright test",
     "test:rules": "node --test tests/rules.test.mjs",
