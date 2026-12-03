@@ -48,12 +48,16 @@ for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(0);
 });
 
-test('desktop Compare: the Filters sheet fits the screen and never scrolls the page', async ({ page }) => {
+test('desktop Compare keeps the pair and Neither on screen; the Filters sheet never scrolls the page', async ({ page }) => {
   // The last step needs a pickup area with a single listing: South Davis, among the 8 sample listings.
   await startWithSampleListings(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/discover');
   await expect(page.locator('.preference-card')).toHaveCount(2);
+  const neither = (await page.getByRole('button', { name: 'Neither', exact: true }).boundingBox())!;
+  expect(neither.y + neither.height).toBeLessThan(768);
+  const [a, b] = await page.locator('.preference-card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().height));
+  expect(Math.abs(a - b)).toBeLessThan(1);
   // No scroll area inside the page: the filters are a sheet, not a bounded rail.
   await expect(page.locator('.discovery-filter')).toHaveCount(0);
   const sheet = await openFilters(page);

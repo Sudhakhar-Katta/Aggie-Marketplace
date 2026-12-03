@@ -100,11 +100,11 @@ function FurnitureCardContent({ item: stored, side, busy = false, onPick, showSe
     </div>}
     <div className="furniture-card-copy">
       <div className="furniture-card-title"><h2>{item.title}</h2><strong>{priceLabel(item.price)}</strong></div>
-      <p className="comparison-category">{item.category}</p>
-      {item.conditionSource && <p>{AI_CONDITION_NOTE}</p>}
-      <p className="furniture-location"><Icon name="pin" size={14} />{item.area}</p>
-      <p>{item.dimensions || 'Dimensions not provided'}</p>
-      <p className="furniture-description">{item.description}</p>
+      {/* The same three facts on every card, so a pair lines up: category and area, size, and an AI marker when the condition is Claude's estimate. */}
+      <p className="furniture-facts"><span className="comparison-category">{item.category}</span><span className="furniture-location"><Icon name="pin" size={14} />{item.area}</span></p>
+      <p className="furniture-size">{item.dimensions || 'Dimensions not provided'}{item.conditionSource && <span className="ai-mark" title={AI_CONDITION_NOTE}><span aria-hidden="true">AI estimate</span><span className="sr-only">{AI_CONDITION_NOTE}</span></span>}</p>
+      {/* Compare shows only the facts; the single Swipe card has room for the description. */}
+      {!side && <p className="furniture-description">{item.description}</p>}
       <div className="furniture-card-actions">
         {onPick && <button type="button" className="button primary" disabled={busy || saving} aria-label={`Choose This: ${side ?? item.title}`} onClick={e => { if (e.detail <= 1) onPick(); }}>Choose this</button>}
         <Link className="text-link" href={detailsHref} aria-label={`View details for ${side ?? item.title}`}>View details<Icon name="arrow" size={14} /></Link>
