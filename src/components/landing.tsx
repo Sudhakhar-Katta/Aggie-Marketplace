@@ -1,21 +1,47 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useMarketplace } from "./marketplace-provider";
 import { Icon, PendingView, Shell } from "./ui";
 
-const steps = [
-  { icon: "shield", title: "Sign in with UC Davis Google", copy: "Your UC Davis Google account keeps the community to Aggies. No new password." },
-  { icon: "sofa", title: "Find or list furniture", copy: "Browse secondhand pieces or post your own in minutes." },
-  { icon: "pin", title: "Meet up around Davis", copy: "Agree on a public spot nearby and pick it up in person. No shipping." },
+// One photo story instead of three icon cards. Photos are the app's sample pictures, marked "Sample".
+const story = [
+  { image: "/images/landing/shelf.webp", title: "Find it", copy: "Browse secondhand pieces from students around Davis, or search for the one thing you need." },
+  { image: "/images/landing/desk.webp", title: "Compare a few", copy: "Pick between two pieces at a time. Discover learns your taste and shows you more like it." },
+  { image: "/images/landing/nightstand.webp", title: "Meet up and pick it up", copy: "Message the seller, agree on a public spot nearby, and collect it in person. No shipping." },
 ] as const;
 
-const safety = [
-  { icon: "shield", copy: "UC Davis Google accounts only." },
-  { icon: "pin", copy: "Pickup only, around Davis. No shipping." },
-  { icon: "close", copy: "Report and block anything that feels off." },
-  { icon: "check", copy: "Moderators review every report." },
+// Two of the app's own sample listings (src/lib/sample-data.ts), so nothing here is made up.
+const pair = [
+  { key: "a", title: "Everyday reading chair", price: "$25", facts: "Like new · West Davis", image: "/images/landing/chair.webp" },
+  { key: "b", title: "Compact linen loveseat", price: "$85", facts: "Good · Central Davis", image: "/images/landing/sofa.webp" },
 ] as const;
+
+const trust = [
+  { icon: "shield", copy: "UC Davis Google accounts only." },
+  { icon: "pin", copy: "Pickup only, at public spots around Davis." },
+  { icon: "close", copy: "Report or block anyone. Moderators review every report." },
+] as const;
+
+/** A small, working taste of Compare. It saves nothing and never touches the preference model. */
+function ComparePreview() {
+  const [picked, setPicked] = useState<string | null>(null);
+  const choice = pair.find(item => item.key === picked);
+  return <div className="landing-try">
+    <div className="landing-try-pair" role="group" aria-label="Sample comparison">
+      {pair.map(item => <div key={item.key} className={`landing-try-card${picked === item.key ? " is-picked" : ""}${picked && picked !== item.key ? " is-other" : ""}`}>
+        <div className="landing-try-photo"><img src={item.image} alt="" width={720} height={540} loading="lazy" decoding="async" /><span className="chip landing-sample">Sample</span></div>
+        <div className="landing-try-copy">
+          <div className="landing-try-title"><h3>{item.title}</h3><strong>{item.price}</strong></div>
+          <p>{item.facts}</p>
+          <button type="button" className={`button${picked === item.key ? "" : " primary"}`} aria-pressed={picked === item.key} onClick={() => setPicked(item.key)}>{picked === item.key ? <><Icon name="check" size={18} />Chosen</> : "Choose this"}</button>
+        </div>
+      </div>)}
+    </div>
+    <p className="landing-try-result" aria-live="polite">{choice ? <>You picked the {choice.title.toLowerCase()}. In Discover, picks like this teach the app what you like. <Link href="/discover" className="text-link">Try Discover<Icon name="arrow" size={16} /></Link></> : "Tap the one you’d rather have."}</p>
+  </div>;
+}
 
 export function Landing() {
   const { demo, restartPreviewOnboarding } = useMarketplace();
@@ -38,36 +64,25 @@ export function Landing() {
 
       <section className="landing-steps" aria-labelledby="landing-how">
         <h2 id="landing-how" className="landing-section-title">How it works</h2>
-        <ol className="landing-step-list">
-          {steps.map(step => <li key={step.title} className="landing-step">
-            <span className="landing-step-icon"><Icon name={step.icon} size={24} /></span>
-            <h3>{step.title}</h3><p>{step.copy}</p>
+        <ol className="landing-story">
+          {story.map((step, index) => <li key={step.title} className="landing-story-step">
+            <div className="landing-story-photo"><img src={step.image} alt="" width={720} height={540} loading="lazy" decoding="async" /><span className="chip landing-sample">Sample</span></div>
+            <div className="landing-story-copy"><span className="landing-story-number" aria-hidden="true">{index + 1}</span><h3>{step.title}</h3><p>{step.copy}</p></div>
           </li>)}
         </ol>
       </section>
 
       <section className="landing-discover" aria-labelledby="landing-discover-title">
-        <h2 id="landing-discover-title" className="landing-section-title">Find what fits you</h2>
-        <p className="landing-lead">Compare two pieces, and Discover learns what you like.</p>
-        <div className="landing-compare" aria-hidden="true">
-          <div className="landing-compare-card">
-            <div className="landing-compare-image"><Image src="/images/chair.png" alt="" fill sizes="45vw" style={{ objectFit: "cover" }} /><span className="chip landing-sample">Sample</span></div>
-            <h3>Reading chair</h3>
-          </div>
-          <div className="landing-compare-card">
-            <div className="landing-compare-image"><Image src="/images/desk.png" alt="" fill sizes="45vw" style={{ objectFit: "cover" }} /><span className="chip landing-sample">Sample</span></div>
-            <h3>Study desk</h3>
-          </div>
+        <div className="landing-discover-copy">
+          <h2 id="landing-discover-title" className="landing-section-title">Which would you rather have?</h2>
+          <p className="landing-lead">That&rsquo;s the whole idea behind Discover: pick between two pieces, and it learns what you like. Try it.</p>
         </div>
-        <Link href="/discover" className="text-link">Try Discover<Icon name="arrow" size={18} /></Link>
+        <ComparePreview />
       </section>
 
-      <section className="landing-safety" aria-labelledby="landing-safety-title">
-        <h2 id="landing-safety-title" className="landing-section-title">Safe by design</h2>
-        <ul className="landing-safety-list">
-          {safety.map(point => <li key={point.copy} className="landing-safety-item">
-            <span className="landing-safety-icon"><Icon name={point.icon} size={20} /></span>{point.copy}
-          </li>)}
+      <section className="landing-trust" aria-label="Safety">
+        <ul>
+          {trust.map(point => <li key={point.copy}><Icon name={point.icon} size={22} />{point.copy}</li>)}
         </ul>
       </section>
 

@@ -81,3 +81,18 @@ test("phone tab bar shows Home, Browse, Sell, Saved, Inbox", async ({ page }) =>
   }
   await noOverflow(page);
 });
+
+test("the landing's sample comparison answers a pick and saves nothing", async ({ page }) => {
+  await page.goto("/");
+  const section = page.locator(".landing-discover");
+  await expect(section.getByRole("heading", { level: 2, name: "Which would you rather have?" })).toBeVisible();
+  // Discover's preference state and saved pieces must not change.
+  const learned = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith("aggie-preferences") || key === "aggie-preview-v1").map(([key, value]) => [key, key === "aggie-preview-v1" ? JSON.parse(value).saved : value]).sort()));
+  await page.waitForFunction(() => localStorage.getItem("aggie-preview-v1") !== null);
+  const before = await learned();
+  await section.getByRole("button", { name: "Choose this" }).first().click();
+  await expect(section.getByRole("button", { name: "Chosen" })).toHaveAttribute("aria-pressed", "true");
+  await expect(section.locator(".landing-try-result")).toContainText("You picked the everyday reading chair.");
+  await expect(section.getByRole("link", { name: "Try Discover" })).toHaveAttribute("href", "/discover");
+  expect(await learned()).toBe(before);
+});
