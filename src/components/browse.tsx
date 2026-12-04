@@ -1,7 +1,6 @@
 "use client";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { browseListings, defaultFilters, type Filters } from "@/lib/domain";
 import { onboardingToFilters } from "@/lib/onboarding";
@@ -9,14 +8,11 @@ import { ActiveFilters, FilterBar } from "./filter-bar";
 import { useMarketplace } from "./marketplace-provider";
 import { AccessGate, EmptyState, Icon, FurnitureGrid, Shell } from "./ui";
 
-// Bento category tiles (DESIGN.md). Free filters by price and never touches the category, and vice versa.
-// The photos are small pre-cut WebP files (public/images/tiles, ~20 KB) served as they are, not through the image
-// optimizer. The Beds tile was blank on the live site when these went through the optimizer as 2 MB PNGs
-// (the exact cause there is unconfirmed; it renders locally).
-const categoryTiles: { label: string; kind: "category" | "free"; image?: string }[] = [
-  { label: "Seating", kind: "category", image: "/images/tiles/sofa.webp" },
-  { label: "Desks & tables", kind: "category", image: "/images/tiles/desk.webp" },
-  { label: "Beds", kind: "category", image: "/images/tiles/bed.webp" },
+// Category shortcuts. Free filters by price and never touches the category, and vice versa. Words only: no pictures.
+const categoryTiles: { label: string; kind: "category" | "free" }[] = [
+  { label: "Seating", kind: "category" },
+  { label: "Desks & tables", kind: "category" },
+  { label: "Beds", kind: "category" },
   { label: "Free", kind: "free" },
 ];
 
@@ -60,7 +56,7 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
   const content = <div className={`${embedded ? "browse-embedded" : "page-container"} browse-page ${savedOnly ? "saved-page" : ""}`}>
     {!savedOnly && <Suspense><SearchFromUrl onQuery={seedSearch} /></Suspense>}
     {!embedded && <header className="browse-intro">
-      <h1>{savedOnly ? "Saved" : "Find your kind of furniture"}</h1>
+      <h1>{savedOnly ? "Saved" : "Furniture for sale"}</h1>
       <p>{savedOnly ? (savedEmpty ? "Furniture you heart shows up here." : `${saved.length} ${saved.length === 1 ? "piece" : "pieces"} you're keeping an eye on.`) : "Secondhand pieces from UC Davis students, picked up around Davis."}</p>
     </header>}
     <section id="furniture" className="browse-section" aria-label={savedOnly ? "Saved furniture" : "Browse furniture"}>
@@ -71,8 +67,7 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
           const pressed = tile.kind === "free" ? filters.maxPrice === 0 : filters.category === tile.label;
           return <button key={tile.label} type="button" className={`category-tile${tile.kind === "free" ? " is-free" : ""}`} aria-pressed={pressed} aria-label={tile.kind === "free" ? "Free furniture" : undefined}
             onClick={() => tile.kind === "free" ? update({ minPrice: null, maxPrice: pressed ? null : 0 }) : update({ category: pressed ? "All furniture" : tile.label as Filters["category"] })}>
-            {tile.image ? <Image src={tile.image} alt="" fill unoptimized /> : <Icon name="leaf" size={30} />}
-            <span>{tile.label}</span>
+                        <span>{tile.label}</span>
           </button>;
         })}
       </div>}

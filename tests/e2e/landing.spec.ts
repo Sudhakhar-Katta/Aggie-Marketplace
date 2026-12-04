@@ -22,7 +22,7 @@ async function completeOnboarding(page: Page) {
 
 test("landing renders with working CTAs on desktop", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Your next place, furnished by Aggies." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Used furniture from UC Davis students." })).toBeVisible();
   const hero = page.locator(".landing-hero-copy");
   await expect(hero.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/welcome");
   await expect(hero.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
@@ -33,7 +33,7 @@ test("landing renders with working CTAs on desktop", async ({ page }) => {
 test("landing fits a 375px phone with no overflow", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Your next place, furnished by Aggies." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Used furniture from UC Davis students." })).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: "test-results/landing-phone.png", fullPage: true });
 });
@@ -82,17 +82,16 @@ test("phone tab bar shows Home, Browse, Sell, Saved, Inbox", async ({ page }) =>
   await noOverflow(page);
 });
 
-test("the landing's sample comparison answers a pick and saves nothing", async ({ page }) => {
+test("the landing leads with search and categories, and uses no generated pictures", async ({ page }) => {
   await page.goto("/");
-  const section = page.locator(".landing-discover");
-  await expect(section.getByRole("heading", { level: 2, name: "Which would you rather have?" })).toBeVisible();
-  // Discover's preference state and saved pieces must not change.
-  const learned = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith("aggie-preferences") || key === "aggie-preview-v1").map(([key, value]) => [key, key === "aggie-preview-v1" ? JSON.parse(value).saved : value]).sort()));
-  await page.waitForFunction(() => localStorage.getItem("aggie-preview-v1") !== null);
-  const before = await learned();
-  await section.getByRole("button", { name: "Choose this" }).first().click();
-  await expect(section.getByRole("button", { name: "Chosen" })).toHaveAttribute("aria-pressed", "true");
-  await expect(section.locator(".landing-try-result")).toContainText("You picked the everyday reading chair.");
-  await expect(section.getByRole("link", { name: "Try Discover" })).toHaveAttribute("href", "/discover");
-  expect(await learned()).toBe(before);
+  const hero = page.locator(".landing-hero-copy");
+  await hero.getByRole("searchbox", { name: "Search furniture" }).fill("desk");
+  await hero.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse\?q=desk/);
+  await expect(page.getByRole("searchbox", { name: "Search furniture" })).toHaveValue("desk");
+  await page.goto("/");
+  await expect(page.getByRole("navigation", { name: "Categories" }).getByRole("link", { name: "Beds", exact: true })).toHaveAttribute("href", "/browse?q=beds");
+  // Preview shows the sample listings; the page's own chrome has no illustrative images.
+  await expect(page.getByRole("heading", { level: 2, name: "Just listed" })).toBeVisible();
+  expect(await page.locator(".landing img:not(.listing-card img)").count()).toBe(0);
 });

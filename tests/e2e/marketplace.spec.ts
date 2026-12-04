@@ -5,7 +5,7 @@ for (const width of [375, 768, 1280]) {
   test(`browse layout at ${width}px has no overflow and correct navigation`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/browse");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find your kind of furniture");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture for sale");
     await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);
     const firstPhoto = page.locator(".listing-card img").first();
     await expect(firstPhoto).toHaveCSS("object-fit", "cover");

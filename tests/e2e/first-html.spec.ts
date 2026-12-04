@@ -11,7 +11,7 @@ test.use({ javaScriptEnabled: false });
 test('/browse shows its header, heading, search box and filters before JavaScript runs', async ({ page }) => {
   await page.goto('/browse');
   await expect(page.getByRole('banner')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find your kind of furniture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture for sale');
   await expect(page.getByRole('searchbox', { name: 'Search furniture' })).toBeVisible();
   // Every filter lives in the Filters sheet; the first HTML holds the bar that opens it.
   await expect(page.locator('.filter-bar')).toHaveCount(1);
@@ -31,7 +31,7 @@ test('/saved shows its header, heading and empty state before JavaScript runs', 
 test('/ shows the landing page before JavaScript runs', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('banner')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your next place, furnished by Aggies.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Used furniture from UC Davis students.');
   await expect(page.getByRole('main').getByRole('link', { name: 'Get started' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'How it works' })).toBeVisible();
 });
@@ -47,7 +47,7 @@ test('/login shows the sign-in page before JavaScript runs', async ({ page }) =>
 test('/welcome shows step 1 before JavaScript runs', async ({ page }) => {
   await page.goto('/welcome');
   await expect(page.getByText('Step 1 of 5')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture, from one Aggie to the next.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up your account');
   await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible();
 });
 
@@ -83,7 +83,7 @@ test.describe('before the app has loaded', () => {
   test('a browser last signed in as a member is not shown the landing page, the sign-in form or the "Sign in" links', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('aggie-member-hint-v1', '1'));
     await page.goto('/');
-    await expect(page.locator('h1')).toHaveText('Your next place, furnished by Aggies.');
+    await expect(page.locator('h1')).toHaveText('Used furniture from UC Davis students.');
     await expect(page.locator('h1')).toBeHidden();
     await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
     await expect(page.getByRole('banner')).toBeVisible();
@@ -102,7 +102,7 @@ test.describe('before the app has loaded', () => {
 
     for (const url of ['/welcome?step=4', '/welcome?edit=1']) {
       await page.goto(url);
-      await expect(page.locator('h1')).toHaveText('Furniture, from one Aggie to the next.');
+      await expect(page.locator('h1')).toHaveText('Set up your account');
       await expect(page.locator('h1')).toBeHidden();
       await expect(page.getByText('Step 1 of 5')).toBeHidden();
     }
@@ -114,7 +114,7 @@ test.describe('before the app has loaded', () => {
 
   test('any other query string leaves the page alone', async ({ page }) => {
     await page.goto('/?utm_source=newsletter');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your next place, furnished by Aggies.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Used furniture from UC Davis students.');
     await page.goto('/login?next=/saved');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
   });
@@ -131,7 +131,7 @@ test.describe('once the app has loaded', () => {
       localStorage.setItem('aggie-member-hint-v1', '1');
     });
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your next place, furnished by Aggies.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Used furniture from UC Davis students.');
     expect(await page.evaluate(() => localStorage.getItem('aggie-member-hint-v1'))).toBeNull();
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');

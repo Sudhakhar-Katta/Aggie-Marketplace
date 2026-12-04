@@ -94,7 +94,7 @@ export function LoginGate() {
   if (view.member) return <>{reader}<GateLoading /></>;
 
   // After Google sign-in the provider sees the new member, and the effect above sends them on (to the name box if they have no name).
-  // Desktop: the form on the left, a photo with the three trust facts on the right. Phones show the form only.
+  // Desktop: the form on the left, the three trust facts on the right. Phones show the form only.
   return <>{reader}<Shell><div className="page-container auth-page auth-split"><div className="auth-main"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
     {demo && <PreviewNote />}
     <GoogleSignIn
@@ -105,7 +105,7 @@ export function LoginGate() {
     <p className="field-help login-new">New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
   </section></div>
     <aside className="auth-aside" aria-label="Why sign in with UC Davis Google">
-      <img src="/images/tiles/sign-in.webp" alt="" width={720} height={900} />
+      <h2>Before you sign in</h2>
       <ul>{authFacts.map(fact => <li key={fact.copy}><Icon name={fact.icon} size={20} />{fact.copy}</li>)}</ul>
     </aside></div><PendingView /></Shell></>;
 }
