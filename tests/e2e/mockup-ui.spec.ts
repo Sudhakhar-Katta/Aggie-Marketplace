@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { sampleListings } from '../../src/lib/sample-data';
 import { preferenceKey } from './preference-key';
 import { startWithSampleListings } from './sample-preview';
+import { closeFilters, openFilters } from './filters';
 
 for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and shortlist at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 });
@@ -19,10 +20,10 @@ for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and
   const neither = (await page.getByRole('button', { name: 'Neither', exact: true }).boundingBox())!;
   expect(Math.abs(neither.x + neither.width / 2 - pair.x - pair.width / 2)).toBeLessThan(1);
   expect(neither.y).toBeGreaterThanOrEqual(pair.y + pair.height);
+  // Filters sit in a bar above the pair (no side rail), so the pair gets the full width.
+  const bar = (await page.locator('.filter-bar').boundingBox())!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(pair.y);
   if (width > 1100) {
-    const sidebar = (await page.locator('.discovery-filter').boundingBox())!;
-    expect(Math.abs(sidebar.y - pair.y)).toBeLessThan(1);
-    expect(sidebar.x + sidebar.width).toBeLessThan(pair.x);
     const toggle = (await page.locator('.discovery-modes').boundingBox())!;
     expect(toggle.x + toggle.width).toBeGreaterThan(pair.x + pair.width - 1);
   }
@@ -47,32 +48,33 @@ for (const width of [1440, 1024, 390]) test(`mockup layout, mode persistence and
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(0);
 });
 
-test('desktop comparison keeps lower filters accessible inside a bounded sidebar', async ({ page }) => {
+test('desktop Compare keeps the pair and Neither on screen; the Filters sheet never scrolls the page', async ({ page }) => {
   // The last step needs a pickup area with a single listing: South Davis, among the 8 sample listings.
   await startWithSampleListings(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/discover');
   await expect(page.locator('.preference-card')).toHaveCount(2);
-  const rail = page.locator('.discovery-filter');
-  const pair = (await page.locator('.preference-pair').boundingBox())!;
-  const sidebar = (await rail.boundingBox())!;
-  expect(Math.abs(sidebar.y - pair.y)).toBeLessThan(1);
-  expect(sidebar.y + sidebar.height).toBeLessThan(768);
   const neither = (await page.getByRole('button', { name: 'Neither', exact: true }).boundingBox())!;
   expect(neither.y + neither.height).toBeLessThan(768);
-  await page.evaluate(() => window.scrollTo({ top: 500, behavior: 'instant' }));
-  await expect.poll(async () => (await rail.boundingBox())!.y).toBe(16);
-  await expect(rail.getByRole('radio', { name: 'All furniture', exact: true })).toBeVisible();
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  await rail.getByLabel('Filter by pickup area').focus();
-  expect(await rail.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  const [a, b] = await page.locator('.preference-card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().height));
+  expect(Math.abs(a - b)).toBeLessThan(1);
+  // No scroll area inside the page: the filters are a sheet, not a bounded rail.
+  await expect(page.locator('.discovery-filter')).toHaveCount(0);
+  const sheet = await openFilters(page);
+  const box = (await sheet.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(768);
+  await sheet.getByLabel('Filter by pickup area').selectOption('South Davis');
   expect(await page.evaluate(() => scrollY)).toBe(0);
-  await rail.getByLabel('Filter by pickup area').selectOption('South Davis');
-  await expect(rail.getByLabel('Filter by pickup area')).toHaveValue('South Davis');
+  await closeFilters(page);
+  await expect(page.getByRole('button', { name: 'Remove filter: South Davis' })).toBeVisible();
   await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-location')).toContainText('South Davis');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove filter: South Davis' }).click();
+  await page.getByRole('button', { name: 'Choose This: B', exact: true }).click();
+  await expect(page.locator('.preference-status')).toContainText('1 comparisons learned.');
 });
 
 test('comparison trains once, neither preserves model and retry storage failure remains recoverable', async ({ page }) => {
@@ -105,11 +107,13 @@ test('shared category, price, condition, location and reset filters constrain bo
   // The 8 sample listings have one bed, one Good listing in North Davis and nothing in East Davis.
   await startWithSampleListings(page);
   await page.goto('/discover');
-  const rail = page.locator('.discovery-filter');
+  let rail = await openFilters(page);
   await rail.getByRole('radio', { name: 'Beds', exact: true }).check();
   await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
+  await closeFilters(page);
   await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-stage .comparison-category')).toHaveText('Beds');
+  rail = await openFilters(page);
   await rail.getByLabel('Minimum price', { exact: true }).fill('100');
   await rail.getByLabel('Maximum price', { exact: true }).fill('20');
   await expect(page.getByRole('heading', { name: 'Check your price range' })).toBeVisible();
@@ -120,8 +124,9 @@ test('shared category, price, condition, location and reset filters constrain bo
   await expect(page.locator('.swipe-stage .furniture-location')).toContainText('North Davis');
   await expect(page.locator('.swipe-stage .condition-badge')).toHaveText('Good');
   expect(await rail.getByLabel('Filter by pickup area').locator('option').allTextContents()).not.toContain('East Davis');
+  await closeFilters(page);
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
-  await expect(rail.getByLabel('Filter by condition')).toHaveValue('Good');
+  await expect(page.getByRole('button', { name: 'Remove filter: Good condition' })).toBeVisible();
   await expect(page.locator('.preference-card')).toHaveCount(0);
 });
 
@@ -151,7 +156,7 @@ test('swipe decisions, undo, reload, keyboard and failed save use existing persi
 test('mobile filter drawer traps and restores focus; typing does not submit a decision', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/discover');
-  const trigger = page.getByRole('button', { name: 'Filters', exact: true });
+  const trigger = page.getByRole('button', { name: /^Filters/ });
   await trigger.click();
   const drawer = page.getByRole('dialog', { name: 'Furniture filters' });
   await expect(drawer).toBeVisible();

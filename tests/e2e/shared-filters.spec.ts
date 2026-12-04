@@ -12,12 +12,13 @@ for (const width of [1440, 390]) {
   test(`filter design is consistent on every screen at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     let reference: unknown;
-    // Saved hides its controls while empty, so give it something saved.
-    await page.addInitScript(listings => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: [listings[0].id], skipped: [], blocked: [], conversations: [] })), sampleListings);
+    // Saved shows its controls from 7 saved pieces, so save all 8.
+    await page.addInitScript(listings => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: listings.map(item => item.id), skipped: [], blocked: [], conversations: [] })), sampleListings);
     for (const screen of screens) {
       await page.goto(screen.route);
       if (screen.mode) await page.getByRole('button', { name: screen.mode, exact: true }).click();
-      if (width < 1101 || screen.name === 'Saved') await page.getByRole('button', { name: /^Filters/ }).click();
+      // Every screen keeps all filters in the same Filters sheet.
+      await page.getByRole('button', { name: /^Filters/ }).click();
       const controls = page.locator('.filter-controls');
       await expect(controls.getByRole('radio', { name: 'All furniture', exact: true })).toBeVisible();
       await expect(controls.getByLabel('Filter by condition')).toBeVisible();
@@ -45,7 +46,7 @@ for (const width of [1440, 390]) {
     await page.addInitScript(({ listings, saveAll }) => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: saveAll ? listings.map(item => item.id) : [], skipped: [], blocked: [], conversations: [] })), { listings: sampleListings, saveAll: screen.name === 'Saved' });
     await page.goto(screen.route);
     if (screen.mode) await page.getByRole('button', { name: screen.mode, exact: true }).click();
-    if (width < 1101 || screen.name === 'Saved') await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('button', { name: /^Filters/ }).click();
     const controls = page.locator('.filter-controls');
     await controls.getByRole('radio', { name: 'Seating', exact: true }).check();
     await controls.getByLabel('Maximum price', { exact: true }).fill('50');

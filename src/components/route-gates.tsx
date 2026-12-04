@@ -94,7 +94,8 @@ export function LoginGate() {
   if (view.member) return <>{reader}<GateLoading /></>;
 
   // After Google sign-in the provider sees the new member, and the effect above sends them on (to the name box if they have no name).
-  return <>{reader}<Shell><div className="page-container narrow-page auth-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
+  // Desktop: the form on the left, the three trust facts on the right. Phones show the form only.
+  return <>{reader}<Shell><div className="page-container auth-page auth-split"><div className="auth-main"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
     {demo && <PreviewNote />}
     <GoogleSignIn
       disabled={demo}
@@ -102,8 +103,18 @@ export function LoginGate() {
       actionsClassName="form-actions"
     />
     <p className="field-help login-new">New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
-  </section></div><PendingView /></Shell></>;
+  </section></div>
+    <aside className="auth-aside" aria-label="Why sign in with UC Davis Google">
+      <h2>Before you sign in</h2>
+      <ul>{authFacts.map(fact => <li key={fact.copy}><Icon name={fact.icon} size={20} />{fact.copy}</li>)}</ul>
+    </aside></div><PendingView /></Shell></>;
 }
+
+const authFacts = [
+  { icon: "shield", copy: "UC Davis Google accounts only." },
+  { icon: "pin", copy: "Pickup only, around Davis. No shipping." },
+  { icon: "close", copy: "Report and block anything that feels off." },
+] as const;
 
 /** `/signup` — account creation lives in onboarding; send everyone to /welcome (or on for signed-in members). */
 export function SignupGate() {

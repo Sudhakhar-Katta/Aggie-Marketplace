@@ -6,6 +6,7 @@ import { comparisonConstraints, initialState, recommend, type PreferenceState } 
 import { defaultShoppingFilters, isUnread, previewText, priceLabel, sortConversations, type Conversation, type Listing } from "@/lib/domain";
 import { preferenceStorageKey, useMarketplace } from "./marketplace-provider";
 import { EmptyState, FurnitureGrid, Icon, LoadingState, Shell } from "./ui";
+import { displayTitle } from "@/lib/listing-display";
 import { GettingStartedChecklist } from "./getting-started-checklist";
 
 const statusLabels: Record<Listing["status"], string> = { available: "Available", reserved: "Reserved", sold: "Sold" };
@@ -89,7 +90,7 @@ export function Dashboard() {
           const action = needsConfirmation(conversations, l.id, uid);
           return <li key={l.id} className="dashboard-row">
             <Link className="dashboard-row-main" href={`/listings/${l.id}`}>
-              <span className="dashboard-row-title">{l.title}</span>
+              <span className="dashboard-row-title">{displayTitle(l)}</span>
               <span className="dashboard-row-meta">{statusLabels[l.status]}{l.hidden ? " · Hidden for review" : ""} · {priceLabel(l.price)}</span>
             </Link>
             {action && <span className="dashboard-badge">Action needed</span>}

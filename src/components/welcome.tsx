@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
@@ -90,9 +89,8 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   if (step === 1) {
     return (
       <OnboardingShell step={step} edit={edit}>
-        <h1 ref={headingRef} tabIndex={-1}>Furniture, from one Aggie to the next.</h1>
+        <h1 ref={headingRef} tabIndex={-1}>Set up your account</h1>
         <p>Sign in with your UC Davis Google account and tell us what you&rsquo;re after. It takes about a minute.</p>
-        <div className="onboarding-photo"><Image src="/images/hero.png" alt="" fill sizes="(max-width: 767px) 100vw, 720px" style={{ objectFit: "cover" }} priority /></div>
         <ul className="onboarding-values">
           <li><Icon name="shield" size={20} /><span><strong>UC Davis Google only</strong><span>Everyone signs in with their UC Davis Google account. No new password to remember.</span></span></li>
           <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby. No shipping, no couriers.</span></span></li>

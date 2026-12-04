@@ -5,10 +5,10 @@ for (const width of [375, 768, 1280]) {
   test(`browse layout at ${width}px has no overflow and correct navigation`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/browse");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find your kind of furniture");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture for sale");
     await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);
     const firstPhoto = page.locator(".listing-card img").first();
-    await expect(firstPhoto).toHaveCSS("object-fit", "contain");
+    await expect(firstPhoto).toHaveCSS("object-fit", "cover");
     await expect(firstPhoto).toHaveJSProperty("complete", true);
     expect(await firstPhoto.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -26,7 +26,7 @@ test("search, free budget filter, empty state and reset", async ({ page }) => {
   await page.getByRole("searchbox", { name: "Search furniture" }).fill("Solid wood study desk");
   await expect(page.locator(".listing-card")).toHaveCount(1);
   await expect(page.locator(".listing-card")).toContainText("Solid wood study desk");
-  await page.getByRole("button", { name: "Free", exact: true }).click();
+  await page.getByLabel("Price", { exact: true }).selectOption({ label: "Free" });
   await expect(page.getByRole("heading", { name: "No furniture matches just yet." })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);

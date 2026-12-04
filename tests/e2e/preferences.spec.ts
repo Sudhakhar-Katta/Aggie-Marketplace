@@ -16,9 +16,9 @@ for (const width of [375,768,1280]) test(`comparison learning persists and fits 
   await expect(page.getByRole('status').filter({hasText:'1 comparisons learned.'})).toBeVisible();
   const region=page.getByRole('region',{name:/Compare furniture/}); await region.focus(); await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('status').filter({hasText:'2 comparisons learned.'})).toBeVisible();
-  if (width <= 1100) await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByLabel('Maximum price', {exact: true}).fill('0');
-  if (width <= 1100) await page.getByRole('button', { name: 'Show furniture', exact: true }).click();
+  await page.getByRole('button', { name: 'Show furniture', exact: true }).click();
   // Only the free bookcase is left, and Compare needs two listings.
   await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
   await expect(page.getByRole('button',{name:'Load another pair'})).toBeDisabled();
@@ -56,16 +56,16 @@ test('Compare shows same-category pairs first, then mixes categories, repeats a 
   expect(mixed[0]).not.toBe(mixed[1]);
   await expect(page.locator('.preference-status')).toContainText(`${mixed[0]} vs ${mixed[1]}`);
   // Seating has one pair and it was answered above, so it comes back marked as a repeat.
-  await page.getByRole('radio', { name: 'Seating', exact: true }).check();
+  await page.getByLabel('Category', { exact: true }).selectOption('Seating');
   await expect(page.getByText('seen this pair before')).toBeVisible();
   await expect(cards).toHaveCount(2);
   expect(await categories()).toEqual(['Seating', 'Seating']);
   // One Lighting listing is not enough to compare.
-  await page.getByRole('radio', { name: 'Lighting', exact: true }).check();
+  await page.getByLabel('Category', { exact: true }).selectOption('Lighting');
   await expect(page.getByRole('heading', { name: 'Not enough furniture matches your filters yet' })).toBeVisible();
   await expect(cards).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Load another pair' })).toBeDisabled();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'All furniture', exact: true })).toBeChecked();
+  await expect(page.getByLabel('Category', { exact: true })).toHaveValue('All furniture');
   await expect(cards).toHaveCount(2);
 });

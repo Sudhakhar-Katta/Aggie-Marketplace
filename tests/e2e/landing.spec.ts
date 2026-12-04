@@ -22,7 +22,7 @@ async function completeOnboarding(page: Page) {
 
 test("landing renders with working CTAs on desktop", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Your next place, furnished by Aggies." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Used furniture from UC Davis students." })).toBeVisible();
   const hero = page.locator(".landing-hero-copy");
   await expect(hero.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/welcome");
   await expect(hero.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
@@ -33,7 +33,7 @@ test("landing renders with working CTAs on desktop", async ({ page }) => {
 test("landing fits a 375px phone with no overflow", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Your next place, furnished by Aggies." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Used furniture from UC Davis students." })).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: "test-results/landing-phone.png", fullPage: true });
 });
@@ -80,4 +80,18 @@ test("phone tab bar shows Home, Browse, Sell, Saved, Inbox", async ({ page }) =>
     await expect(tabs.getByRole("link", { name: label })).toBeVisible();
   }
   await noOverflow(page);
+});
+
+test("the landing leads with search and categories, and uses no generated pictures", async ({ page }) => {
+  await page.goto("/");
+  const hero = page.locator(".landing-hero-copy");
+  await hero.getByRole("searchbox", { name: "Search furniture" }).fill("desk");
+  await hero.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse\?q=desk/);
+  await expect(page.getByRole("searchbox", { name: "Search furniture" })).toHaveValue("desk");
+  await page.goto("/");
+  await expect(page.getByRole("navigation", { name: "Categories" }).getByRole("link", { name: "Beds", exact: true })).toHaveAttribute("href", "/browse?q=beds");
+  // Preview shows the sample listings; the page's own chrome has no illustrative images.
+  await expect(page.getByRole("heading", { level: 2, name: "Just listed" })).toBeVisible();
+  expect(await page.locator(".landing img:not(.listing-card img)").count()).toBe(0);
 });

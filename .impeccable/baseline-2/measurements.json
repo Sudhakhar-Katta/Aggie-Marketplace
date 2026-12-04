@@ -1,0 +1,86 @@
+{
+  "fresh-1280x800": {
+    "firstCardTop": 555,
+    "firstCardBottom": 853,
+    "viewportHeight": 800,
+    "cardHeightsFirst8": [
+      298,
+      298,
+      298,
+      298,
+      298,
+      298,
+      298,
+      298
+    ],
+    "cardHeightSpread": 0,
+    "priceChipButtons": 6,
+    "priceInputs": 1,
+    "setupChip": false,
+    "categoryTiles": 4,
+    "cards": 68
+  },
+  "fresh-390x844": {
+    "firstCardTop": 592,
+    "firstCardBottom": 795,
+    "viewportHeight": 844,
+    "cardHeightsFirst8": [
+      203,
+      203,
+      246,
+      246,
+      222,
+      222,
+      226,
+      226
+    ],
+    "cardHeightSpread": 43,
+    "priceChipButtons": 6,
+    "priceInputs": 1,
+    "setupChip": false,
+    "categoryTiles": 4,
+    "cards": 68
+  },
+  "setup-1280x800": {
+    "firstCardTop": 615,
+    "firstCardBottom": 913,
+    "viewportHeight": 800,
+    "cardHeightsFirst8": [
+      298,
+      298,
+      298,
+      298,
+      298,
+      298,
+      298,
+      298
+    ],
+    "cardHeightSpread": 0,
+    "priceChipButtons": 6,
+    "priceInputs": 1,
+    "setupChip": true,
+    "categoryTiles": 4,
+    "cards": 11
+  },
+  "setup-390x844": {
+    "firstCardTop": 652,
+    "firstCardBottom": 898,
+    "viewportHeight": 844,
+    "cardHeightsFirst8": [
+      246,
+      246,
+      203,
+      203,
+      226,
+      226,
+      246,
+      246
+    ],
+    "cardHeightSpread": 43,
+    "priceChipButtons": 6,
+    "priceInputs": 1,
+    "setupChip": true,
+    "categoryTiles": 4,
+    "cards": 11
+  }
+}

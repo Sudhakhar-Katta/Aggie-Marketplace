@@ -48,6 +48,13 @@ test("every Browse filter still applies to sold example listings", () => {
     assert.ok(browse({ ...defaultFilters, ...filters }).includes("demo-sold"), JSON.stringify(filters));
   assert.deepEqual(browse({ ...defaultFilters, sort: "price-desc" }), ["demo-sold", "open"]);
 });
+test("Recommended lists sold examples after every available listing, even a cheaper or preferred one", () => {
+  const cheapSold = browseFixtures.map(item => item.id === "demo-sold" ? { ...item, price: 0 } : item);
+  const ids = (saved: string[]) => browseListings(cheapSold, defaultFilters, { saved, blocked: ["blocked-seller"], soldExamples }).map(item => item.id);
+  assert.deepEqual(ids([]), ["open", "demo-sold"]);
+  assert.deepEqual(ids(["demo-sold"]), ["open", "demo-sold"]);
+  assert.deepEqual(browse({ ...defaultFilters, sort: "price-desc" }), ["demo-sold", "open"], "explicit sorts still sort by their own key");
+});
 test("/saved keeps a saved sold example listing, but no other saved sold listing", () => {
   assert.deepEqual(browse(defaultFilters, { saved: ["demo-sold", "sold", "demo-hidden", "demo-blocked"], savedOnly: true }), ["demo-sold"]);
   assert.deepEqual(browse(defaultFilters, { saved: [], savedOnly: true }), []);

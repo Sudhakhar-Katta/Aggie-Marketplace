@@ -9,7 +9,7 @@ async function noHorizontalOverflow(page: Page) {
 
 async function walkToIntent(page: Page) {
   await page.goto("/welcome");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture, from one Aggie to the next.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set up your account");
   await page.getByRole("link", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.getByRole("button", { name: "Continue in preview" }).click(); // preview step 2
@@ -96,7 +96,7 @@ test("answers persist across a reload", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Find furniture/ })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("Browse shows the saved-setup filter chip and Reset clears it without changing setup", async ({ page }) => {
+test("Browse shows the saved-setup filter chips and Clear all clears them without changing setup", async ({ page }) => {
   await walkToIntent(page);
   await page.getByRole("button", { name: "Continue" }).click(); // keep default intent
   await expect(page.getByRole("heading", { level: 1, name: "Your setup" })).toBeVisible();
@@ -110,8 +110,8 @@ test("Browse shows the saved-setup filter chip and Reset clears it without chang
   const chip = page.locator(".setup-chip-row");
   await expect(chip).toBeVisible();
   await expect(chip).toContainText("From your setup");
-  // Reset clears the live filter chip but keeps the saved setup (chip returns after reload).
-  await chip.getByRole("button", { name: "Reset" }).click();
+  // Clear all clears the live filter chips but keeps the saved setup (they return after reload).
+  await chip.getByRole("button", { name: "Clear all" }).click();
   await expect(chip).toHaveCount(0);
   await page.reload();
   await expect(page.locator(".setup-chip-row")).toBeVisible();
