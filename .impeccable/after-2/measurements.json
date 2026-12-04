@@ -1,0 +1,68 @@
+{
+ "fresh": {
+  "/browse-1280": {
+   "firstTop": 447,
+   "firstBottom": 755,
+   "heights": [
+    308,
+    308,
+    308,
+    308,
+    308,
+    308,
+    308,
+    308
+   ]
+  },
+  "/saved-1280": {
+   "heights": []
+  },
+  "/browse-390": {
+   "firstTop": 464,
+   "firstBottom": 687,
+   "heights": [
+    222,
+    222,
+    222,
+    222,
+    222,
+    222,
+    222,
+    222
+   ]
+  },
+  "/saved-390": {
+   "heights": []
+  }
+ },
+ "setup_liveLike": {
+  "/browse-1280": {
+   "firstTop": 447,
+   "firstBottom": 755,
+   "heights": [
+    308,
+    308,
+    308,
+    308,
+    308,
+    308,
+    308,
+    308
+   ]
+  },
+  "/browse-390": {
+   "firstTop": 524,
+   "firstBottom": 747,
+   "heights": [
+    222,
+    222,
+    222,
+    222,
+    222,
+    222,
+    222,
+    222
+   ]
+  }
+ }
+}
