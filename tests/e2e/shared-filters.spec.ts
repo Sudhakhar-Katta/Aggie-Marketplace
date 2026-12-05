@@ -17,7 +17,7 @@ for (const width of [1440, 390]) {
     for (const screen of screens) {
       await page.goto(screen.route);
       if (screen.mode) await page.getByRole('button', { name: screen.mode, exact: true }).click();
-      if (width < 1101 || screen.name === 'Saved') await page.getByRole('button', { name: /^Filters/ }).click();
+      if (width < 1101 || screen.route !== '/discover') await page.getByRole('button', { name: /^Filters/ }).click();
       const controls = page.locator('.filter-controls');
       await expect(controls.getByRole('radio', { name: 'All furniture', exact: true })).toBeVisible();
       await expect(controls.getByLabel('Filter by condition')).toBeVisible();
@@ -45,7 +45,7 @@ for (const width of [1440, 390]) {
     await page.addInitScript(({ listings, saveAll }) => localStorage.setItem('aggie-preview-v1', JSON.stringify({ listings, saved: saveAll ? listings.map(item => item.id) : [], skipped: [], blocked: [], conversations: [] })), { listings: sampleListings, saveAll: screen.name === 'Saved' });
     await page.goto(screen.route);
     if (screen.mode) await page.getByRole('button', { name: screen.mode, exact: true }).click();
-    if (width < 1101 || screen.name === 'Saved') await page.getByRole('button', { name: /^Filters/ }).click();
+    if (width < 1101 || screen.route !== '/discover') await page.getByRole('button', { name: /^Filters/ }).click();
     const controls = page.locator('.filter-controls');
     await controls.getByRole('radio', { name: 'Seating', exact: true }).check();
     await controls.getByLabel('Maximum price', { exact: true }).fill('50');

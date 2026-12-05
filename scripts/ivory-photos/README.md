@@ -12,6 +12,6 @@ python -m venv .venv && .venv/bin/pip install "rembg[cpu]" pillow scipy numpy
 
 The script's own checks passed 40 of 60 photos. 16 of those were then dropped by eye because rembg picked the wrong
 object (a laptop instead of the desk, a vase instead of the chair) or cut the item badly. Those listings fall back to
-the seller's photo, which is the designed behaviour. Only the 24 kept files are listed in `src/lib/clean-photos.json`,
+the seller's photo, which is the designed behaviour. Only the 23 kept files are listed in `src/lib/clean-photos.json`,
 and `report.json` is not kept. Live uploads need the server-side pipeline plus a seller preview with
 "use my photo instead" (follow-up).

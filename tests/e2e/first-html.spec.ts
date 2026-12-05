@@ -11,7 +11,7 @@ test.use({ javaScriptEnabled: false });
 test('/browse shows its header, heading, search box and filters before JavaScript runs', async ({ page }) => {
   await page.goto('/browse');
   await expect(page.getByRole('banner')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find your kind of furniture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Browse');
   await expect(page.getByRole('searchbox', { name: 'Search furniture' })).toBeVisible();
   await expect(page.locator('.filter-controls')).toHaveCount(1);
 });
@@ -22,14 +22,14 @@ test('/saved shows its header, heading and empty state before JavaScript runs', 
   await page.goto('/saved');
   await expect(page.getByRole('banner')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Saved');
-  await expect(page.getByRole('heading', { level: 2, name: 'Your next favorite is out there.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Nothing saved yet.' })).toBeVisible();
 });
 
 // From here on, the first HTML is the page as a signed-out visitor sees it with no query string.
 test('/ shows the landing page before JavaScript runs', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('banner')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your next place, furnished by Aggies.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from UC Davis students who are moving out.');
   await expect(page.getByRole('main').getByRole('link', { name: 'Get started' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'How it works' })).toBeVisible();
 });
@@ -44,13 +44,13 @@ test('/login shows the sign-in page before JavaScript runs', async ({ page }) =>
 // Onboarding has its own top bar instead of the site header.
 test('/welcome shows step 1 before JavaScript runs', async ({ page }) => {
   await page.goto('/welcome');
-  await expect(page.getByText('Step 1 of 5')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture, from one Aggie to the next.');
+  await expect(page.getByText(/^Step \d of 5$/)).toHaveCount(0); // step 1 has no progress bar
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from UC Davis students who are moving out.');
   await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible();
 });
 
 // Sell and Inbox are for members, so what follows the heading waits for sign-in (and for the URL: an edit, a chat).
-for (const [route, heading] of [['/sell', 'Sell furniture'], ['/inbox', 'Inbox']] as const) {
+for (const [route, heading] of [['/sell', 'Sell an item'], ['/inbox', 'Inbox']] as const) {
   test(`${route} shows its header and heading before JavaScript runs`, async ({ page }) => {
     await page.goto(route);
     await expect(page.getByRole('banner')).toBeVisible();
@@ -81,7 +81,7 @@ test.describe('before the app has loaded', () => {
   test('a browser last signed in as a member is not shown the landing page, the sign-in form or the "Sign in" links', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('aggie-member-hint-v1', '1'));
     await page.goto('/');
-    await expect(page.locator('h1')).toHaveText('Your next place, furnished by Aggies.');
+    await expect(page.locator('h1')).toHaveText('Furniture from UC Davis students who are moving out.');
     await expect(page.locator('h1')).toBeHidden();
     await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
     await expect(page.getByRole('banner')).toBeVisible();
@@ -100,19 +100,19 @@ test.describe('before the app has loaded', () => {
 
     for (const url of ['/welcome?step=4', '/welcome?edit=1']) {
       await page.goto(url);
-      await expect(page.locator('h1')).toHaveText('Furniture, from one Aggie to the next.');
+      await expect(page.locator('h1')).toHaveText('Furniture from UC Davis students who are moving out.');
       await expect(page.locator('h1')).toBeHidden();
-      await expect(page.getByText('Step 1 of 5')).toBeHidden();
+      await expect(page.getByRole('link', { name: 'Create account' })).toBeHidden();
     }
 
     await page.goto('/sell?edit=some-listing');
-    await expect(page.locator('h1')).toHaveText('Sell furniture');
+    await expect(page.locator('h1')).toHaveText('Sell an item');
     await expect(page.locator('h1')).toBeHidden();
   });
 
   test('any other query string leaves the page alone', async ({ page }) => {
     await page.goto('/?utm_source=newsletter');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your next place, furnished by Aggies.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from UC Davis students who are moving out.');
     await page.goto('/login?next=/saved');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
   });
@@ -129,7 +129,7 @@ test.describe('once the app has loaded', () => {
       localStorage.setItem('aggie-member-hint-v1', '1');
     });
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your next place, furnished by Aggies.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from UC Davis students who are moving out.');
     expect(await page.evaluate(() => localStorage.getItem('aggie-member-hint-v1'))).toBeNull();
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');

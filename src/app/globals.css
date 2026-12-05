@@ -255,6 +255,34 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
 .discovery-content { min-width:0; display:flex; flex-direction:column; gap:16px; }
 .discovery-columns>.discovery-filter-trigger { grid-column:1/-1; justify-self:start; }
 .discovery-columns>.filters-sidebar:not(.is-open) { display:none; }
+/* Desktop: filters are a rail on the left, the shortlist a rail on the right, the cards in the middle. */
+@media (min-width:1101px) {
+  .discovery-columns { grid-template-columns:200px minmax(0,1fr) 220px; gap:40px; }
+  .discovery-columns>.discovery-filter-trigger,.discovery-filter .close-filters { display:none; }
+  .discovery-columns>.filters-sidebar.discovery-filter:not(.is-open) { display:block; position:sticky; top:96px; max-height:max(320px,calc(100dvh - 270px)); overflow-y:auto; padding:12px 0 0; border:0; border-top:var(--rule); background:transparent; }
+  .discovery-filter .filter-controls { gap:18px; }
+  .mockup-discovery { padding-top:32px; }
+  .discovery-header { padding-bottom:16px; margin-bottom:20px; }
+  .discovery-header h1 { font-size:36px; }
+  .discovery-header p { font-size:16px; margin-top:4px; }
+  /* Laptop screens: both cards, their buttons and Neither fit without scrolling. */
+  .mockup-discovery .preference-card .furniture-card-photo { aspect-ratio:auto; height:min(24vh,260px); }
+  .mockup-discovery .comparison-footer { margin-top:14px; }
+  .mockup-discovery .preference-card .furniture-description,.mockup-discovery .preference-card .furniture-dimensions { display:none; }
+  .mockup-discovery .preference-card .furniture-card-copy { padding:14px 18px 16px; gap:6px; }
+  .mockup-discovery .preference-card .furniture-card-title h2 { font-size:19px; }
+  .mockup-discovery .preference-card .furniture-card-title strong { font-size:21px; }
+  /* Swipe: Skip and Save sit either side of the card so they stay on screen. */
+  .mockup-discovery .swipe-stage { width:auto; display:grid; grid-template-columns:minmax(100px,1fr) minmax(0,460px) minmax(100px,1fr); align-items:center; gap:20px; }
+  .mockup-discovery .swipe-stage>.swipe-card-motion { grid-column:2; grid-row:1; }
+  .mockup-discovery .swipe-buttons { display:contents; }
+  .mockup-discovery .swipe-buttons .swipe-action:first-child { grid-column:1; grid-row:1; }
+  .mockup-discovery .swipe-buttons .swipe-action:last-child { grid-column:3; grid-row:1; }
+  .mockup-discovery .swipe-stage .furniture-card-photo { aspect-ratio:auto; height:min(36vh,380px); }
+  .mockup-discovery .swipe-instructions { order:-1; margin:0 0 6px; }
+  .mockup-discovery .swipe-stage .furniture-description { -webkit-line-clamp:2; }
+  .swipe-sort { margin-bottom:8px; }
+}
 .discovery-shortlist { border-top:var(--rule); padding-top:12px; font-size:15px; position:sticky; top:96px; }
 .discovery-shortlist summary { font-weight:700; min-height:40px; display:flex; align-items:center; cursor:pointer; list-style:none; }
 .discovery-shortlist summary::-webkit-details-marker { display:none; }
@@ -270,7 +298,7 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
 .furniture-card { position:relative; display:flex; flex-direction:column; min-width:0; border:var(--rule); background:var(--paper); }
 .furniture-card-photo { position:relative; aspect-ratio:4/5; background:var(--ivory); border-bottom:var(--rule); overflow:hidden; user-select:none; }
 .furniture-carousel-image { width:100%; height:100%; }
-.furniture-carousel-image img { display:block; width:100%; height:100%; object-fit:cover; opacity:0; }
+.furniture-carousel-image img { display:block; width:100%; height:100%; object-fit:contain; opacity:0; }
 .furniture-carousel-image.is-seller img { object-fit:contain; padding:8%; }
 .furniture-carousel-image.is-loaded img { opacity:1; animation:carousel-photo-reveal 160ms ease-out; }
 @keyframes carousel-photo-reveal { from { opacity:0; } to { opacity:1; } }
@@ -284,7 +312,9 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
 .furniture-photo-controls button:focus-visible { outline-offset:-6px; }
 .furniture-card .save-button { position:absolute; top:44px; right:10px; z-index:3; min-height:32px; padding:4px 10px; border:1px solid var(--ink); background:var(--paper); font-size:14px; font-weight:600; }
 .furniture-card .save-button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
-.furniture-card-copy { display:flex; flex-direction:column; gap:8px; padding:20px 24px 22px; }
+.furniture-card-copy { display:flex; flex-direction:column; gap:8px; padding:20px 24px 22px; flex:1; }
+/* Side by side, both cards' buttons line up whatever the title length. */
+.preference-card .furniture-card-actions { margin-top:auto; padding-top:6px; }
 .furniture-card-title { display:flex; align-items:baseline; justify-content:space-between; gap:16px; }
 .furniture-card-title h2 { font-size:22px; letter-spacing:-.02em; overflow-wrap:anywhere; }
 .furniture-card-title strong { font-size:26px; font-weight:800; letter-spacing:-.02em; white-space:nowrap; }
@@ -299,10 +329,11 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
 .comparison-workspace>[role=region] { outline:none; }
 .preference-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
 .preference-card { transition:box-shadow var(--dur) var(--ease),transform var(--dur) var(--ease); }
-.preference-card:hover,.preference-card:focus-within { box-shadow:var(--shadow-hard); transform:translate(-2px,-2px); }
+.preference-card:hover,.preference-card:focus-within { box-shadow:var(--shadow-hard); }
 .preference-card .furniture-description { -webkit-line-clamp:2; }
 .comparison-repeat { margin-bottom:12px; }
-.comparison-footer { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-top:20px; color:var(--muted); font-size:15px; }
+.comparison-footer { display:flex; flex-direction:column; align-items:center; gap:8px; margin-top:20px; color:var(--muted); font-size:14px; text-align:center; }
+.comparison-footer .button { min-width:160px; }
 .preference-status { color:var(--muted); font-size:15px; }
 .comparison-preview-note { color:var(--muted); font-size:14px; }
 .recommendation-heading { margin-top:40px; padding-top:24px; border-top:var(--rule); display:flex; flex-direction:column; gap:6px; margin-bottom:20px; }
@@ -341,7 +372,7 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
 .listing-page { max-width:1180px; }
 .detail-layout { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); gap:64px; align-items:start; }
 .detail-gallery { display:flex; flex-direction:column; gap:12px; position:sticky; top:96px; }
-.detail-photo-frame { aspect-ratio:4/5; border:var(--rule); background:var(--ivory); overflow:hidden; }
+.detail-photo-frame { aspect-ratio:4/5; max-height:calc(100dvh - 240px); width:100%; border:var(--rule); background:var(--ivory); overflow:hidden; }
 .detail-photo-frame img { display:block; width:100%; height:100%; object-fit:cover; }
 .detail-photo-frame.is-seller img { object-fit:contain; padding:6%; }
 .photo-thumbnails { display:flex; gap:12px; flex-wrap:wrap; }
@@ -595,6 +626,13 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
   .filter-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 
+/* Narrow tablets: the five nav items need the wordmark's width, so the logo stands alone. */
+@media (min-width:768px) and (max-width:1000px) {
+  .site-header .brand > span { display:none; }
+  .desktop-nav { gap:18px; }
+  .header-inner { gap:16px; }
+}
+
 /* ===== Ivory · phones ===== */
 @media (max-width:767px) {
   :root { --page-x:20px; }
@@ -671,7 +709,7 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
   .swipe-card-motion .furniture-card { box-shadow:6px 6px 0 var(--ink); }
   .furniture-card-title h2 { font-size:20px; }
   .furniture-card-title strong { font-size:24px; }
-  .seller-photo-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .seller-photo-grid { grid-template-columns:1fr; }
   .discover-sticky-actions { bottom:calc(var(--tabbar-clearance) + 12px); grid-template-columns:1fr; gap:10px; }
   .discover-controls .button { flex:1; }
 

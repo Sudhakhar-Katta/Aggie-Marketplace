@@ -61,7 +61,7 @@ test('desktop comparison keeps lower filters accessible inside a bounded sidebar
   const neither = (await page.getByRole('button', { name: 'Neither', exact: true }).boundingBox())!;
   expect(neither.y + neither.height).toBeLessThan(768);
   await page.evaluate(() => window.scrollTo({ top: 500, behavior: 'instant' }));
-  await expect.poll(async () => (await rail.boundingBox())!.y).toBe(16);
+  await expect.poll(async () => (await rail.boundingBox())!.y).toBe(96);
   await expect(rail.getByRole('radio', { name: 'All furniture', exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await rail.getByLabel('Filter by pickup area').focus();
@@ -130,7 +130,7 @@ test('swipe decisions, undo, reload, keyboard and failed save use existing persi
   await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   const card = page.locator('.swipe-stage .furniture-card');
   const first = await card.locator('h2').innerText();
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(1);
   await expect(card.locator('h2')).not.toHaveText(first);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -142,7 +142,7 @@ test('swipe decisions, undo, reload, keyboard and failed save use existing persi
   await expect(card.locator('h2')).not.toHaveText(first);
   const current = await card.locator('h2').innerText();
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('Saved write unavailable'); }; });
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discovery-content .inline-error')).toContainText('Saved write unavailable');
   await expect(card.locator('h2')).toHaveText(current);
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(0);

@@ -49,7 +49,8 @@ export function DiscoverPage() {
   const deck = filterListings(eligible, { ...defaultFilters, ...filters, sort }, saved).filter(item => !saved.includes(item.id) && !skipped.includes(item.id));
   const current = !valid ? undefined : deck.find(item => item.id === restored) ?? deck[0];
   useEffect(() => {
-    const update = () => setSticky(mode === 'swipe' && !!current && !!stageRef.current && stageRef.current.getBoundingClientRect().bottom < STICKY_AT);
+    // Show the sticky Skip/Save once the stage's own buttons have scrolled under the header.
+    const update = () => { const buttons = stageRef.current?.querySelector('.swipe-buttons .swipe-action') ?? stageRef.current; setSticky(mode === 'swipe' && !!current && !!buttons && buttons.getBoundingClientRect().bottom < STICKY_AT); };
     window.addEventListener('scroll', update, { passive: true }); update();
     return () => window.removeEventListener('scroll', update);
   }, [mode, current?.id]);

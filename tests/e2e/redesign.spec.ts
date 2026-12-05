@@ -10,7 +10,7 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
     await page.screenshot({ path: `test-results/redesign-${name}-${width}.png`, fullPage: true });
   }
   await page.goto('/');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 246, 243)'); // DESIGN.md canvas
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(251, 250, 246)'); // DESIGN.md paper
   await inspect('home');
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-card-motion')).toHaveCSS('opacity', '1');
@@ -27,12 +27,12 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
   const cards = await page.locator('.preference-card').all();
   const a = await cards[0].boundingBox(), b = await cards[1].boundingBox();
   expect(Math.abs(a!.width - b!.width)).toBeLessThan(2);
-  // Direction C keeps the pair side by side at every width so both Choose buttons stay above the tab bar.
+  // The pair stays side by side at every width so both Choose buttons stay above the tab bar.
   expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
   await inspect('compare');
   await page.goto('/saved'); await inspect('saved-empty');
   await page.goto('/listings/sample-1');
-  await expect(page.getByRole('button', { name: 'Message seller', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Message / })).toBeEnabled();
   await expect(page.locator('.detail-photo')).toHaveCSS('object-fit', 'contain');
   await inspect('detail');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -40,10 +40,10 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
   await page.goto('/sell'); await inspect('create-listing');
   await page.goto('/profile'); await inspect('profile');
   await page.goto('/inbox'); await inspect('inbox-empty');
-  await page.goto('/listings/sample-1'); await page.getByRole('button', { name: 'Message seller', exact: true }).click();
+  await page.goto('/listings/sample-1'); await page.getByRole('button', { name: /^Message / }).click();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Hello! Is a campus pickup possible?');
-  await page.getByRole('button', { name: 'Send message' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('log')).toContainText('Hello! Is a campus pickup possible?'); await inspect('chat');
 });
 

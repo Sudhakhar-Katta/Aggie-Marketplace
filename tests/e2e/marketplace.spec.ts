@@ -5,7 +5,7 @@ for (const width of [375, 768, 1280]) {
   test(`browse layout at ${width}px has no overflow and correct navigation`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/browse");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find your kind of furniture");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Browse");
     await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);
     const firstPhoto = page.locator(".listing-card img").first();
     await expect(firstPhoto).toHaveCSS("object-fit", "contain");
@@ -26,8 +26,9 @@ test("search, free budget filter, empty state and reset", async ({ page }) => {
   await page.getByRole("searchbox", { name: "Search furniture" }).fill("Solid wood study desk");
   await expect(page.locator(".listing-card")).toHaveCount(1);
   await expect(page.locator(".listing-card")).toContainText("Solid wood study desk");
-  await page.getByRole("button", { name: "Free", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "No furniture matches just yet." })).toBeVisible();
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await page.getByLabel("Maximum price", { exact: true }).fill("0");
+  await expect(page.getByRole("heading", { name: "Nothing matches yet." })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(page.locator(".listing-card")).toHaveCount(previewBrowseCount);
 });
@@ -39,7 +40,7 @@ test("saving persists through refresh and can be undone", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("heading", { name: "Compact linen loveseat" })).toBeVisible();
   await page.getByRole("button", { name: "Unsave Compact linen loveseat", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your next favorite is out there." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing saved yet." })).toBeVisible();
 });
 test("Discover supports keyboard save/skip with retained focus", async ({ page }) => {
   await page.goto("/discover"); await page.getByRole("button", { name: "Swipe", exact: true }).click();
@@ -108,7 +109,7 @@ test("create, edit and archive a local preview listing", async ({ page }) => {
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Updated study chair");
   await page.getByRole("button", { name: "Mark as sold" }).click();
-  await expect(page.getByText("Found a new home", { exact: true })).toBeVisible();
+  await expect(page.locator(".detail-copy > .status-badge")).toBeVisible();
 });
 for (const width of [375, 1280]) test(`AI-estimated conditions are labeled for buyers, can be replaced, and are locked once reserved at ${width}px`, async ({ page }) => {
   const note = "AI estimate: confirm condition with the seller";
@@ -129,7 +130,7 @@ for (const width of [375, 1280]) test(`AI-estimated conditions are labeled for b
   // On the listing page the note sits under the price and condition badge, in the copy beside the photo.
   await page.goto("/listings/theirs");
   await expect(page.locator(".detail-copy")).toContainText(note);
-  await expect(page.getByText("Inspect the item before you pay.")).toBeVisible();
+  await expect(page.getByText("check the piece before you pay", { exact: false })).toBeVisible();
 
   // Keeping the estimate keeps the label. Choosing the same rating yourself removes it.
   await page.goto("/sell?edit=mine");
@@ -175,14 +176,14 @@ test("preview messaging, purchase requests, reporting and blocking are explicit"
   await page.getByLabel("What should a moderator know?").fill("This is a sample report for a concerning listing.");
   await page.getByRole("button", { name: "Submit report" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Preview report saved in this browser" })).toBeVisible();
-  await page.getByRole("button", { name: "Message seller" }).click();
+  await page.getByRole("button", { name: /^Message / }).click();
   await expect(page.getByText("Preview conversation.", { exact: false })).toBeVisible();
   await page.getByLabel("Message", { exact: true }).fill("Could you ship it to my apartment instead?");
-  await page.getByRole("button", { name: "Send message" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "pickup only" })).toBeVisible();
   await expect(page.getByRole("log")).not.toContainText("ship it to my apartment");
   await page.getByLabel("Message", { exact: true }).fill("Is this available for pickup this weekend?");
-  await page.getByRole("button", { name: "Send message" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("log")).toContainText("Is this available for pickup this weekend?");
   await page.getByRole("button", { name: "Request to buy" }).click();
   await expect(page.getByRole("button", { name: "Cancel request" })).toBeVisible();
@@ -208,7 +209,7 @@ test("reports reach the moderation page, where an admin can hide and restore a l
 });
 test("in-app messaging: quick replies, Enter to send, previews and unread badges", async ({ page }) => {
   await page.goto("/listings/sample-1");
-  await page.getByRole("button", { name: "Message seller" }).click();
+  await page.getByRole("button", { name: /^Message / }).click();
   await page.getByRole("button", { name: "Hi! Is this still available?" }).click();
   const box = page.getByLabel("Message", { exact: true });
   await expect(box).toHaveValue("Hi! Is this still available?");
