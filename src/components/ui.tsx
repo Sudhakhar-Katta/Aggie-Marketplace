@@ -38,9 +38,30 @@ export function Icon({ name, size = 22, ...props }: { name: IconName; size?: num
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true" {...props}>{paths[name]}</svg>;
 }
 
-/** The wordmark: lowercase, set in the page font, with the full stop. Never an icon. */
+/** The logo: a cow sitting in an armchair, line art in ink (also public/brand/aggie-marketplace-mark.svg). */
+export function LogoMark({ size = 36 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="logo-mark">
+    <path d="M22 62V38q0-6 6-6h44q6 0 6 6v24" />
+    <path d="M34 30q-10-5-17-1q3 8 15 7z" fill="currentColor" />
+    <path d="M66 30q10-5 17-1q-3 8-15 7z" fill="currentColor" />
+    <path d="M39 25q-4-3-4-8M61 25q4-3 4-8" />
+    <ellipse cx="50" cy="40" rx="18" ry="16" fill="var(--paper)" />
+    <path d="M34 34q2-10 12-12q0 7-6 11q-3 2-6 1z" fill="currentColor" stroke="none" />
+    <path d="M62 50q5-2 6-7q-6 1-7 6z" fill="currentColor" stroke="none" />
+    <circle cx="43" cy="38" r="2.1" fill="currentColor" stroke="none" />
+    <circle cx="57" cy="38" r="2.1" fill="currentColor" stroke="none" />
+    <ellipse cx="50" cy="48" rx="9.5" ry="5.5" fill="var(--paper)" />
+    <circle cx="46.5" cy="48" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="53.5" cy="48" r="1.3" fill="currentColor" stroke="none" />
+    <path d="M28 60h44v12H28z" fill="var(--paper)" />
+    <path d="M14 54q0-4 4-4h6q4 0 4 4v22H14zM72 54q0-4 4-4h6q4 0 4 4v22H72z" fill="var(--paper)" />
+    <path d="M28 72h44v4H28zM20 76l-2 10M80 76l2 10" />
+  </svg>;
+}
+
+/** The logo and the name, set in the page font. */
 export function Wordmark({ href, className = "" }: { href: string; className?: string }) {
-  return <Link href={href} className={`brand${className ? ` ${className}` : ""}`} aria-label="aggie market home">aggie market.</Link>;
+  return <Link href={href} className={`brand${className ? ` ${className}` : ""}`} aria-label="Aggie Marketplace home"><LogoMark /><span>Aggie Marketplace</span></Link>;
 }
 
 const navigation = [
@@ -87,7 +108,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </div></header>
     {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
-    <footer className="site-footer"><span>aggie market. · For UC Davis students. Not run by UC Davis.</span><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
+    <footer className="site-footer"><span>Aggie Marketplace · For UC Davis students. Not run by UC Davis.</span><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
     {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
       {tabs.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Inbox" && unread > 0 && <><span className="count" aria-hidden="true">{unread}</span><span className="sr-only">, {unread} unread</span></>}</Link>)}
     </nav>}

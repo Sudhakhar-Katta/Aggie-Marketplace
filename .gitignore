@@ -24,3 +24,4 @@ test-results/
 .impeccable/shots/
 .impeccable/live/
 # impeccable-ignore-end
+scripts/ivory-photos/report.json

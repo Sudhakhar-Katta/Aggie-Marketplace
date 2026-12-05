@@ -17,7 +17,7 @@ import { useUrlParams } from "./url-params";
 const GUIDELINES = [
   "Share a general pickup area, never your exact address.",
   "Meet in a public place where practical, and bring a friend for pickup.",
-  "Pickup only. There's no shipping or delivery on aggie market.",
+  "Pickup only. There's no shipping or delivery on Aggie Marketplace.",
   "Inspect the furniture and agree on payment before you hand anything over.",
   "Report or block anything that feels off.",
 ];
@@ -148,7 +148,7 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
 
   // Step 5 — Community guidelines + finish
   return <OnboardingShell step={step} edit={edit}><GuidelinesStep onboarding={onboarding} listings={listings} blocked={blocked} busy={busy} error={error} setError={setError}
-    onFinish={async () => { setBusy(true); try { const now = Date.now(); await saveOnboarding({ guidelinesAcceptedAt: now, completedAt: now }); notify("You're all set. Welcome to aggie market."); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
+    onFinish={async () => { setBusy(true); try { const now = Date.now(); await saveOnboarding({ guidelinesAcceptedAt: now, completedAt: now }); notify("You're all set. Welcome to Aggie Marketplace."); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;
 }
 
@@ -322,7 +322,7 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
     return (
       <>
         <h1 ref={headingRef} tabIndex={-1}>You&rsquo;re all set.</h1>
-        <p>Welcome to aggie market. Here&rsquo;s a good place to start.</p>
+        <p>Welcome to Aggie Marketplace. Here&rsquo;s a good place to start.</p>
         {showBuy && <div className="onboarding-picks">
           <h2>Your picks</h2>
           {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet. Browse everything to get started.</p>}

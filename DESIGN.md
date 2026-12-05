@@ -1,5 +1,5 @@
 ---
-name: aggie market
+name: Aggie Marketplace
 description: A student furniture marketplace for UC Davis. Scandinavian minimalism with a little neo-brutalism, photo-first on ivory.
 colors:
   paper: "#FBFAF6"
@@ -24,7 +24,7 @@ borders: { rule: "1.5px solid ink", hairline: "1px solid hair" }
 shadow: { hard: "8px 8px 0 ink (swipe card, chosen option, hovered Compare card); nothing else" }
 ---
 
-# Design system: aggie market
+# Design system: Aggie Marketplace
 
 Approved by Satya on 2026-12-05 (canvas https://claude.ai/artifact/CVHHoAQQSPtzAzorW883dU). It replaces Direction C
 (navy and lime) and the rejected "price tags" look. Satya rejected four earlier directions as looking "AI generated",
@@ -57,7 +57,10 @@ icons, badges and colour usually do. One hard offset shadow is the only depth, a
 
 ## Components
 
-- **Top bar:** lowercase wordmark "aggie market." left; plain text links (Browse, Discover, Saved, Inbox), a thin
+- **Name and logo (Satya, 2026-12-05):** "Aggie Marketplace". The logo is a cow sitting in an armchair, line art in
+  ink (`LogoMark` in `ui.tsx`, `public/brand/aggie-marketplace-mark.svg`); the app icon is a simpler version on ivory
+  (`src/app/icon.svg`, `apple-icon.png`).
+- **Top bar:** the logo and "Aggie Marketplace" left; plain text links (Browse, Discover, Saved, Inbox), a thin
   divider, bold "Sell an item", then the student's name. The current page gets a 2px underline. No boxed buttons in the
   top bar.
 - **Phone tab bar:** five text items (Home, Browse, Sell, Saved, Inbox); current = bold with a 3px ink bar on top.

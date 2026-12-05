@@ -101,7 +101,7 @@ export function LoginGate() {
       disabledAction={<Link href="/browse" className="button primary">Continue in preview</Link>}
       actionsClassName="form-actions"
     />
-    <p className="field-help login-new">New to aggie market? <Link className="text-link" href="/welcome">Get started</Link></p>
+    <p className="field-help login-new">New to Aggie Marketplace? <Link className="text-link" href="/welcome">Get started</Link></p>
   </section></div><PendingView /></Shell></>;
 }
 

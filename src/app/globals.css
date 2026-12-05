@@ -84,7 +84,8 @@ input[type=checkbox]:checked::after { opacity:1; }
 /* ===== Ivory · shell (top bar, preview line, footer, phone tab bar, toast) ===== */
 .site-header { position:sticky; top:0; z-index:50; background:var(--paper); border-bottom:var(--rule); }
 .header-inner { max-width:1280px; height:72px; margin:auto; padding:0 var(--page-x); display:flex; align-items:center; justify-content:space-between; gap:24px; }
-.brand { font-size:23px; font-weight:700; letter-spacing:-.035em; white-space:nowrap; line-height:1; }
+.brand { display:inline-flex; align-items:center; gap:10px; font-size:21px; font-weight:700; letter-spacing:-.03em; white-space:nowrap; line-height:1; color:var(--ink); }
+.logo-mark { flex-shrink:0; margin-top:-4px; }
 .desktop-nav { display:flex; align-items:center; gap:30px; height:100%; }
 .desktop-nav>a { position:relative; display:flex; align-items:center; height:44px; font-size:16px; font-weight:400; white-space:nowrap; }
 .desktop-nav>a::after { content:""; position:absolute; left:0; right:0; bottom:6px; height:2px; background:var(--ink); transform:scaleX(0); transition:transform var(--dur) var(--ease); }
@@ -600,7 +601,8 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
   html { scroll-padding-top:72px; }
   h1 { font-size:32px; }
   .header-inner { height:60px; }
-  .brand { font-size:21px; }
+  .brand { font-size:19px; gap:8px; }
+  .brand .logo-mark { width:32px; height:32px; }
   .desktop-nav:not(.signed-out-actions) { display:none; }
   .signed-out-actions { gap:18px; }
   .signed-out-actions .wide-only { display:none; }

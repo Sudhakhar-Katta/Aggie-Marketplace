@@ -19,6 +19,9 @@ function SwipeFurnitureCard({ listing, busy, onDecide }: { listing: Listing; bus
   return <motion.div className="swipe-card-motion" drag={busy ? false : 'x'} dragControls={dragControls} dragListener={false} onPointerDown={event => { if (!busy) dragControls.start(event); }} dragMomentum={false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.3} style={{ x, rotate: reduced ? 0 : rotate, touchAction: 'pan-y' }} onDragEnd={(_, info) => { if (Math.abs(info.offset.x) > Math.abs(info.offset.y) && Math.abs(info.offset.x) > 90) onDecide(info.offset.x > 0); }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .15 }}><FurnitureCard item={listing} busy={busy} eager showSellerPhotos /></motion.div>;
 }
 
+/** The Skip/Save buttons count as out of reach once they slide under the sticky top bar (72px) plus a little room. */
+const STICKY_AT = 96;
+
 export function DiscoverPage() {
   const [mode, setMode] = useState<'swipe' | 'compare'>('compare');
   const [mounted, setMounted] = useState(false);
@@ -46,7 +49,7 @@ export function DiscoverPage() {
   const deck = filterListings(eligible, { ...defaultFilters, ...filters, sort }, saved).filter(item => !saved.includes(item.id) && !skipped.includes(item.id));
   const current = !valid ? undefined : deck.find(item => item.id === restored) ?? deck[0];
   useEffect(() => {
-    const update = () => setSticky(mode === 'swipe' && !!current && !!stageRef.current && stageRef.current.getBoundingClientRect().bottom < 0);
+    const update = () => setSticky(mode === 'swipe' && !!current && !!stageRef.current && stageRef.current.getBoundingClientRect().bottom < STICKY_AT);
     window.addEventListener('scroll', update, { passive: true }); update();
     return () => window.removeEventListener('scroll', update);
   }, [mode, current?.id]);

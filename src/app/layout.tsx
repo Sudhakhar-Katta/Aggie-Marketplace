@@ -9,7 +9,7 @@ const grotesk = Schibsted_Grotesk({ subsets: ["latin"], display: "swap", variabl
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://127.0.0.1:3000"),
-  title: { default: "aggie market. Furniture from UC Davis students", template: "%s | aggie market." },
+  title: { default: "Aggie Marketplace: furniture from UC Davis students", template: "%s | Aggie Marketplace" },
   description: "Secondhand furniture from UC Davis students who are moving out. Message the seller and pick it up around Davis.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#FBFAF6" };

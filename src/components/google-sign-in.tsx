@@ -22,7 +22,7 @@ function SignInHelp() {
     <p>If this doesn&rsquo;t open, use Safari or Chrome. Some apps&rsquo; built-in browsers block Google sign-in.</p>
     <details>
       <summary>Using a shared computer?</summary>
-      <p>Signing out of aggie market doesn&rsquo;t sign you out of Google or UC Davis. When you&rsquo;re done, sign out here, then sign out of your UC Davis Google account and close the browser. Google&rsquo;s button may show the last person&rsquo;s name and photo. If it isn&rsquo;t you, choose another account.</p>
+      <p>Signing out of Aggie Marketplace doesn&rsquo;t sign you out of Google or UC Davis. When you&rsquo;re done, sign out here, then sign out of your UC Davis Google account and close the browser. Google&rsquo;s button may show the last person&rsquo;s name and photo. If it isn&rsquo;t you, choose another account.</p>
     </details>
   </div>;
 }

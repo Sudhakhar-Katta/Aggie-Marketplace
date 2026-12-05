@@ -41,7 +41,7 @@ export function ProfilePage() {
       {signOut}
       <p className="field-help">On a shared computer, also sign out of your UC Davis Google account. Signing out here doesn&rsquo;t sign you out of Google.</p>
     </> : user ? <>
-      <p>This browser has an older kind of sign-in that can&rsquo;t be used on aggie market any more. Sign out, then continue with your UC Davis Google account.</p>
+      <p>This browser has an older kind of sign-in that can&rsquo;t be used on Aggie Marketplace any more. Sign out, then continue with your UC Davis Google account.</p>
       {signOut}
       <p><Link className="button primary" href="/login?next=/profile">Continue with UC Davis Google</Link></p>
     </> : <>
