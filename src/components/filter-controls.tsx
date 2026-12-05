@@ -16,7 +16,7 @@ export function FilterControls({ filters, update, reset, showMinimumPrice = fals
   const id = useId();
   const priceError = filterPriceError(filters);
   return <div className="filter-controls">
-    <div className="filter-heading"><h2>Filters</h2><button type="button" className="text-button" onClick={reset}>Reset all</button>{onClose && <button type="button" className="button close-filters" aria-label="Close filters" onClick={onClose}><Icon name="close" size={18} /></button>}</div>
+    <div className="filter-heading"><h2>Filters</h2><button type="button" className="text-button" onClick={reset}>Reset all</button>{onClose && <button type="button" className="button close-filters" aria-label="Close filters" onClick={onClose}>Close</button>}</div>
     <fieldset><legend>Category</legend>{categories.map(category => <label className="radio-row" key={category}><input type="radio" name={`${id}-category`} checked={filters.category === category} onChange={() => update({ category })} /><span>{category}</span></label>)}</fieldset>
     <fieldset><legend>Price range</legend>
       {showMinimumPrice && <><label htmlFor={`${id}-min-price`} className="field-label">Minimum price</label><div className="price-input"><span aria-hidden="true">$</span><input id={`${id}-min-price`} type="number" min="0" max="10000" step="0.01" placeholder="Any minimum" value={filters.minPrice ?? ''} aria-invalid={!!priceError} aria-describedby={priceError ? `${id}-price-error` : undefined} onChange={event => update({ minPrice: event.target.value === '' ? null : Number(event.target.value) })} /></div></>}

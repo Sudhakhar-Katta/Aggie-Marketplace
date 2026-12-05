@@ -3,11 +3,11 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
 import { getFirebase } from "@/lib/firebase";
-import { groupByDay, isUnread, previewText, quickReplies, shortTime, sortConversations, type Conversation, type Message, type RequestStatus } from "@/lib/domain";
+import { groupByDay, isUnread, priceLabel, previewText, quickReplies, shortTime, sortConversations, type Conversation, type Message, type RequestStatus } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { PurchaseConfirmation } from "./purchase-confirmation";
 import { TrustFeedback } from "./trust-feedback";
-import { AccessGate, EmptyState, Icon, LoadingState, Shell } from "./ui";
+import { AccessGate, EmptyState, LoadingState, Shell, TilePhoto } from "./ui";
 import { useUrlParams } from "./url-params";
 
 function Chat({ conversation }: { conversation: Conversation }) {
@@ -71,7 +71,7 @@ function Chat({ conversation }: { conversation: Conversation }) {
     : "Purchase confirmed by both students.";
   const steps = ["Requested", "Accepted", "Met up", "Confirmed"];
   const reached = status === "pending" ? 1 : status === "accepted" ? 2 : status === "completed" ? 4 : 0;
-  return <div className="chat-panel"><header className="chat-header"><div><h2><Link href={`/listings/${conversation.listingId}`}>{conversation.listingTitle}</Link></h2><p>{otherName}</p></div><button className="text-button" onClick={() => block(otherId).catch(error => notify(error.message))}>{isBlocked ? "Unblock" : "Block"}</button></header>
+  return <div className="chat-panel"><header className="chat-header">{listing && <Link href={`/listings/${conversation.listingId}`} className="chat-thumb" tabIndex={-1} aria-hidden="true"><TilePhoto listing={listing} sizes="64px" label={false} /></Link>}<div><h2><Link href={`/listings/${conversation.listingId}`}>{conversation.listingTitle}</Link></h2><p>{otherName}{listing && <> · {priceLabel(listing.price)} · {listing.area} · Pickup</>}</p></div><button className="text-button" onClick={() => block(otherId).catch(error => notify(error.message))}>{isBlocked ? "Unblock" : "Block"}</button></header>
     <section className="request-panel" aria-label="Purchase request">
       {status !== "declined" && status !== "cancelled" && <ol className="request-steps" aria-label="Purchase progress">{steps.map((step, index) => <li key={step} className={index < reached ? "is-done" : index === reached ? "is-current" : undefined} aria-current={index === reached ? "step" : undefined}>{step}</li>)}</ol>}
       <p className="request-copy">{statusCopy}</p>
@@ -79,8 +79,8 @@ function Chat({ conversation }: { conversation: Conversation }) {
     </section>
     {demo && <p className="chat-notice">Preview conversation. Messages stay in this browser; no seller receives them.</p>}
     <div className="messages" role="log" aria-label="Conversation messages" aria-live="polite">{messages.length ? groupByDay(messages).map(group => <Fragment key={group.label + group.items[0].id}><p className="day-divider"><span>{group.label}</span></p>{group.items.map(message => <div key={message.id} className={`message ${message.senderId === uid ? "mine" : ""}`}><p>{message.text}</p><small>{nameOf(message.senderId)} · {new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small></div>)}</Fragment>) : <p className="messages-empty">Say hello, ask about the piece, and agree on a pickup plan.</p>}<div ref={messagesEnd} /></div>
-    {isBlocked ? <p className="chat-notice">You’ve blocked this student. Unblock them to send messages.</p> : <>{!text && <div className="quick-replies" aria-label="Quick replies">{starters.map(starter => <button key={starter} type="button" className="chip" onClick={() => pickStarter(starter)}>{starter}</button>)}</div>}<form ref={form} className="message-form" onSubmit={send}><label className="sr-only" htmlFor="chat-message">Message</label><textarea ref={box} id="chat-message" placeholder={`Message ${otherName}…`} required maxLength={2000} value={text} onKeyDown={onKeyDown} onChange={event => setText(event.target.value)} /><button className="button primary send-button" aria-label="Send message" disabled={busy || !text.trim()}><Icon name="send" size={18} /></button></form></>}
-    <p className="chat-notice chat-rules"><Icon name="shield" size={16} />Pickup only: no shipping or delivery. Keep personal details private. External payments are not verified by the platform.</p>
+    {isBlocked ? <p className="chat-notice">You’ve blocked this student. Unblock them to send messages.</p> : <>{!text && <div className="quick-replies" aria-label="Quick replies">{starters.map(starter => <button key={starter} type="button" className="chip" onClick={() => pickStarter(starter)}>{starter}</button>)}</div>}<form ref={form} className="message-form" onSubmit={send}><label className="sr-only" htmlFor="chat-message">Message</label><textarea ref={box} id="chat-message" placeholder={`Message ${otherName}…`} required maxLength={2000} value={text} onKeyDown={onKeyDown} onChange={event => setText(event.target.value)} /><button className="button primary send-button" disabled={busy || !text.trim()}>Send</button></form></>}
+    <p className="chat-notice chat-rules">Agree on payment before you meet. Pickup only: no shipping or delivery. Keep personal details private. External payments are not verified by the platform.</p>
     <PurchaseConfirmation conversation={conversation} currentUserId={uid}
     paymentRequired={listing?.price !== 0} disabled={isBlocked || busy}
     onAction={action => confirmPurchase(conversation.id, action)} /><TrustFeedback conversation={conversation} currentUserId={uid}
@@ -93,10 +93,10 @@ export function InboxPage() {
   const selected = params?.get("conversation") ?? null;
   const accessible = sortConversations(conversations.filter(conversation => conversation.participantIds.includes(uid)));
   const active = accessible.find(conversation => conversation.id === selected) ?? accessible[0];
-  return <Shell>{reader}<div className="page-container"><header className="page-heading"><h1>Inbox</h1><p>Questions, pickup plans and purchase requests with other students.</p></header><AccessGate>{
+  return <Shell>{reader}<div className="page-container"><header className="page-heading"><h1>Inbox</h1><p>Questions, pickup plans and requests to buy.</p></header><AccessGate>{
     // Opening a chat marks it read, so no chat opens until the URL has said which one.
     !params ? <LoadingState label="Loading conversations" /> : accessible.length ? <div className="inbox-layout"><nav className="conversation-list" aria-label="Your conversations">{accessible.map(conversation => { const unread = isUnread(conversation, uid) && active?.id !== conversation.id; return <Link key={conversation.id} href={`/inbox?conversation=${conversation.id}`} className={unread ? "unread" : undefined} aria-current={active?.id === conversation.id ? "true" : undefined}>
           <span className="conversation-top"><strong>{conversation.listingTitle}</strong>{conversation.lastMessageAt && <time dateTime={new Date(conversation.lastMessageAt).toISOString()}>{shortTime(conversation.lastMessageAt)}</time>}</span>
           <span className="conversation-preview">{unread && <span className="unread-dot" aria-label="Unread" role="img" />}{previewText(conversation, uid)}</span>
-          <span>{uid === conversation.buyerId ? conversation.sellerName : conversation.buyerName}{conversation.requestStatus !== "none" && <> · {requestLabel[conversation.requestStatus]}</>}</span></Link>; })}</nav>{active && <Chat key={active.id} conversation={active} />}</div> : <EmptyState icon="message" title="Your next conversation starts with a find." action={<Link href="/browse" className="button primary">Browse furniture<Icon name="arrow" size={18} /></Link>}>Open a listing and message the seller to get started. Your conversations and purchase requests will appear here.</EmptyState>}</AccessGate></div></Shell>;
+          <span>{uid === conversation.buyerId ? conversation.sellerName : conversation.buyerName}{conversation.requestStatus !== "none" && <> · {requestLabel[conversation.requestStatus]}</>}</span></Link>; })}</nav>{active && <Chat key={active.id} conversation={active} />}</div> : <EmptyState title="No conversations yet." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>Open a listing and message the seller to get started. Your conversations and purchase requests will appear here.</EmptyState>}</AccessGate></div></Shell>;
 }

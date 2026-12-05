@@ -6,19 +6,19 @@ const CONTACT = "satyakatta11@gmail.com";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
-  description: "What Aggie Furniture Plus saves, who can see it, and where it goes.",
+  description: "What aggie market saves, who can see it, and where it goes.",
 };
 
 export default function PrivacyPage() {
   return <Shell><div className="page-container narrow-page">
-    <header className="page-heading"><h1>Privacy policy</h1><p>What Aggie Furniture Plus saves, who can see it, and where it goes.</p></header>
+    <header className="page-heading"><h1>Privacy policy</h1><p>What aggie market saves, who can see it, and where it goes.</p></header>
     <p className="info-note">Last updated December 2, 2026.</p>
     <section className="profile-panel">
       <h2>Signing in</h2>
       <p>You sign in with your UC Davis Google account. Google shows the sign-in button and sends you to UC Davis to sign in, so Google’s and UC Davis’s own policies cover that step. We never see your password.</p>
-      <p>Our server checks Google’s signed proof that you control a verified @ucdavis.edu account in UC Davis’s Google Workspace. It then keeps one private record linking your Google account ID to a random Aggie Furniture Plus account ID, with the UC Davis email Google last confirmed and the date the link was made. Only our server can read it.</p>
+      <p>Our server checks Google’s signed proof that you control a verified @ucdavis.edu account in UC Davis’s Google Workspace. It then keeps one private record linking your Google account ID to a random aggie market account ID, with the UC Davis email Google last confirmed and the date the link was made. Only our server can read it.</p>
       <p>We don’t save your name or photo from Google. You type a first name, and other students see it on your listings and messages (if there isn’t one, we show “Aggie student”). That first name is also kept in your Firebase sign-in account. Firebase Authentication also keeps your account ID, when the account was created and last signed in, and whether it’s disabled.</p>
-      <p>When you sign in, our server’s log records your Aggie Furniture Plus account ID (not your email or your Google account ID). Like most websites, the site runs on Google’s hosting, which keeps request logs that include IP addresses. We haven’t set our own retention period for those logs.</p>
+      <p>When you sign in, our server’s log records your aggie market account ID (not your email or your Google account ID). Like most websites, the site runs on Google’s hosting, which keeps request logs that include IP addresses. We haven’t set our own retention period for those logs.</p>
 
       <h2>What we save</h2>
       <ul className="safety-list">
@@ -63,7 +63,7 @@ export default function PrivacyPage() {
 
       <h2>How long we keep it</h2>
       <p>There’s no automatic deletion schedule yet: data stays until we delete it. Removing a listing marks it sold and keeps it and its photos, and messages can’t be deleted in the app.</p>
-      <p>To ask for a copy of your data, a correction or deletion, email us. Deleting your account may not remove the private Google sign-in record described above, because that record is how the same Google account keeps the same Aggie Furniture Plus account.</p>
+      <p>To ask for a copy of your data, a correction or deletion, email us. Deleting your account may not remove the private Google sign-in record described above, because that record is how the same Google account keeps the same aggie market account.</p>
 
       <h2>Changes and contact</h2>
       <p>If this policy changes, we’ll update this page and the date above.</p>

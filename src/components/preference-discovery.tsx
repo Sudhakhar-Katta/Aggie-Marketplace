@@ -14,7 +14,8 @@ interface Result { comparison: Comparison | null; recommendations: Listing[]; st
  */
 interface PreviewPreferences { state: PreferenceState; seen: string[]; round?: number; answered?: string[] }
 
-export function PreferenceDiscovery({ filters = noConstraints, onClearFilters }: { filters?: Constraints; onClearFilters?: () => void }) {
+/** `compact` (onboarding): just the pair and its status, without the recommendations below it. */
+export function PreferenceDiscovery({ filters = noConstraints, onClearFilters, compact = false }: { filters?: Constraints; onClearFilters?: () => void; compact?: boolean }) {
   const { demo, user, preferenceUid, listings, blocked, uid } = useMarketplace();
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [feedback, setFeedback] = useState('');
@@ -87,12 +88,12 @@ export function PreferenceDiscovery({ filters = noConstraints, onClearFilters }:
       {comparison ? <>
         {comparison.repeat && <p className="info-note comparison-repeat">You&rsquo;ve seen this pair before.</p>}
         <div className="preference-pair">{([comparison.a, comparison.b]).map((item, i) => <FurnitureCard eager key={`${comparison.id}-${item.id}`} item={item} side={i === 0 ? 'A' : 'B'} busy={busy} onPick={() => void choose(i === 0 ? 'selectedA' : 'selectedB')} />)}</div>
-        <div className="comparison-footer"><button className="button" disabled={busy} onClick={e => { if (e.detail <= 1) void choose('skip'); }}><Icon name="close" />Neither</button><p>Skipping won’t change your preferences.</p></div>
-      </> : result && !busy && <EmptyState icon="sparkles" title="Not enough furniture matches your filters yet" action={onClearFilters ? <button type="button" className="button primary" onClick={onClearFilters}>Clear filters</button> : undefined}>Compare needs at least two available listings. Clear your filters to compare everything that&rsquo;s available.</EmptyState>}
+        <div className="comparison-footer"><button type="button" className="button" disabled={busy} onClick={e => { if (e.detail <= 1) void choose('skip'); }}>Neither</button><p>Skipping won’t change your preferences.</p></div>
+      </> : result && !busy && <EmptyState title="Not enough furniture matches your filters yet" action={onClearFilters ? <button type="button" className="button primary" onClick={onClearFilters}>Clear filters</button> : undefined}>Compare needs at least two available listings. Clear your filters to compare everything that&rsquo;s available.</EmptyState>}
     </div>
     <p className="preference-status" role="status" aria-live="polite">{comparison && <>{comparison.a.category === comparison.b.category ? comparison.a.category : `${comparison.a.category} vs ${comparison.b.category}`} &middot; </>}{busy ? 'Loading preferences…' : feedback} {result && `${result.state.interactionCount} comparisons learned.`}</p>
-    <button className="text-button" disabled={busy || (!!result && !comparison)} onClick={() => void load()}>Load another pair</button>
-    {demo && <p className="comparison-preview-note">Preview learning stays in this browser. Sign in for account persistence.</p>}
-    {result && <><header className="recommendation-heading"><h2>Your next finds</h2><p>{result.state.interactionCount ? 'Ranked using your comparisons, with exploration in upcoming pairs.' : 'A varied selection while you get started.'}</p></header><FurnitureGrid listings={result.recommendations} /></>}
+    {!compact && <button type="button" className="text-button" disabled={busy || (!!result && !comparison)} onClick={() => void load()}>Load another pair</button>}
+    {demo && !compact && <p className="comparison-preview-note">Preview learning stays in this browser. Sign in to keep it on your account.</p>}
+    {result && !compact && <><header className="recommendation-heading"><h2>Your next finds</h2><p>{result.state.interactionCount ? 'Ranked using your comparisons, with exploration in upcoming pairs.' : 'A varied selection while you get started.'}</p></header><FurnitureGrid listings={result.recommendations} /></>}
   </section>;
 }

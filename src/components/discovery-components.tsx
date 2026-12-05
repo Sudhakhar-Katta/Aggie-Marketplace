@@ -23,7 +23,7 @@ export function FilterSidebar({ filters, update, reset }: Pick<FilterControlsPro
     window.addEventListener('resize', resize);
     return () => { window.removeEventListener('resize', resize); document.body.style.overflow = overflow; previous?.focus(); };
   }, [open]);
-  return <><button type="button" className="button discovery-filter-trigger" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(true)}><Icon name="filter" />Filters</button>
+  return <><button type="button" className="button discovery-filter-trigger" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(true)}>Filters</button>
     {open && <button className="filter-backdrop" aria-label="Close filters" onClick={() => setOpen(false)} />}
     <aside id={panelId} ref={sidebar} role={open ? 'dialog' : undefined} aria-modal={open ? true : undefined} className={`filters-sidebar discovery-filter ${open ? 'is-open' : ''}`} aria-label="Furniture filters" onKeyDown={e => {
       if (e.key === 'Escape') setOpen(false);
@@ -50,5 +50,5 @@ export function ShortlistPanel() {
     try { await toggleSave(id); } catch (e) { setError((e as Error).message); }
     finally { lock.current = false; setPending(null); }
   }
-  return <details open className="discovery-shortlist"><summary>Shortlist ({items.length})</summary>{items.length ? <ul>{items.map(item => <li key={item.id}><Link href={`/listings/${item.id}`}><FurniturePhoto src={item.imageUrls[0]} title={item.title} /><span>{item.title}<strong>{priceLabel(item.price)}</strong></span></Link><button className="text-button" disabled={pending !== null} aria-label={`Remove ${item.title} from shortlist`} onClick={() => void remove(item.id)}><Icon name="close" size={16} /></button></li>)}</ul> : <p>Like furniture to save it here.</p>}{error && <p role="alert">{error}</p>}<Link className="text-link" href="/saved">View saved furniture<Icon name="arrow" size={14} /></Link></details>;
+  return <details open className="discovery-shortlist"><summary>Shortlist ({items.length})</summary>{items.length ? <ul>{items.map(item => <li key={item.id}><Link href={`/listings/${item.id}`}><FurniturePhoto src={item.imageUrls[0]} title={item.title} /><span>{item.title}<strong>{priceLabel(item.price)}</strong></span></Link><button className="text-button" disabled={pending !== null} aria-label={`Remove ${item.title} from shortlist`} onClick={() => void remove(item.id)}>Remove</button></li>)}</ul> : <p>Like furniture to save it here.</p>}{error && <p role="alert">{error}</p>}<Link className="text-link" href="/saved">View saved furniture</Link></details>;
 }

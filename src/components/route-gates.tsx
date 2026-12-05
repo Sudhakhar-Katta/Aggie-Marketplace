@@ -98,10 +98,10 @@ export function LoginGate() {
     {demo && <PreviewNote />}
     <GoogleSignIn
       disabled={demo}
-      disabledAction={<Link href="/browse" className="button primary">Continue in preview<Icon name="arrow" size={18} /></Link>}
+      disabledAction={<Link href="/browse" className="button primary">Continue in preview</Link>}
       actionsClassName="form-actions"
     />
-    <p className="field-help login-new">New to Aggie Furniture Plus? <Link className="text-link" href="/welcome">Get started<Icon name="arrow" size={14} /></Link></p>
+    <p className="field-help login-new">New to aggie market? <Link className="text-link" href="/welcome">Get started</Link></p>
   </section></div><PendingView /></Shell></>;
 }
 

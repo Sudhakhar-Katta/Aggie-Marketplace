@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AI_CONDITION_NOTE, priceLabel, type Listing } from '@/lib/domain';
 import { useMarketplace } from './marketplace-provider';
-import { ConditionBadge, FurniturePhoto, Icon } from './ui';
+import { listingPhotos } from '@/lib/photos';
+import { ConditionBadge, FurniturePhoto } from './ui';
 
 export interface FurnitureCardProps {
   item: Listing;
@@ -21,7 +22,7 @@ export function FurnitureCard(props: FurnitureCardProps) {
   return <FurnitureCardContent key={props.item.id} {...props} />;
 }
 
-function CarouselImage({ src, title, eager }: { src: string; title: string; eager: boolean }) {
+function CarouselImage({ src, title, eager, kind }: { src: string; title: string; eager: boolean; kind: string }) {
   const frame = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
@@ -29,8 +30,8 @@ function CarouselImage({ src, title, eager }: { src: string; title: string; eage
     const image = frame.current?.querySelector('img');
     if (image?.complete && image.naturalWidth > 0) setLoaded(true);
   }, []);
-  return <div ref={frame} className={`furniture-carousel-image${loaded ? ' is-loaded' : ''}`} aria-busy={!loaded} onLoadCapture={() => setLoaded(true)}>
-    <FurniturePhoto src={src} title={title} eager={eager} />
+  return <div ref={frame} className={`furniture-carousel-image is-${kind}${loaded ? ' is-loaded' : ''}`} aria-busy={!loaded} onLoadCapture={() => setLoaded(true)}>
+    <FurniturePhoto src={src} title={title} eager={eager} sizes="(max-width: 767px) 90vw, 40vw" />
   </div>;
 }
 
@@ -42,7 +43,8 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
   const lock = useRef(false);
   const photoTouch = useRef<{ id: number; x: number; y: number } | null>(null);
   const isSaved = saved.includes(item.id);
-  const photos = item.imageUrls.filter(url => url.trim().length > 0);
+  const shots = listingPhotos(item);
+  const photos = shots.map(shot => shot.src);
   const currentPhoto = Math.min(photo, Math.max(photos.length - 1, 0));
   const photoSuffix = ` for ${side ?? item.title}`;
   const detailsHref = `/listings/${item.id}`;
@@ -78,39 +80,34 @@ function FurnitureCardContent({ item, side, busy = false, onPick, showSellerPhot
       }}
       onPointerCancel={() => { photoTouch.current = null; }}
       onLostPointerCapture={() => { photoTouch.current = null; }}>
-      {photos.length > 1 ? <CarouselImage key={`${currentPhoto}-${photos[currentPhoto]}`} src={photos[currentPhoto]} title={`${item.title}, photo ${currentPhoto + 1}`} eager={eager} /> : <FurniturePhoto src={photos[0] ?? '/images/furniture-placeholder.svg'} title={photos.length ? `${item.title}, photo 1` : `${item.title}, photo unavailable`} eager={eager} />}
-      <ConditionBadge condition={item.condition} />
-      <button type="button" className="save-button" onPointerDown={e => e.stopPropagation()} aria-label={`${isSaved ? 'Unsave' : 'Save'} ${side ?? item.title}`} aria-pressed={isSaved} disabled={busy || saving} onClick={() => void save()}>
-        <Icon name="heart" fill={isSaved ? 'currentColor' : 'none'} />
-      </button>
+      {photos.length > 1 && <div className="photo-segments" role="group" aria-label={`Photos${photoSuffix}`} onPointerDown={e => e.stopPropagation()}>
+        {shots.map((shot, index) => <button type="button" key={`${index}-${shot.src}`} aria-label={`View photo ${index + 1}${photoSuffix}${shot.kind === 'cleaned' ? ', cleaned background' : ', seller photo'}`} aria-pressed={currentPhoto === index} onClick={() => setPhoto(index)}><span /></button>)}
+      </div>}
+      {photos.length > 1 ? <CarouselImage key={`${currentPhoto}-${photos[currentPhoto]}`} src={photos[currentPhoto]} kind={shots[currentPhoto].kind} title={`${item.title}, photo ${currentPhoto + 1}`} eager={eager} /> : <div className={`furniture-carousel-image is-loaded is-${shots[0]?.kind ?? 'seller'}`}><FurniturePhoto src={photos[0] ?? '/images/furniture-placeholder.svg'} title={photos.length ? `${item.title}, photo 1` : `${item.title}, photo unavailable`} eager={eager} sizes="(max-width: 767px) 90vw, 40vw" /></div>}
+      {shots.some(shot => shot.kind === 'cleaned') && <span className="photo-label">{shots[currentPhoto]?.kind === 'cleaned' ? 'Cleaned background' : 'Seller photo'}</span>}
+      <button type="button" className="save-button" onPointerDown={e => e.stopPropagation()} aria-label={`${isSaved ? 'Unsave' : 'Save'} ${side ?? item.title}`} aria-pressed={isSaved} disabled={busy || saving} onClick={() => void save()}>{isSaved ? 'Saved' : 'Save'}</button>
       {photos.length > 1 && <div className="furniture-photo-controls" role="group" aria-label={`Photo navigation${photoSuffix}`} onPointerDown={e => e.stopPropagation()}>
-        <button type="button" className="button" aria-label={`Previous photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto - 1 + photos.length) % photos.length)}><Icon name="chevron" size={20} style={{ transform: 'rotate(180deg)' }} /></button>
-        <span role="status" aria-label={`Current photo${photoSuffix}`}>{currentPhoto + 1} / {photos.length}</span>
-        <button type="button" className="button" aria-label={`Next photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto + 1) % photos.length)}><Icon name="chevron" size={20} /></button>
+        <button type="button" className="photo-prev" aria-label={`Previous photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto - 1 + photos.length) % photos.length)} />
+        <span className="sr-only" role="status" aria-label={`Current photo${photoSuffix}`}>{currentPhoto + 1} / {photos.length}</span>
+        <button type="button" className="photo-next" aria-label={`Next photo${photoSuffix}`} onClick={() => setPhoto((currentPhoto + 1) % photos.length)} />
       </div>}
     </div>
-    {photos.length > 1 && <div className="furniture-thumbnails" role="group" aria-label={`Photos${photoSuffix}`} onPointerDown={e => e.stopPropagation()}>
-      {photos.map((url, index) => <button type="button" key={`${index}-${url}`} className="button" aria-label={`View photo ${index + 1}${photoSuffix}`} aria-pressed={currentPhoto === index} onClick={() => setPhoto(index)}>
-        <FurniturePhoto src={url} title={`${item.title}, thumbnail ${index + 1}`} />
-      </button>)}
-    </div>}
     <div className="furniture-card-copy">
       <div className="furniture-card-title"><h2>{item.title}</h2><strong>{priceLabel(item.price)}</strong></div>
-      <p className="comparison-category">{item.category}</p>
-      {item.conditionSource && <p>{AI_CONDITION_NOTE}</p>}
-      <p className="furniture-location"><Icon name="pin" size={14} />{item.area}</p>
-      <p>{item.dimensions || 'Dimensions not provided'}</p>
+      <p className="furniture-meta"><ConditionBadge condition={item.condition} /><span className="furniture-location">{item.area}</span><span className="comparison-category">{item.category}</span></p>
+      {item.conditionSource && <p className="field-help">{AI_CONDITION_NOTE}</p>}
       <p className="furniture-description">{item.description}</p>
+      <p className="furniture-dimensions">{item.dimensions || 'Dimensions not provided'}</p>
       <div className="furniture-card-actions">
         {onPick && <button type="button" className="button primary" disabled={busy || saving} aria-label={`Choose This: ${side ?? item.title}`} onClick={e => { if (e.detail <= 1) onPick(); }}>Choose this</button>}
-        <Link className="text-link" href={detailsHref} aria-label={`View details for ${side ?? item.title}`}>View details<Icon name="arrow" size={14} /></Link>
+        <Link className="text-link" href={detailsHref} aria-label={`View details for ${side ?? item.title}`}>View details</Link>
       </div>
-      {showSellerPhotos && photos.length > 1 && <a href="#seller-photos" className="text-link" onPointerDown={e => e.stopPropagation()} onClick={e => {
+      {showSellerPhotos && item.imageUrls.length > 1 && <a href="#seller-photos" className="text-link" onPointerDown={e => e.stopPropagation()} onClick={e => {
         const gallery = document.getElementById('seller-photos');
         if (!gallery) return;
         e.preventDefault();
         window.scrollTo({ top: gallery.getBoundingClientRect().top + window.scrollY - 20, behavior: 'instant' });
-      }}>More seller photos ({photos.length - 1})<Icon name="arrow" size={14} /></a>}
+      }}>More seller photos ({item.imageUrls.length - 1})</a>}
       {error && <p className="inline-error" role="alert">{error}</p>}
     </div>
   </article>;

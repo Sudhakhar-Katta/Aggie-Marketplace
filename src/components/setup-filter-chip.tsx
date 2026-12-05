@@ -18,7 +18,7 @@ export function SetupFilterChip({ onboarding, current, onReset }: {
   if (!hasDefaults || !applied) return null;
   return (
     <div className="setup-chip-row">
-      <span className="chip selected"><Icon name="sparkles" size={14} />From your setup</span>
+      <span className="chip selected">From your setup</span>
       <button type="button" className="text-button" onClick={onReset}>Reset</button>
     </div>
   );
