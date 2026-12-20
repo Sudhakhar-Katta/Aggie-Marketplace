@@ -83,7 +83,7 @@ test('missing photos retain listing facts, currency, details and independent sav
   const empty = page.locator('.preference-card').filter({ has: page.getByRole('heading', { name: items[0].title, exact: true }) });
   await expect(empty.locator('.furniture-card-photo img')).toHaveAttribute('src', /\/images\/furniture-placeholder\.svg$/);
   await expect(empty.locator('.furniture-card-title strong')).toHaveText('Free');
-  await expect(empty.getByText('Dimensions not provided', { exact: true })).toBeVisible();
+  await expect(empty.locator('.furniture-dimensions')).toHaveText('Dimensions not provided');
   await expect(empty.locator('.condition-badge')).toHaveText(items[0].condition);
   await expect(empty.locator('.furniture-location')).toContainText(items[0].area);
   await expect(empty.getByRole('link', { name: /View details/ })).toHaveAttribute('href', `/listings/${items[0].id}`);
@@ -101,12 +101,12 @@ test('card appearance remains intact without the Discover page styling wrapper',
   await expect(page.locator('.preference-card')).toHaveCount(2);
   await page.locator('.mockup-discovery').evaluate(element => element.classList.remove('mockup-discovery'));
   const card = page.locator('.preference-card').first();
-  await expect(card).toHaveCSS('border-radius', '20px');
+  await expect(card).toHaveCSS('border-radius', '0px');
   await expect(card).toHaveCSS('padding', '0px');
-  await expect(card).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(card.locator('h2')).toHaveCSS('font-size', '18px');
-  await expect(card.locator('.furniture-card-title strong')).toHaveCSS('color', 'rgb(10, 35, 66)');
-  await expect(card.locator('.furniture-card-copy p').first()).toHaveCSS('font-size', '14px');
+  await expect(card).toHaveCSS('background-color', 'rgb(251, 250, 246)');
+  await expect(card.locator('h2')).toHaveCSS('font-size', '22px');
+  await expect(card.locator('.furniture-card-title strong')).toHaveCSS('color', 'rgb(22, 21, 19)');
+  await expect(card.locator('.furniture-card-copy p').first()).toHaveCSS('font-size', '15px');
   await expect(card.locator('.furniture-card-photo img')).toHaveCSS('object-fit', 'contain');
   await card.screenshot({ path: 'test-results/furniture-card-standalone.png' });
 });

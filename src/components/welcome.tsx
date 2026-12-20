@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
@@ -10,14 +9,15 @@ import { budgetOptions, defaultOnboarding, firstUnfinishedStep, moveTimingLabels
 import { resolveAfterName } from "@/lib/routing";
 import { DEFAULT_NAME, useMarketplace } from "./marketplace-provider";
 import { GoogleSignIn } from "./google-sign-in";
-import { FurnitureGrid, Icon } from "./ui";
+import { FurnitureGrid, PriceTag, TilePhoto, Wordmark } from "./ui";
+import { cleanedPhoto } from "@/lib/photos";
 import { PreferenceDiscovery } from "./preference-discovery";
 import { useUrlParams } from "./url-params";
 
 const GUIDELINES = [
   "Share a general pickup area, never your exact address.",
   "Meet in a public place where practical, and bring a friend for pickup.",
-  "Pickup only. There's no shipping or delivery on Aggie Furniture Plus.",
+  "Pickup only. There's no shipping or delivery on Aggie Marketplace.",
   "Inspect the furniture and agree on payment before you hand anything over.",
   "Report or block anything that feels off.",
 ];
@@ -27,19 +27,26 @@ function OnboardingShell({ step, edit, children }: { step: number; edit: boolean
   return (
     <div className="onboarding">
       <div className="onboarding-bar">
-        <Link href="/" className="brand"><span className="brand-mark"><Icon name="sofa" size={22} /></span>Aggie Furniture Plus</Link>
+        <Wordmark href="/" />
         <Link href="/" className="onboarding-finish">Finish later</Link>
       </div>
-      <div className="onboarding-progress">
+      {step > 1 && <div className="onboarding-progress">
         <p>{edit ? "Editing your setup" : `Step ${step} of ${STEP_COUNT}`}</p>
-        {!edit && <div className="onboarding-track" aria-hidden="true"><span style={{ width: `${(step / STEP_COUNT) * 100}%` }} /></div>}
-      </div>
+        {!edit && <div className="onboarding-track" aria-hidden="true">{Array.from({ length: STEP_COUNT }, (_, i) => <span key={i} className={i < step ? "is-done" : undefined} />)}</div>}
+      </div>}
       <section className="onboarding-step">{children}</section>
     </div>
   );
 }
 
 const NO_PARAMS = new URLSearchParams();
+
+/** Four available pieces for the welcome screen, cleaned photos first. Empty until real listings can be read. */
+function welcomeTiles(listings: Listing[]): Listing[] {
+  const available = listings.filter(item => item.status === "available" && !item.hidden);
+  const cleaned = available.filter(item => cleanedPhoto(item.imageUrls[0]));
+  return [...cleaned, ...available.filter(item => !cleaned.includes(item))].slice(0, 4);
+}
 
 /** `/welcome`. With no query string it is step 1 for everyone, signed in or not, so step 1 is the first HTML. */
 export function WelcomeFlow() {
@@ -83,25 +90,24 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   }, [demo, loading, edit, step, user, member, named, afterName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = (n: number, label = "Back") => (
-    <button type="button" className="button" onClick={() => goStep(n)}>{label}</button>
+    <button type="button" className="text-link back-link" onClick={() => goStep(n)}>{label}</button>
   );
 
   // Step 1 — Welcome (signed-out)
   if (step === 1) {
     return (
       <OnboardingShell step={step} edit={edit}>
-        <h1 ref={headingRef} tabIndex={-1}>Furniture, from one Aggie to the next.</h1>
-        <p>Sign in with your UC Davis Google account and tell us what you&rsquo;re after. It takes about a minute.</p>
-        <div className="onboarding-photo"><Image src="/images/hero.png" alt="" fill sizes="(max-width: 767px) 100vw, 720px" style={{ objectFit: "cover" }} priority /></div>
-        <ul className="onboarding-values">
-          <li><Icon name="shield" size={20} /><span><strong>UC Davis Google only</strong><span>Everyone signs in with their UC Davis Google account. No new password to remember.</span></span></li>
-          <li><Icon name="pin" size={20} /><span><strong>Pickup around Davis</strong><span>Meet nearby. No shipping, no couriers.</span></span></li>
-          <li><Icon name="sparkles" size={20} /><span><strong>Discover learns your taste</strong><span>Compare a few pieces and your picks get better.</span></span></li>
-        </ul>
-        <div className="onboarding-actions">
+        <h1 ref={headingRef} tabIndex={-1}>Furniture from UC Davis students who are moving out.</h1>
+        <p>Browse pieces near campus, message the seller, and pick it up yourself. Setting up takes about a minute.</p>
+        {welcomeTiles(listings).length === 4 && <ul className="onboarding-tiles" aria-hidden="true">{welcomeTiles(listings).map(item => <li key={item.id}><TilePhoto listing={item} sizes="45vw" label={false} /><PriceTag price={item.price} className="card-price" /></li>)}</ul>}
+        <dl className="onboarding-values">
+          <div><dt>UC Davis Google sign-in only</dt><dd>Every account belongs to a student. No new password.</dd></div>
+          <div><dt>Pickup around Davis</dt><dd>No shipping, no couriers.</dd></div>
+        </dl>
+        <div className="onboarding-actions is-stacked">
           {/* A link, not a button: step 1 is in the first HTML, and a link works before the page's JavaScript has loaded. */}
-          <Link href={buildHref(2)} className="button primary">Create account<Icon name="arrow" size={18} /></Link>
-          <Link href="/login" className="button">I already have an account</Link>
+          <Link href={buildHref(2)} className="button primary">Create account</Link>
+          <Link href="/login" className="text-link">I already have an account</Link>
         </div>
       </OnboardingShell>
     );
@@ -122,20 +128,27 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
     return <OnboardingShell step={step} edit={edit}><IntentStep onboarding={onboarding} busy={busy} setBusy={setBusy} setError={setError}
       onContinue={async (intent, moveTiming) => { setBusy(true); try { const partial: Partial<Onboarding> = { intent }; if (moveTiming) partial.moveTiming = moveTiming; await saveOnboarding(partial); edit ? router.push("/profile") : goStep(SETUP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
       onSkip={async () => { setBusy(true); try { await saveOnboarding({ skippedSteps: withSkip("intent") }); edit ? router.push("/profile") : goStep(SETUP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
-      error={error} back={edit ? <Link href="/profile" className="button">Back</Link> : back(2)} headingRef={headingRef} /></OnboardingShell>;
+      error={error} back={edit ? <Link href="/profile" className="text-link back-link">Back</Link> : back(2)} headingRef={headingRef} /></OnboardingShell>;
+  }
+
+  // Step 4, second screen — same-category Compare pairs (optional), before the guidelines.
+  if (step === SETUP && !edit && searchParams.get("pairs") === "1") {
+    return <OnboardingShell step={step} edit={edit}><CompareStep onboarding={onboarding} headingRef={headingRef}
+      back={<button type="button" className="text-link back-link" onClick={() => goStep(SETUP)}>Back</button>}
+      onDone={() => goStep(GUIDELINES_STEP)} /></OnboardingShell>;
   }
 
   // Step 4 — Your setup
   if (step === SETUP) {
     return <OnboardingShell step={step} edit={edit}><SetupStep onboarding={onboarding} busy={busy} setError={setError} error={error}
-      onContinue={async setup => { setBusy(true); try { await saveOnboarding(setup); edit ? router.push("/profile") : goStep(GUIDELINES_STEP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
+      onContinue={async setup => { setBusy(true); try { await saveOnboarding(setup); edit ? router.push("/profile") : router.push(`/welcome?step=${SETUP}&pairs=1`); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
       onSkip={async () => { setBusy(true); try { await saveOnboarding({ skippedSteps: withSkip("setup") }); edit ? router.push("/profile") : goStep(GUIDELINES_STEP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
       back={back(INTENT)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 5 — Community guidelines + finish
   return <OnboardingShell step={step} edit={edit}><GuidelinesStep onboarding={onboarding} listings={listings} blocked={blocked} busy={busy} error={error} setError={setError}
-    onFinish={async () => { setBusy(true); try { const now = Date.now(); await saveOnboarding({ guidelinesAcceptedAt: now, completedAt: now }); notify("You're all set. Welcome to Aggie Furniture Plus."); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
+    onFinish={async () => { setBusy(true); try { const now = Date.now(); await saveOnboarding({ guidelinesAcceptedAt: now, completedAt: now }); notify("You're all set. Welcome to Aggie Marketplace."); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;
 }
 
@@ -151,7 +164,7 @@ function SignInStep({ demo, onPreviewContinue, back, headingRef }: {
       <GoogleSignIn
         disabled={demo}
         leading={back}
-        disabledAction={<button type="button" className="button primary" onClick={onPreviewContinue}>Continue in preview<Icon name="arrow" size={18} /></button>}
+        disabledAction={<button type="button" className="button primary" onClick={onPreviewContinue}>Continue in preview</button>}
       />
     </>
   );
@@ -177,7 +190,7 @@ function NameStep({ onDone, headingRef }: { onDone: () => void; headingRef: Reac
       <form className="auth-form" onSubmit={submit}>
         <label className="form-field">First name<input maxLength={40} autoComplete="given-name" value={name} onChange={e => setName(e.target.value)} /><small>Shown on your listings and messages. If you skip this, you&rsquo;ll appear as &ldquo;{DEFAULT_NAME}&rdquo;.</small></label>
         {error && <div role="alert" className="inline-error">{error}</div>}
-        <div className="onboarding-actions"><button type="button" className="button" disabled={busy} onClick={onDone}>Skip</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Please wait…" : "Continue"}<Icon name="arrow" size={18} /></button></div>
+        <div className="onboarding-actions"><button type="button" className="text-link skip-link-button" disabled={busy} onClick={onDone}>Skip</button><button className="button primary" type="submit" disabled={busy}>{busy ? "Please wait…" : "Continue"}</button></div>
       </form>
     </>
   );
@@ -206,18 +219,18 @@ function IntentStep({ onboarding, busy, setBusy, setError, error, onContinue, on
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>What brings you here?</h1>
-      <p>This helps us point you the right way. You can change it anytime.</p>
+      <p>This decides what you see first. You can change it later.</p>
       <div className="option-grid" role="group" aria-label="What brings you here?">
         {options.map(o => <button key={o.value} type="button" className="option-card" aria-pressed={intent === o.value} onClick={() => setIntent(o.value)}>{o.label}<small>{o.hint}</small></button>)}
       </div>
       <fieldset className="onboarding-fieldset onboarding-move">
         <legend>When do you move? <span className="optional">(optional)</span></legend>
-        <div className="chip-wrap">
+        <div className="chip-wrap is-segmented">
           {moveTimings.map(t => <button key={t} type="button" className={`chip ${moveTiming === t ? "selected" : ""}`} aria-pressed={moveTiming === t} onClick={() => setMoveTiming(current => current === t ? undefined : t)}>{moveTimingLabels[t]}</button>)}
         </div>
       </fieldset>
       {error && <div role="alert" className="inline-error">{error}</div>}
-      <div className="onboarding-actions">{back}<button type="button" className="button" disabled={busy} onClick={onSkip}>Skip</button><button type="button" className="button primary" disabled={busy} onClick={() => onContinue(intent, moveTiming)}>Continue<Icon name="arrow" size={18} /></button></div>
+      <div className="onboarding-actions">{back}<button type="button" className="text-link skip-link-button" disabled={busy} onClick={onSkip}>Skip</button><button type="button" className="button primary" disabled={busy} onClick={() => onContinue(intent, moveTiming)}>Continue</button></div>
     </>
   );
 }
@@ -239,40 +252,47 @@ function SetupStep({ onboarding, busy, error, setError, onContinue, onSkip, back
   }, [onboarding]);
 
   const toggleCategory = (c: string) => setSetup(s => ({ ...s, categories: s.categories.includes(c) ? s.categories.filter(x => x !== c) : s.categories.length < 5 ? [...s.categories, c] : s.categories }));
-  // "Clear filters" in the Compare empty state widens only the teach block, never the saved setup.
-  const [teachAll, setTeachAll] = useState(false);
-  const teachConstraints = useMemo(() => teachAll ? noConstraints : comparisonConstraints({ ...defaultShoppingFilters, maxPrice: setup.maxPrice, condition: setup.minCondition, area: setup.area }), [teachAll, setup.maxPrice, setup.minCondition, setup.area]);
-
   return (
     <>
       <h1 ref={headingRef} tabIndex={-1}>Your setup</h1>
-      <p>All optional. It just tailors your browsing. Skip anything you&rsquo;re unsure about.</p>
+      <p>All optional. It filters Browse and Discover for you, and you can change it later.</p>
 
       <fieldset className="onboarding-fieldset">
         <legend>Categories you need</legend>
-        <div className="chip-wrap">{onboardingCategories.map(c => <button key={c} type="button" className={`chip ${setup.categories.includes(c) ? "selected" : ""}`} aria-pressed={setup.categories.includes(c)} onClick={() => toggleCategory(c)}>{c}</button>)}</div>
+        <div className="chip-wrap is-checks">{onboardingCategories.map(c => <button key={c} type="button" className={`chip ${setup.categories.includes(c) ? "selected" : ""}`} aria-pressed={setup.categories.includes(c)} onClick={() => toggleCategory(c)}>{c}</button>)}</div>
       </fieldset>
 
       <fieldset className="onboarding-fieldset">
-        <legend>Budget</legend>
-        <div className="chip-wrap">{budgetOptions.map(b => <button key={b.label} type="button" className={`chip ${setup.maxPrice === b.value ? "selected" : ""}`} aria-pressed={setup.maxPrice === b.value} onClick={() => setSetup(s => ({ ...s, maxPrice: b.value }))}>{b.label}</button>)}</div>
+        <legend>Budget per item</legend>
+        <div className="chip-wrap is-segmented">{budgetOptions.map(b => <button key={b.label} type="button" className={`chip ${setup.maxPrice === b.value ? "selected" : ""}`} aria-pressed={setup.maxPrice === b.value} onClick={() => setSetup(s => ({ ...s, maxPrice: b.value }))}>{b.label}</button>)}</div>
       </fieldset>
 
       <label className="form-field">Pickup area<select value={setup.area} onChange={e => setSetup(s => ({ ...s, area: e.target.value }))}><option value="">Anywhere in Davis</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
 
       <fieldset className="onboarding-fieldset">
         <legend>Lowest condition you&rsquo;d accept</legend>
-        <div className="chip-wrap"><button type="button" className={`chip ${setup.minCondition === "" ? "selected" : ""}`} aria-pressed={setup.minCondition === ""} onClick={() => setSetup(s => ({ ...s, minCondition: "" }))}>Any</button>{conditions.map(c => <button key={c} type="button" className={`chip ${setup.minCondition === c ? "selected" : ""}`} aria-pressed={setup.minCondition === c} onClick={() => setSetup(s => ({ ...s, minCondition: c }))}>{c}</button>)}</div>
+        <div className="chip-wrap is-segmented"><button type="button" className={`chip ${setup.minCondition === "" ? "selected" : ""}`} aria-pressed={setup.minCondition === ""} onClick={() => setSetup(s => ({ ...s, minCondition: "" }))}>Any</button>{conditions.map(c => <button key={c} type="button" className={`chip ${setup.minCondition === c ? "selected" : ""}`} aria-pressed={setup.minCondition === c} onClick={() => setSetup(s => ({ ...s, minCondition: c }))}>{c}</button>)}</div>
       </fieldset>
 
-      <div className="onboarding-teach">
-        <h2>Teach Discover your taste</h2>
-        <p>Compare a few pairs (about three) and your picks get sharper. Totally optional.</p>
-        <PreferenceDiscovery key={JSON.stringify(teachConstraints)} filters={teachConstraints} onClearFilters={() => setTeachAll(true)} />
-      </div>
-
       {error && <div role="alert" className="inline-error">{error}</div>}
-      <div className="onboarding-actions">{back}<button type="button" className="button" disabled={busy} onClick={onSkip}>Skip for now</button><button type="button" className="button primary" disabled={busy} onClick={() => onContinue(setup)}>Continue<Icon name="arrow" size={18} /></button></div>
+      <div className="onboarding-actions">{back}<button type="button" className="text-link skip-link-button" disabled={busy} onClick={onSkip}>Skip for now</button><button type="button" className="button primary" disabled={busy} onClick={() => onContinue(setup)}>Continue</button></div>
+    </>
+  );
+}
+
+/** Optional: a few same-category pairs so Discover starts with a feel for the student's taste. */
+function CompareStep({ onboarding, back, onDone, headingRef }: {
+  onboarding: Onboarding | null; back: React.ReactNode; onDone: () => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
+  // "Clear filters" in the Compare empty state widens only these pairs, never the saved setup.
+  const [all, setAll] = useState(false);
+  const filters = useMemo(() => all ? noConstraints : comparisonConstraints({ ...defaultShoppingFilters, maxPrice: onboarding?.maxPrice ?? null, condition: onboarding?.minCondition ?? "", area: onboarding?.area ?? "" }), [all, onboarding?.maxPrice, onboarding?.minCondition, onboarding?.area]);
+  return (
+    <>
+      <h1 ref={headingRef} tabIndex={-1}>Which would you rather have?</h1>
+      <p>Pick one from each pair. About three pairs is enough to sharpen your picks. Optional.</p>
+      <PreferenceDiscovery key={JSON.stringify(filters)} filters={filters} onClearFilters={() => setAll(true)} compact />
+      <div className="onboarding-actions">{back}<button type="button" className="text-link skip-link-button" onClick={onDone}>Skip</button><button type="button" className="button primary" onClick={onDone}>Continue</button></div>
     </>
   );
 }
@@ -302,18 +322,18 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
     return (
       <>
         <h1 ref={headingRef} tabIndex={-1}>You&rsquo;re all set.</h1>
-        <p>Welcome to Aggie Furniture Plus. Here&rsquo;s a good place to start.</p>
+        <p>Welcome to Aggie Marketplace. Here&rsquo;s a good place to start.</p>
         {showBuy && <div className="onboarding-picks">
           <h2>Your picks</h2>
           {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet. Browse everything to get started.</p>}
-          <div className="onboarding-actions is-inline"><Link href="/discover" className="button primary">Teach Discover your taste<Icon name="arrow" size={18} /></Link></div>
+          <div className="onboarding-actions is-inline"><Link href="/discover" className="button primary">Teach Discover your taste</Link></div>
         </div>}
         {showSell && <div className="onboarding-picks">
           <h2>List your first item</h2>
           <p>Pass a piece on to the next Aggie. It takes a couple of minutes.</p>
-          <div className="onboarding-actions is-inline"><Link href="/sell" className="button primary">List an item<Icon name="plus" size={18} /></Link></div>
+          <div className="onboarding-actions is-inline"><Link href="/sell" className="button primary">List an item</Link></div>
         </div>}
-        {!showBuy && !showSell ? null : <p className="onboarding-browse"><Link href="/browse" className="text-link">Go to Browse<Icon name="arrow" size={16} /></Link></p>}
+        {!showBuy && !showSell ? null : <p className="onboarding-browse"><Link href="/browse" className="text-link">Go to Browse</Link></p>}
       </>
     );
   }
@@ -322,10 +342,10 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
     <>
       <h1 ref={headingRef} tabIndex={-1}>A few community guidelines</h1>
       <p>UC Davis Google sign-in keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety; these keep pickups smooth.</p>
-      <ul className="safety-list onboarding-guidelines">{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ul>
+      <ol className="onboarding-guidelines">{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ol>
       <label className="onboarding-agree"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />I understand and agree to these community guidelines.</label>
       {error && <div role="alert" className="inline-error">{error}</div>}
-      <div className="onboarding-actions">{back}<button type="button" className="button primary" disabled={busy || !agreed} onClick={onFinish}>Finish<Icon name="check" size={18} /></button></div>
+      <div className="onboarding-actions">{back}<button type="button" className="button primary" disabled={busy || !agreed} onClick={onFinish}>Finish</button></div>
     </>
   );
 }

@@ -151,8 +151,8 @@ test("estimates are always requested for the listing that gets saved", async ({ 
   await suggest.click();
   await expect.poll(() => calls.map(call => call.listingId)).toEqual([id, id]);
   // Each new listing gets its own ID, even without reloading the page.
-  await page.getByRole("link", { name: "Sell furniture" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Sell furniture" })).toBeVisible();
+  await page.getByRole("link", { name: "Sell an item" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sell an item" })).toBeVisible();
   await addPhoto(page);
   await suggest.click();
   await expect.poll(() => calls.length).toBe(3);

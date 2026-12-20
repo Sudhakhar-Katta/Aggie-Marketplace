@@ -22,7 +22,7 @@ function SignInHelp() {
     <p>If this doesn&rsquo;t open, use Safari or Chrome. Some apps&rsquo; built-in browsers block Google sign-in.</p>
     <details>
       <summary>Using a shared computer?</summary>
-      <p>Signing out of Aggie Furniture Plus doesn&rsquo;t sign you out of Google or UC Davis. When you&rsquo;re done, sign out here, then sign out of your UC Davis Google account and close the browser. Google&rsquo;s button may show the last person&rsquo;s name and photo. If it isn&rsquo;t you, choose another account.</p>
+      <p>Signing out of Aggie Marketplace doesn&rsquo;t sign you out of Google or UC Davis. When you&rsquo;re done, sign out here, then sign out of your UC Davis Google account and close the browser. Google&rsquo;s button may show the last person&rsquo;s name and photo. If it isn&rsquo;t you, choose another account.</p>
     </details>
   </div>;
 }
@@ -68,7 +68,7 @@ export function GoogleSignIn({ disabled = false, disabledAction, leading, action
 
   if (disabled) {
     return <>
-      <button type="button" className="button google-placeholder" disabled aria-describedby="google-preview-note"><Icon name="user" size={18} />Continue with UC Davis Google</button>
+      <button type="button" className="button google-placeholder" disabled aria-describedby="google-preview-note">Continue with UC Davis Google</button>
       <p id="google-preview-note" className="field-help">Sign-in is switched off in this preview. Nobody is signed in.</p>
       <div className={actionsClassName}>{leading}{disabledAction}</div>
     </>;

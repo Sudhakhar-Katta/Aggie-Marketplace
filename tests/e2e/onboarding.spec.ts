@@ -9,7 +9,7 @@ async function noHorizontalOverflow(page: Page) {
 
 async function walkToIntent(page: Page) {
   await page.goto("/welcome");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture, from one Aggie to the next.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture from UC Davis students who are moving out.");
   await page.getByRole("link", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.getByRole("button", { name: "Continue in preview" }).click(); // preview step 2
@@ -32,6 +32,8 @@ test("walk every step on desktop and capture screenshots", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Your setup" })).toBeVisible();
   await page.getByRole("button", { name: "Under $50", exact: true }).click();
   await page.screenshot({ path: "test-results/onboarding-5-setup.png", fullPage: true });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Which would you rather have?" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "A few community guidelines" })).toBeVisible();
@@ -58,6 +60,8 @@ test("walk every step on a 375px phone with no horizontal overflow", async ({ pa
   await expect(page.getByRole("heading", { level: 1, name: "Your setup" })).toBeVisible();
   await noHorizontalOverflow(page);
   await page.screenshot({ path: "test-results/onboarding-phone-5-setup.png", fullPage: true });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Which would you rather have?" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("checkbox").check();
   await noHorizontalOverflow(page);
@@ -102,6 +106,8 @@ test("Browse shows the saved-setup filter chip and Reset clears it without chang
   await expect(page.getByRole("heading", { level: 1, name: "Your setup" })).toBeVisible();
   await page.getByRole("button", { name: "Under $50", exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Which would you rather have?" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "You’re all set." })).toBeVisible();
@@ -121,7 +127,7 @@ test("the Getting started checklist can be dismissed and stays dismissed", async
   await page.goto("/dashboard");
   const checklist = page.getByRole("region", { name: "Getting started" });
   await expect(checklist).toBeVisible();
-  await checklist.getByRole("button", { name: "Dismiss getting started checklist" }).click();
+  await checklist.getByRole("button", { name: "Hide getting started checklist" }).click();
   await expect(checklist).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("region", { name: "Getting started" })).toHaveCount(0);

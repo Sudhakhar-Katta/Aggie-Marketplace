@@ -33,7 +33,7 @@ test('seller gallery preserves upload order, enlarges accessibly, and sticky sav
   // Browsing farther down hides the original actions again after focus return.
   await page.mouse.wheel(0, 500);
   await expect(page.getByRole('region', { name: 'Listing actions', exact: true })).toBeVisible();
-  await page.getByRole('region', { name: 'Listing actions', exact: true }).getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('region', { name: 'Listing actions', exact: true }).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li a span')).toContainText(fixtures[0].title);
   // Saving Seating correctly recommends the other eligible Seating listing next.
   await expect(page.locator('.swipe-stage .furniture-card h2')).toHaveText(fixtures[2].title);
@@ -53,7 +53,7 @@ test('failed sticky save preserves the listing, photos and scroll position', asy
   await page.evaluate(() => window.scrollTo({ top: 1050, behavior: 'instant' }));
   const position = await page.evaluate(() => scrollY);
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('Photo decision write failed'); }; });
-  await sticky.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await sticky.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(sticky.getByRole('alert')).toContainText('Photo decision write failed');
   await expect(page.locator('.swipe-stage .furniture-card h2')).toHaveText(fixtures[0].title);
   await expect(page.locator('.seller-gallery img').first()).toHaveAttribute('src', /desk.png/);
@@ -142,7 +142,7 @@ test('narrow reduced-motion gallery keeps vertical scrolling separate from decis
   const mobileNav = await page.getByRole('navigation', { name: 'Mobile navigation' }).boundingBox();
   const row = await sticky.boundingBox();
   expect(row!.y + row!.height).toBeLessThan(mobileNav!.y);
-  await sticky.getByRole('button', { name: 'Pass', exact: true }).click();
+  await sticky.getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-card h2')).toHaveText(fixtures[1].title);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });

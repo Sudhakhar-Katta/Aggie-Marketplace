@@ -66,16 +66,16 @@ export function GettingStartedChecklist() {
   return (
     <section className="getting-started" aria-label="Getting started">
       <header>
-        <div><h2>Getting started</h2><p>A few things to get the most out of Aggie Furniture Plus.</p></div>
-        <button type="button" className="dismiss" aria-label="Dismiss getting started checklist" onClick={() => void dismiss()}><Icon name="close" size={18} /></button>
+        <h2>Getting started</h2>
+        <button type="button" className="dismiss" aria-label="Hide getting started checklist" onClick={() => void dismiss()}>Hide</button>
       </header>
       <ul>
         {tasks.map(task => (
           <li key={task.key} className={task.done ? "done" : ""}>
-            <span className="task-check" aria-hidden="true"><Icon name="check" size={14} /></span>
+            <span className="task-check" aria-hidden="true"></span>
             <span className="task-label">{task.label}</span>
             <span className="sr-only">{task.done ? "done" : "not done"}</span>
-            {!task.done && <Link className="text-link task-link" href={task.href}>{task.cta}<Icon name="arrow" size={14} /></Link>}
+            {!task.done && <Link className="text-link task-link" href={task.href}>{task.cta}</Link>}
           </li>
         ))}
       </ul>

@@ -6,12 +6,12 @@ const CONTACT = "satyakatta11@gmail.com";
 
 export const metadata: Metadata = {
   title: "Terms of use",
-  description: "The ground rules for buying and selling furniture on Aggie Furniture Plus.",
+  description: "The ground rules for buying and selling furniture on Aggie Marketplace.",
 };
 
 export default function TermsPage() {
   return <Shell><div className="page-container narrow-page">
-    <header className="page-heading"><h1>Terms of use</h1><p>Be honest, be kind, and meet safely. By using Aggie Furniture Plus, you agree to these terms.</p></header>
+    <header className="page-heading"><h1>Terms of use</h1><p>Be honest, be kind, and meet safely. By using Aggie Marketplace, you agree to these terms.</p></header>
     <p className="info-note">Last updated December 2, 2026.</p>
     <section className="profile-panel">
       <h2>Who can use it</h2>
@@ -24,7 +24,7 @@ export default function TermsPage() {
       <ul className="safety-list">
         <li>Share a general pickup area, never your exact address.</li>
         <li>Meet in a public place where practical, and bring a friend for pickup.</li>
-        <li>Pickup only — there’s no shipping or delivery on Aggie Furniture Plus.</li>
+        <li>Pickup only — there’s no shipping or delivery on Aggie Marketplace.</li>
         <li>Inspect the furniture and agree on payment before you hand anything over.</li>
         <li>Report or block anything that feels off.</li>
       </ul>
@@ -49,7 +49,7 @@ export default function TermsPage() {
       <p>You’re responsible for what you post. You let us show your listings, first name and messages to the students they’re meant for, and use them to run the site and keep it safe, including the trust review above.</p>
 
       <h2>No guarantees</h2>
-      <p>Aggie Furniture Plus is provided as is. We don’t check listings, people or payments, and we can’t promise the site will always work. You use it and meet people at your own risk. To the extent the law allows, we aren’t responsible for disputes, losses or injuries that come from a listing, a meetup or a payment.</p>
+      <p>Aggie Marketplace is provided as is. We don’t check listings, people or payments, and we can’t promise the site will always work. You use it and meet people at your own risk. To the extent the law allows, we aren’t responsible for disputes, losses or injuries that come from a listing, a meetup or a payment.</p>
 
       <h2>Changes and contact</h2>
       <p>We may update these terms. We’ll change the date above when we do, and using the site after that means you accept the new version.</p>

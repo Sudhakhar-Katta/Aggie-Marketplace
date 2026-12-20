@@ -5,8 +5,19 @@ import Link from "next/link";
 import { comparisonConstraints, initialState, recommend, type PreferenceState } from "@/lib/preferences";
 import { defaultShoppingFilters, isUnread, previewText, priceLabel, sortConversations, type Conversation, type Listing } from "@/lib/domain";
 import { preferenceStorageKey, useMarketplace } from "./marketplace-provider";
-import { EmptyState, FurnitureGrid, Icon, LoadingState, Shell } from "./ui";
+import { EmptyState, FurnitureGrid, LoadingState, Shell, TilePhoto } from "./ui";
 import { GettingStartedChecklist } from "./getting-started-checklist";
+
+/** "Seating, desks & tables and storage under $50 in West Davis." from the saved setup, or null when it's empty. */
+function setupSummary(onboarding: { categories: string[]; maxPrice: number | null; area: string } | null): string | null {
+  if (!onboarding) return null;
+  const things = onboarding.categories.map((c, i) => i === 0 ? c : c.toLowerCase());
+  const list = things.length > 1 ? `${things.slice(0, -1).join(", ")} and ${things[things.length - 1]}` : things[0] ?? "";
+  const budget = onboarding.maxPrice === null ? "" : onboarding.maxPrice === 0 ? "for free" : `under ${priceLabel(onboarding.maxPrice)}`;
+  const where = onboarding.area ? `in ${onboarding.area}` : "";
+  const line = [list || (budget || where ? "Furniture" : ""), budget, where].filter(Boolean).join(" ");
+  return line ? `${line}.` : null;
+}
 
 const statusLabels: Record<Listing["status"], string> = { available: "Available", reserved: "Reserved", sold: "Sold" };
 
@@ -26,7 +37,7 @@ export function Dashboard() {
 
   const firstName = (user?.displayName || "").trim().split(/\s+/)[0] || "Aggie";
   const intent = onboarding?.intent ?? "both";
-  const supportLine = intent === "sell" ? "Here's how your listings are doing." : "Here's what's new for your place.";
+  const supportLine = intent === "sell" ? "Here’s how your listings are doing." : setupSummary(onboarding) ?? "Here’s what’s new near campus.";
 
   // Picks: ranked recommendations from real inventory (minus blocked sellers and your own listings).
   const generation = useRef(0);
@@ -66,97 +77,85 @@ export function Dashboard() {
 
   const seller = intent === "sell" || intent === "both";
 
+  const head = (id: string, title: React.ReactNode, link: React.ReactNode) => <div className="section-head"><h2 id={id}>{title}</h2>{link}</div>;
+
   const picksCard = (
-    <section className="profile-panel dashboard-card dashboard-picks" aria-labelledby="dash-picks">
-      <div className="dashboard-card-head">
-        <div><h2 id="dash-picks">Picks for you</h2></div>
-        <Link className="text-link" href="/discover">Teach Discover more<Icon name="arrow" size={14} /></Link>
-      </div>
+    <section className="dashboard-card dashboard-picks" aria-labelledby="dash-picks">
+      {head("dash-picks", "Picks for you", <Link className="text-link" href="/browse">See all</Link>)}
       {loading ? <LoadingState label="Finding picks for you" count={4} />
-        : picks.length ? <><FurnitureGrid listings={picks} /><Link className="text-link dashboard-more" href="/browse">See all<Icon name="arrow" size={14} /></Link></>
-          : <EmptyState icon="sparkles" title="Nothing to show yet" action={<Link href="/browse" className="button primary">Browse furniture<Icon name="arrow" size={18} /></Link>}>As new listings arrive, your best matches will appear here.</EmptyState>}
+        : picks.length ? <><FurnitureGrid listings={picks.slice(0, 4)} /><p className="field-help">Sharpen these by <Link className="text-link" href="/discover">comparing a few pairs in Discover</Link>.</p></>
+          : <EmptyState title="Nothing to show yet" action={<Link href="/browse" className="button primary">Browse furniture</Link>}>As new listings arrive, your best matches will appear here.</EmptyState>}
     </section>
   );
 
   const listingsCard = (
-    <section className="profile-panel dashboard-card dashboard-listings" aria-labelledby="dash-listings">
-      <div className="dashboard-card-head">
-        <div><h2 id="dash-listings">Your listings</h2></div>
-        <Link className="text-link" href="/sell">List another<Icon name="plus" size={14} /></Link>
-      </div>
+    <section className="dashboard-card dashboard-listings" aria-labelledby="dash-listings">
+      {head("dash-listings", "Your listings", <Link className="text-link" href="/sell">List another</Link>)}
       {own.length ? <ul className="dashboard-list">
         {own.map(l => {
           const action = needsConfirmation(conversations, l.id, uid);
           return <li key={l.id} className="dashboard-row">
             <Link className="dashboard-row-main" href={`/listings/${l.id}`}>
-              <span className="dashboard-row-title">{l.title}</span>
-              <span className="dashboard-row-meta">{statusLabels[l.status]}{l.hidden ? " · Hidden for review" : ""} · {priceLabel(l.price)}</span>
+              <span className="dashboard-row-thumb"><TilePhoto listing={l} sizes="64px" label={false} /></span>
+              <span><span className="dashboard-row-title">{l.title}</span>
+              <span className="dashboard-row-meta">{statusLabels[l.status]}{l.hidden ? " · Hidden for review" : ""} · {priceLabel(l.price)}</span></span>
             </Link>
             {action && <span className="dashboard-badge">Action needed</span>}
           </li>;
         })}
-      </ul> : <EmptyState icon="box" title="You haven't listed anything yet" action={<Link href="/sell" className="button primary">Sell furniture<Icon name="plus" size={18} /></Link>}>Pass your old favorites on to another Aggie.</EmptyState>}
+      </ul> : <EmptyState title="You haven't listed anything yet" action={<Link href="/sell" className="button primary">Sell an item</Link>}>Moving out? A listing takes a couple of minutes.</EmptyState>}
     </section>
   );
 
   const inboxCard = (
-    <section className="profile-panel dashboard-card dashboard-inbox" aria-labelledby="dash-inbox">
-      <div className="dashboard-card-head">
-        <div><h2 id="dash-inbox">Inbox{unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</h2></div>
-        <Link className="text-link" href="/inbox">Open inbox<Icon name="arrow" size={14} /></Link>
-      </div>
+    <section className="dashboard-card dashboard-inbox" aria-labelledby="dash-inbox">
+      {head("dash-inbox", <>Inbox{unread > 0 && <span className="count unread-count" aria-label={`${unread} unread`}>{unread}</span>}</>, <Link className="text-link" href="/inbox">Open</Link>)}
       {recent.length ? <ul className="dashboard-list">
         {recent.map(c => {
           const other = c.buyerId === uid ? c.sellerName : c.buyerName;
           const fresh = isUnread(c, uid);
+          const item = listings.find(l => l.id === c.listingId);
           return <li key={c.id} className={`dashboard-row ${fresh ? "is-unread" : ""}`}>
             <Link className="dashboard-row-main" href={`/inbox?conversation=${c.id}`}>
-              <span className="dashboard-row-title">{other}{fresh && <span className="dashboard-dot" aria-label="Unread" />}</span>
-              <span className="dashboard-row-meta">{previewText(c, uid)}</span>
+              {item && <span className="dashboard-row-thumb"><TilePhoto listing={item} sizes="64px" label={false} /></span>}
+              <span><span className="dashboard-row-title">{other} · {c.listingTitle}</span>
+              <span className="dashboard-row-meta">{previewText(c, uid)}</span></span>
             </Link>
+            {fresh && <span className="dashboard-badge" aria-label="Unread">New</span>}
           </li>;
         })}
-      </ul> : <EmptyState icon="message" title="No messages yet" action={<Link href="/browse" className="button primary">Browse furniture<Icon name="arrow" size={18} /></Link>}>Start a conversation with a seller to see it here.</EmptyState>}
+      </ul> : <EmptyState title="No messages yet" action={<Link href="/browse" className="button primary">Browse furniture</Link>}>Message a seller from any listing and the conversation shows up here.</EmptyState>}
     </section>
   );
 
   const savedCard = (
-    <section className="profile-panel dashboard-card dashboard-saved" aria-labelledby="dash-saved">
-      <div className="dashboard-card-head">
-        <div><h2 id="dash-saved">Saved{saved.length > 0 && <span className="count" aria-label={`${saved.length} saved`}>{saved.length}</span>}</h2></div>
-        <Link className="text-link" href="/saved">See all saved<Icon name="arrow" size={14} /></Link>
-      </div>
+    <section className="dashboard-card dashboard-saved" aria-labelledby="dash-saved">
+      {head("dash-saved", <>Saved{saved.length > 0 && <span className="count" aria-label={`${saved.length} saved`}>{saved.length}</span>}</>, <Link className="text-link" href="/saved">See all</Link>)}
       {savedListings.length ? <FurnitureGrid listings={savedListings} />
-        : <EmptyState icon="heart" title="Nothing saved yet" action={<Link href="/browse" className="button primary">Browse furniture<Icon name="arrow" size={18} /></Link>}>Tap the heart on any listing to keep it here for later.</EmptyState>}
+        : <EmptyState title="Nothing saved yet" action={<Link href="/browse" className="button primary">Browse furniture</Link>}>Tap Save on any listing to keep it here.</EmptyState>}
     </section>
   );
 
   return <Shell>
     <div className="page-container dashboard">
       <header className="page-heading dashboard-greeting">
-        
         <h1>Hi, {firstName}</h1>
-        <p>{supportLine}</p>
+        <p>{supportLine} <Link className="text-link" href="/welcome?edit=1">Edit your setup</Link></p>
       </header>
 
-      <GettingStartedChecklist />
-
-      {seller && listingsCard}
-      {picksCard}
-      {inboxCard}
-      {savedCard}
-      {!seller && listingsCard}
-
-      <section className="profile-panel dashboard-card dashboard-actions" aria-labelledby="dash-actions">
-        <h2 id="dash-actions">Quick actions</h2>
-        <div className="dashboard-action-grid">
-          <Link className="button dashboard-action" href="/browse"><Icon name="sofa" size={20} />Browse</Link>
-          <Link className="button dashboard-action" href="/discover"><Icon name="sparkles" size={20} />Discover</Link>
-          <Link className="button dashboard-action" href="/sell"><Icon name="plus" size={20} />Sell</Link>
-          <Link className="button dashboard-action" href="/welcome?edit=1"><Icon name="user" size={20} />Edit your setup</Link>
+      <div className="dashboard-columns">
+        <div className="dashboard-main">
+          {seller && own.length > 0 && listingsCard}
+          {picksCard}
+          {savedCard}
         </div>
-        {demo && <p className="field-help dashboard-reset">Exploring the preview? <button type="button" className="text-button" onClick={() => { resetPreview(); window.location.assign("/"); }}>Reset preview</button> to start over as a new visitor with fresh Compare pairs.</p>}
-      </section>
+        <div className="dashboard-side">
+          <GettingStartedChecklist />
+          {inboxCard}
+          {!(seller && own.length > 0) && listingsCard}
+          {demo && <p className="field-help dashboard-reset">Exploring the preview? <button type="button" className="text-button" onClick={() => { resetPreview(); window.location.assign("/"); }}>Reset preview</button> to start over as a new visitor with fresh Compare pairs.</p>}
+        </div>
+      </div>
     </div>
   </Shell>;
 }

@@ -14,10 +14,10 @@ test('Discover filters, explicit sorting, saved preference ranking and shortlist
   await page.getByLabel('Maximum price', { exact: true }).fill('');
   await page.getByLabel('Sort by', { exact: true }).selectOption('price-desc');
   const title = await page.locator('.swipe-stage .furniture-card h2').innerText();
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li a span').first()).toContainText(title);
   const second = await page.locator('.swipe-stage .furniture-card h2').innerText();
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li a span').first()).toContainText(second);
   await page.reload(); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li a span').first()).toContainText(second);
@@ -35,19 +35,19 @@ test('Discover filters, explicit sorting, saved preference ranking and shortlist
 test('Discover undo reverses only the last decision and respects changed filters', async ({ page }) => {
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   const first = await page.locator('.swipe-stage .furniture-card h2').innerText();
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discover-feedback')).toContainText('Saved');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-card h2')).toHaveText(first);
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Pass', exact: true }).click();
-  await expect(page.locator('.discover-feedback')).toContainText('Passed');
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.locator('.discover-feedback')).toContainText('Skipped');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-card h2')).toHaveText(first);
-  await page.getByRole('button', { name: 'Pass', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await page.reload(); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-stage .furniture-card h2')).not.toHaveText(first);
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('radio', { name: 'Beds', exact: true }).check();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(0);
@@ -58,7 +58,7 @@ test('failed preview writes leave the deck and shortlist unchanged; retry works'
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   const first = await page.locator('.swipe-stage .furniture-card h2').innerText();
   await page.evaluate(() => { const original = Storage.prototype.setItem; (window as unknown as {restoreStorage: () => void}).restoreStorage = () => { Storage.prototype.setItem = original; }; Storage.prototype.setItem = () => { throw new Error('Storage unavailable'); }; });
-  for (const name of ['Like and save', 'Pass']) {
+  for (const name of ['Save', 'Skip']) {
     await page.getByRole('button', { name, exact: true }).click();
     await expect(page.locator('.inline-error[role=alert]')).toContainText('Storage unavailable');
     await expect(page.locator('.swipe-stage .furniture-card h2')).toHaveText(first);
@@ -66,7 +66,7 @@ test('failed preview writes leave the deck and shortlist unchanged; retry works'
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
   }
   await page.evaluate(() => (window as unknown as {restoreStorage: () => void}).restoreStorage());
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(1);
   await page.getByRole('button', { name: 'Compare' }).click();
   await expect(page.locator('.preference-card')).toHaveCount(2);
@@ -87,7 +87,7 @@ for (const [width, height] of [[1440, 900], [1366, 768], [375, 900]]) test(`Disc
   if (width === 1440) {
     const instructions = await page.locator('.swipe-instructions').boundingBox();
     expect(instructions!.y + instructions!.height).toBeLessThan(height);
-    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('.discovery-shortlist li')).toHaveCount(3);
     await expect(page.locator('.swipe-card-motion')).toHaveCSS('opacity', '1');
     await expect.poll(() => page.locator('.swipe-stage .furniture-card img').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
@@ -102,9 +102,9 @@ for (const [width, height] of [[1440, 900], [1366, 768], [375, 900]]) test(`Disc
 test('Undo keeps earlier saves, and failed undo can be retried', async ({ page }) => {
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   const first = await page.locator('.swipe-stage .furniture-card h2').innerText();
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const second = await page.locator('.swipe-stage .furniture-card h2').innerText();
-  await page.getByRole('button', { name: 'Like and save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.discovery-shortlist li')).toHaveCount(2);
   await page.evaluate(() => { const original = Storage.prototype.setItem; (window as unknown as {restoreStorage: () => void}).restoreStorage = () => { Storage.prototype.setItem = original; }; Storage.prototype.setItem = () => { throw new Error('Undo storage unavailable'); }; });
   await page.getByRole('button', { name: 'Undo', exact: true }).click();

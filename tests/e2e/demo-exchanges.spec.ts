@@ -51,7 +51,7 @@ test("a sold demo listing shows in Browse marked Sold, and its example chat is r
 
   await card("Demo sold desk").getByRole("link", { name: `Demo sold desk ${run}` }).click();
   await expect(page.getByRole("heading", { name: "Example exchange" })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Found a new home")).toBeVisible();
+  await expect(page.locator(".detail-copy > .status-badge")).toBeVisible();
   await expect(page.getByText(/made-up conversation between demo users/)).toBeVisible();
   const messages = page.locator(".demo-exchange .message");
   await expect(messages).toHaveCount(3);
@@ -60,9 +60,9 @@ test("a sold demo listing shows in Browse marked Sold, and its example chat is r
   await expect(messages.nth(1)).toContainText("Jordan (seller)");
   await expect(messages.nth(2)).toContainText("Friday works.");
   await expect(page.locator(".demo-exchange").locator("textarea, input, form, button")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Message seller" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Message / })).toBeDisabled();
   // A sold listing without an example chat has no chat on its page.
   await page.goto(`/listings/plain-sold-${run}`);
-  await expect(page.getByText("Found a new home")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".detail-copy > .status-badge")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "Example exchange" })).toHaveCount(0);
 });
