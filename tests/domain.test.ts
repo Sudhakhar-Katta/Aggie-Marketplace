@@ -79,6 +79,9 @@ test("prices distinguish Free and retain cents", () => {
 });
 test("chat blocks shipping and delivery requests without flagging ordinary pickup talk", () => {
   for (const text of ["Can you ship it to my dorm?", "Please DELIVER it", "mail it to me", "I can pay for FedEx", "send it to Sacramento", "Could you deliver\nit?"]) assert.ok(checkMessage(text), text);
+  for (const text of ["Can you shiping it?", "could you d.e.l.i.v.e.r it", "s-h-i-p it please", "can u delivr", "delievery please", "d e l i v e r please",
+    "Can you drop it off at my place?", "drop off at my dorm?", "Could you bring it over to my apartment?", "bring it to my room", "doordash it"]) assert.ok(checkMessage(text), text);
+  for (const text of ["I can bring it down to the lobby", "I will bring it to the MU", "friendship", "the deli is near", "Text me at 530-555-0123", "My Venmo is @bea-aggie"]) assert.equal(checkMessage(text), null, text);
   for (const text of ["Is this still available? I can pick it up at the MU.", "Our relationship with this desk is over", "Great for pick-ups", "Ups and downs of moving", "It was delivered new last year", "The box it shipped in is gone"]) assert.equal(checkMessage(text), null, text);
   assert.ok(checkMessage("   ")); assert.ok(checkMessage("x".repeat(2001)));
 });

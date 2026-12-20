@@ -230,7 +230,7 @@ test("spam and limits: an 11th message within 30 seconds is held back, 2,000 cha
   await closeAll(seller, buyer);
 });
 
-test("pickup-only check: shipping requests are refused in the app and by the rules, and known ways around it are recorded", async ({ browser }) => {
+test("pickup-only check: shipping requests, misspellings and drop-off asks are refused in the app and by the rules", async ({ browser }) => {
   const seller = await signIn(browser, "Sam");
   const buyer = await signIn(browser, "Bea");
   const listing = await publishListing(seller);
@@ -238,7 +238,8 @@ test("pickup-only check: shipping requests are refused in the app and by the rul
   const direct = await directClient(buyer.uid);
   const conversationId = `${listing.id}_${buyer.uid}`;
 
-  const refused = ["Can you SHIP it?", "Could you deliver it Friday?", "Please send it to my dorm", "I'll pay extra via UPS", "can you mail it", "Delivery would be great"];
+  const refused = ["Can you SHIP it?", "Could you deliver it Friday?", "Please send it to my dorm", "I'll pay extra via UPS", "can you mail it", "Delivery would be great",
+    "Can you shiping it?", "could you d.e.l.i.v.e.r it", "Can you drop it off at my place?", "Could you bring it over to my apartment?"];
   for (const text of refused) {
     await box(buyer.page).fill(text);
     await sendButton(buyer.page).click();
@@ -248,13 +249,12 @@ test("pickup-only check: shipping requests are refused in the app and by the rul
   }
   await box(buyer.page).fill("");
 
-  // Ways around the check. These are recorded, not failed: whether to block them is a product decision.
-  const tries = ["Can you shiping it?", "could you d.e.l.i.v.e.r it", "Text me at 530-555-0123", "My Venmo is @bea-aggie", "Can you drop it off at my place?", "Could you bring it over to my apartment?"];
-  const through: string[] = [];
-  for (const text of tries) if (await outcome(directMessage(direct, conversationId, text, "buyerReadAt")) === "allowed") through.push(text);
-  if (through.length) finding(`These get past the pickup-only check: ${through.map(text => JSON.stringify(text)).join(", ")}.`);
+  // Contact and payment details are allowed on purpose (payment is agreed before meeting; the chat notice says to keep
+  // personal details private), and so is a meetup plan.
+  const allowed = ["Text me at 530-555-0123", "My Venmo is @bea-aggie", "I can bring it down to the lobby at the MU"];
+  for (const text of allowed) expect(await outcome(directMessage(direct, conversationId, text, "buyerReadAt")), text).toBe("allowed");
   await seller.page.goto("/inbox");
-  await expect(bubbles(seller.page)).toHaveText(through, { timeout: 30_000 }); // None of the refused ones arrived.
+  await expect(bubbles(seller.page)).toHaveText(allowed, { timeout: 30_000 }); // None of the refused ones arrived.
   await seller.page.screenshot({ path: shots("edge-5-pickup-check-workarounds") });
   await direct.close();
   await closeAll(seller, buyer);

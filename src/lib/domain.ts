@@ -184,7 +184,20 @@ export function canTransition(status: RequestStatus, next: RequestStatus, role: 
 }
 // Pickup only: chat messages that ask to ship, mail or deliver an item are rejected.
 // Enforced here (friendly error) and in firestore.rules (cannot be bypassed); a unit test keeps the two in sync.
-export const shippingTerms = ["ship", "shipping", "deliver", "delivering", "delivery", "courier", "fedex", "usps", "dhl", "by ups", "via ups", "mail it", "mail me", "send it to", "send it via"] as const;
+// Each entry is a regular expression that works the same in JavaScript and in the rules (RE2), matched on lowercase text.
+// Separators like "d.e.l.i.v.e.r" or "s-h-i-p" are allowed between letters, and common misspellings are covered.
+// Past tense ("shipped", "delivered") stays allowed: it describes the item, not a request.
+const gap = "[.*_-]?";
+const spelled = (letters: string) => letters.split("").join(gap);
+export const shippingTerms = [
+  `${spelled("shi")}(?:${gap}p){1,2}(?:${gap}(?:ing|in))?`, // ship, shipping, shiping, s.h.i.p
+  "s h i p",
+  `${spelled("del")}${gap}[iy]?${gap}e?${gap}v${gap}[aei]?${gap}r(?:${gap}(?:y|ing|in))?`, // deliver, delivery, delivr, delievery, delivary, d.e.l.i.v.e.r
+  "d e l i v e r",
+  "courier", "fedex", "usps", "dhl", "doordash", "postmates",
+  "by ups", "via ups", "mail it", "mail me", "send it to", "send it via",
+  "drop it off", "drop (?:it )?off at my", "bring it (?:over|by|to (?:me|my (?:place|apartment|apt|house|dorm|room|door)))",
+] as const;
 export const shippingRulesPattern = `(?s).*\\b(${shippingTerms.map(term => term.replace(/ /g, "\\s+")).join("|")})\\b.*`;
 const shippingPattern = new RegExp(shippingRulesPattern.replace("(?s)", ""), "is");
 export function checkMessage(text: string): string | null {
