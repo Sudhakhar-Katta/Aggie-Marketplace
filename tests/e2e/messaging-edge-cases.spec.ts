@@ -29,7 +29,7 @@ function directConversation(client: DirectClient, listing: { id: string; title: 
   return setDoc(doc(client.db, "conversations", `${listing.id}_${client.uid}`), data);
 }
 
-test("a sold or removed listing: no new chats, the open chat stays readable, and buying is refused", async ({ browser }) => {
+test("a sold or removed listing: no new chats, and the open chat says it's gone and stops offering \"Request to buy\"", async ({ browser }) => {
   const seller = await signIn(browser, "Sam");
   const buyer = await signIn(browser, "Bea");
   const listing = await publishListing(seller);
@@ -52,13 +52,9 @@ test("a sold or removed listing: no new chats, the open chat stays readable, and
   // The existing chat is still there for both students, and asking to buy is refused.
   await buyer.page.goto(chat);
   await expect(bubbles(buyer.page)).toHaveText(["Hi! Is it still available?"], { timeout: 30_000 });
-  const requestButton = buyer.page.getByRole("button", { name: "Request to buy" });
-  if (await requestButton.count()) {
-    await requestButton.click();
-    await expect(notice(buyer.page, /no longer available|has changed/)).toBeVisible({ timeout: 30_000 });
-    await expect(buyer.page.getByText("Request sent. Waiting for Sam to accept.")).toHaveCount(0);
-    finding("After a listing is marked sold, the buyer's open chat still shows \"Request to buy\" (it fails with a notice when tapped). Nothing in the chat says the item is gone.");
-  }
+  // The chat says the item is gone, and "Request to buy" is no longer offered.
+  await expect(buyer.page.getByText("This item has been sold or taken down, so it can’t be requested any more.", { exact: false })).toBeVisible({ timeout: 30_000 });
+  await expect(buyer.page.getByRole("button", { name: "Request to buy" })).toHaveCount(0);
   // Messages still go through after the item is sold, so the two can still wrap up.
   await send(buyer.page, "Ah, too late. Thanks anyway!");
   await seller.page.goto("/inbox");
