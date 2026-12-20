@@ -10,11 +10,24 @@ import { TrustFeedback } from "./trust-feedback";
 import { AccessGate, EmptyState, LoadingState, Shell, TilePhoto } from "./ui";
 import { useUrlParams } from "./url-params";
 
+/** Whether the browser thinks it has a connection (updates on the online/offline events). */
+function useOnline() {
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update(); window.addEventListener("online", update); window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+  return online;
+}
+
 function Chat({ conversation }: { conversation: Conversation }) {
   const { uid, demo, blocked, listings, transitionRequest, confirmPurchase, recordTrust, block, notify, sendMessage, markRead } = useMarketplace();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Set<string>>(() => new Set());
+  const online = useOnline();
   const messagesEnd = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -28,8 +41,10 @@ function Chat({ conversation }: { conversation: Conversation }) {
       catch { setMessages([]); }
       return;
     }
-    return onSnapshot(query(collection(getFirebase().db, "conversations", conversation.id, "messages"), orderBy("createdAt", "asc")), snapshot => {
+    // Metadata changes tell us which messages are still only on this device (offline or not yet saved).
+    return onSnapshot(query(collection(getFirebase().db, "conversations", conversation.id, "messages"), orderBy("createdAt", "asc")), { includeMetadataChanges: true }, snapshot => {
       setMessages(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Message));
+      setPending(new Set(snapshot.docs.filter(item => item.metadata.hasPendingWrites).map(item => item.id)));
     }, () => notify("Unable to load this conversation. Access may have changed."));
   }, [conversation.id, demo, notify]);
   useEffect(() => { messagesEnd.current?.scrollIntoView({ block: "nearest" }); }, [messages.length]);
@@ -49,12 +64,14 @@ function Chat({ conversation }: { conversation: Conversation }) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); form.current?.requestSubmit(); }
   }
   async function send(event: React.FormEvent) {
-    event.preventDefault(); if (!text.trim() || busy || isBlocked) return; setBusy(true);
+    event.preventDefault(); if (!text.trim() || busy || isBlocked) return;
+    // Clear the box right away: the message shows in the chat (marked "Sending…" until it's saved).
+    // If it's refused, the text comes back so nothing typed is lost.
+    const draft = text; setBusy(true); setText("");
     try {
-      const message = await sendMessage(conversation, text);
+      const message = await sendMessage(conversation, draft);
       if (demo) setMessages(current => [...current, message]);
-      setText("");
-    } catch (error) { notify((error as Error).message); }
+    } catch (error) { setText(current => current || draft); notify((error as Error).message); }
     finally { setBusy(false); }
   }
   async function request(next: RequestStatus) {
@@ -78,8 +95,8 @@ function Chat({ conversation }: { conversation: Conversation }) {
       {!isBlocked && <div className="request-actions">{buyer && status === "none" && <button className="button primary" disabled={busy} onClick={() => void request("pending")}>Request to buy</button>}{buyer && status === "pending" && <button className="button" disabled={busy} onClick={() => void request("cancelled")}>Cancel request</button>}{!buyer && status === "pending" && <><button className="button primary" disabled={busy} onClick={() => void request("accepted")}>Accept request</button><button className="button" disabled={busy} onClick={() => void request("declined")}>Decline</button></>}</div>}
     </section>
     {demo && <p className="chat-notice">Preview conversation. Messages stay in this browser; no seller receives them.</p>}
-    <div className="messages" role="log" aria-label="Conversation messages" aria-live="polite">{messages.length ? groupByDay(messages).map(group => <Fragment key={group.label + group.items[0].id}><p className="day-divider"><span>{group.label}</span></p>{group.items.map(message => <div key={message.id} className={`message ${message.senderId === uid ? "mine" : ""}`}><p>{message.text}</p><small>{nameOf(message.senderId)} · {new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small></div>)}</Fragment>) : <p className="messages-empty">Say hello, ask about the piece, and agree on a pickup plan.</p>}<div ref={messagesEnd} /></div>
-    {isBlocked ? <p className="chat-notice">You’ve blocked this student. Unblock them to send messages.</p> : <>{!text && <div className="quick-replies" aria-label="Quick replies">{starters.map(starter => <button key={starter} type="button" className="chip" onClick={() => pickStarter(starter)}>{starter}</button>)}</div>}<form ref={form} className="message-form" onSubmit={send}><label className="sr-only" htmlFor="chat-message">Message</label><textarea ref={box} id="chat-message" placeholder={`Message ${otherName}…`} required maxLength={2000} value={text} onKeyDown={onKeyDown} onChange={event => setText(event.target.value)} /><button className="button primary send-button" disabled={busy || !text.trim()}>Send</button></form></>}
+    <div className="messages" role="log" aria-label="Conversation messages" aria-live="polite">{messages.length ? groupByDay(messages).map(group => <Fragment key={group.label + group.items[0].id}><p className="day-divider"><span>{group.label}</span></p>{group.items.map(message => <div key={message.id} className={`message ${message.senderId === uid ? "mine" : ""}`}><p>{message.text}</p><small>{nameOf(message.senderId)} · {pending.has(message.id) ? (online ? "Sending…" : "Not sent yet") : new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small></div>)}</Fragment>) : <p className="messages-empty">Say hello, ask about the piece, and agree on a pickup plan.</p>}<div ref={messagesEnd} /></div>
+    {isBlocked ? <p className="chat-notice">You’ve blocked this student. Unblock them to send messages.</p> : <>{!text && <div className="quick-replies" aria-label="Quick replies">{starters.map(starter => <button key={starter} type="button" className="chip" onClick={() => pickStarter(starter)}>{starter}</button>)}</div>}<form ref={form} className="message-form" onSubmit={send}><label className="sr-only" htmlFor="chat-message">Message</label><textarea ref={box} id="chat-message" placeholder={`Message ${otherName}…`} required maxLength={2000} value={text} onKeyDown={onKeyDown} onChange={event => setText(event.target.value)} /><button className="button primary send-button" disabled={busy || !text.trim()}>{busy ? "Sending…" : "Send"}</button></form>{!online && <p className="chat-notice" role="status">You’re offline. Messages will send when you’re back online.</p>}</>}
     <p className="chat-notice chat-rules">Agree on payment before you meet. Pickup only: no shipping or delivery. Keep personal details private. External payments are not verified by the platform.</p>
     <PurchaseConfirmation conversation={conversation} currentUserId={uid}
     paymentRequired={listing?.price !== 0} disabled={isBlocked || busy}

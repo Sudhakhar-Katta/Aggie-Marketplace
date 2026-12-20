@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { collection, doc, getDocs, query, serverTimestamp, setDoc, where, writeBatch } from "firebase/firestore";
 import {
-  blockOutsideRequests, box, bubbles, closeAll, directClient, log, notice, openChat, outcome, publishListing, send, sendButton, shots, signIn, uniqueId,
+  blockOutsideRequests, box, bubbles, closeAll, directClient, log, notice, openChat, outcome, publishListing, send, sendButton, sendingButton, shots, signIn, uniqueId,
   type DirectClient,
 } from "./messaging-helpers.ts";
 
@@ -154,7 +154,7 @@ test("two tabs for the same student stay in sync, and unread counts are right in
   await closeAll(seller, buyer);
 });
 
-test("offline, then back online: a message sent with no signal arrives once when the connection returns", async ({ browser }) => {
+test("offline, then back online: the chat says so, the message is marked “Not sent yet”, and it arrives once when the connection returns", async ({ browser }) => {
   const seller = await signIn(browser, "Sam");
   const buyer = await signIn(browser, "Bea");
   const listing = await publishListing(seller);
@@ -164,19 +164,23 @@ test("offline, then back online: a message sent with no signal arrives once when
   await expect(log(seller.page).getByText("Online message.")).toBeVisible({ timeout: 30_000 });
 
   await buyer.context.setOffline(true);
+  await expect(buyer.page.getByText("You’re offline. Messages will send when you’re back online.")).toBeVisible({ timeout: 10_000 });
   await box(buyer.page).fill("Sent with no signal.");
   await sendButton(buyer.page).click();
-  await buyer.page.waitForTimeout(4_000);
+  // The box clears, the message shows in Bea's chat marked "Not sent yet", and Send says "Sending…".
+  await expect(box(buyer.page)).toHaveValue("");
+  const offlineBubble = log(buyer.page).locator(".message").filter({ hasText: "Sent with no signal." });
+  await expect(offlineBubble.locator("small")).toContainText("Not sent yet", { timeout: 10_000 });
+  await expect(sendingButton(buyer.page)).toBeVisible();
+  await buyer.page.waitForTimeout(3_000);
   await expect(log(seller.page).getByText("Sent with no signal.")).toHaveCount(0);
-  const inLog = await log(buyer.page).getByText("Sent with no signal.").count();
-  const draft = await box(buyer.page).inputValue();
-  const disabled = await sendButton(buyer.page).isDisabled();
-  finding(`While offline, Bea's chat ${inLog ? "shows the message as if sent" : "doesn't show the message"}, the box ${draft ? "still holds the text" : "is cleared"}, and Send is ${disabled ? "disabled" : "enabled"}. There's no "sending" or "not sent" label.`);
   await buyer.page.screenshot({ path: shots("edge-3-offline-buyer") });
 
   await buyer.context.setOffline(false);
   await expect(log(seller.page).getByText("Sent with no signal.")).toBeVisible({ timeout: 60_000 });
-  await expect(box(buyer.page)).toHaveValue("", { timeout: 30_000 });
+  await expect(offlineBubble.locator("small")).not.toContainText(/Not sent yet|Sending…/, { timeout: 30_000 });
+  await expect(buyer.page.getByText("You’re offline.", { exact: false })).toHaveCount(0);
+  await expect(sendingButton(buyer.page)).toHaveCount(0);
   await seller.page.waitForTimeout(2_000);
   for (const page of [seller.page, buyer.page]) await expect(bubbles(page)).toHaveText(["Online message.", "Sent with no signal."]);
   await closeAll(seller, buyer);
@@ -190,7 +194,7 @@ test("spam and limits: 50 messages in a row arrive in order, 2,000 characters is
 
   const burst = Array.from({ length: 50 }, (_, index) => `Message ${index + 1} of 50`);
   const started = Date.now();
-  for (const text of burst) { await box(buyer.page).fill(text); await box(buyer.page).press("Enter"); await expect(box(buyer.page)).toHaveValue("", { timeout: 30_000 }); }
+  for (const text of burst) await send(buyer.page, text, "enter");
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   await seller.page.goto("/inbox");
   await expect(bubbles(seller.page)).toHaveText(burst, { timeout: 60_000 });
@@ -201,7 +205,7 @@ test("spam and limits: 50 messages in a row arrive in order, 2,000 characters is
   await box(buyer.page).fill(long + "overflow");
   await expect(box(buyer.page)).toHaveValue(long);
   await sendButton(buyer.page).click();
-  await expect(box(buyer.page)).toHaveValue("", { timeout: 30_000 });
+  await expect(sendingButton(buyer.page)).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(async () => (await bubbles(seller.page).last().innerText()).length, { timeout: 30_000 }).toBe(2000);
 
   // Skipping the app: 2,001 characters, an empty message and a whitespace-only one are refused by the rules.

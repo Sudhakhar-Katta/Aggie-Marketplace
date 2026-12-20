@@ -64,11 +64,13 @@ export const sendButton = (page: Page) => page.getByRole("button", { name: "Send
 export const bubbles = (page: Page) => log(page).locator(".message p");
 export const notice = (page: Page, text: RegExp | string) => page.getByText(text).first();
 
-/** Types and sends one message, and waits for the box to clear (the write was accepted). */
-export async function send(page: Page, text: string) {
+export const sendingButton = (page: Page) => page.getByRole("button", { name: "Sending…", exact: true });
+/** Types and sends one message, and waits until it's saved (the box is clear and Send is back). */
+export async function send(page: Page, text: string, submit: "click" | "enter" = "click") {
   await box(page).fill(text);
-  await sendButton(page).click();
+  if (submit === "enter") await box(page).press("Enter"); else await sendButton(page).click();
   await expect(box(page)).toHaveValue("", { timeout: 30_000 });
+  await expect(sendingButton(page)).toHaveCount(0, { timeout: 30_000 });
 }
 
 export async function closeAll(...students: Student[]) {
