@@ -10,6 +10,10 @@ import { TrustFeedback } from "./trust-feedback";
 import { AccessGate, EmptyState, LoadingState, Shell, TilePhoto } from "./ui";
 import { useUrlParams } from "./url-params";
 
+const DRAFT_PREFIX = "aggie-chat-draft-";
+function readDraft(key: string) { try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; } }
+function writeDraft(key: string, text: string) { try { if (text) sessionStorage.setItem(key, text); else sessionStorage.removeItem(key); } catch { /* storage off: drafts just aren't kept */ } }
+
 /** Whether the browser thinks it has a connection (updates on the online/offline events). */
 function useOnline() {
   const [online, setOnline] = useState(true);
@@ -24,7 +28,10 @@ function useOnline() {
 function Chat({ conversation }: { conversation: Conversation }) {
   const { uid, demo, blocked, listings, transitionRequest, confirmPurchase, recordTrust, block, notify, sendMessage, markRead } = useMarketplace();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [text, setText] = useState("");
+  // Unsent text is kept in this tab (sessionStorage, per student and chat), so it survives a sign-in that ends mid-message.
+  const draftKey = `${DRAFT_PREFIX}${uid}-${conversation.id}`;
+  const [text, setText] = useState(() => readDraft(draftKey));
+  useEffect(() => { writeDraft(draftKey, text); }, [draftKey, text]);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Set<string>>(() => new Set());
   const online = useOnline();

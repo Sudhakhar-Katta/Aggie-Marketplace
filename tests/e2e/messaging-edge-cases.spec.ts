@@ -289,7 +289,7 @@ test("a seller with 20 buyers on one item: 20 separate chats, the right unread c
   await closeAll(seller);
 });
 
-test("signed out mid-chat: nothing is sent once the sign-in is gone", async ({ browser }) => {
+test("signed out mid-chat: nothing is sent, and the half-typed message comes back after signing in again", async ({ browser }) => {
   const seller = await signIn(browser, "Sam");
   const buyer = await signIn(browser, "Bea");
   const listing = await publishListing(seller);
@@ -304,15 +304,9 @@ test("signed out mid-chat: nothing is sent once the sign-in is gone", async ({ b
   await other.getByRole("button", { name: "Sign out" }).click();
   await buyer.page.waitForTimeout(3_000);
 
-  const stillTyping = await box(buyer.page).count();
-  if (stillTyping) {
-    await sendButton(buyer.page).click().catch(() => undefined);
-    await buyer.page.waitForTimeout(3_000);
-  }
-  const keptDraft = stillTyping ? await box(buyer.page).inputValue() : "";
-  finding(`When the sign-in ends mid-chat, the chat ${stillTyping ? "stays on screen" : "is replaced by the sign-in prompt"} and the half-typed message is ${keptDraft ? "kept" : "lost"}.`);
+  // The chat gives way to the sign-in prompt, and nothing is sent.
+  await expect(box(buyer.page)).toHaveCount(0, { timeout: 30_000 });
   await buyer.page.screenshot({ path: shots("edge-7-signed-out-mid-chat") });
-
   await seller.page.goto("/inbox");
   await expect(log(seller.page).getByText("Before signing out.")).toBeVisible({ timeout: 30_000 });
   await seller.page.waitForTimeout(2_000);
@@ -321,5 +315,21 @@ test("signed out mid-chat: nothing is sent once the sign-in is gone", async ({ b
   await buyer.page.goto(chat);
   await buyer.page.waitForTimeout(2_000);
   await expect(buyer.page.getByText("Before signing out.")).toHaveCount(0);
+
+  // Signing back in (same account, same tab) brings the half-typed message back, ready to send.
+  await buyer.page.goto("/login");
+  await buyer.page.getByLabel("Test account ID").fill(buyer.uid);
+  await buyer.page.getByRole("button", { name: "Sign in as a test student" }).click();
+  await expect(buyer.page).not.toHaveURL(/\/login/, { timeout: 30_000 });
+  await buyer.page.goto(chat);
+  await expect(box(buyer.page)).toHaveValue("Half-typed message when my sign-in ends", { timeout: 30_000 });
+  await sendButton(buyer.page).click();
+  await expect(log(seller.page).getByText("Half-typed message when my sign-in ends")).toBeVisible({ timeout: 30_000 });
+
+  // Signing out on purpose (Sign out in this tab) clears this tab's drafts.
+  await box(buyer.page).fill("Draft on a shared computer");
+  await buyer.page.goto("/profile");
+  await buyer.page.getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(() => buyer.page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("aggie-chat-draft-")).length), { timeout: 10_000 }).toBe(0);
   await closeAll(seller, buyer);
 });

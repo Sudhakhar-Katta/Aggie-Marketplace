@@ -530,6 +530,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (demo) return;
     // Signing out here doesn't sign anyone out of Google; at least stop Google's automatic sign-in on this computer.
     disableGoogleAutoSelect();
+    // Signing out on purpose drops this tab's unsent chat drafts (inbox.tsx keeps them only for a sign-in that ends by itself).
+    try { for (const key of Object.keys(sessionStorage)) if (key.startsWith("aggie-chat-draft-")) sessionStorage.removeItem(key); } catch { /* storage off */ }
     await signOut(getFirebase().auth);
   }
   async function saveDisplayName(name: string) {
