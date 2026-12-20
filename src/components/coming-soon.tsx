@@ -1,29 +1,29 @@
 "use client";
-import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { LogoMark } from "./ui";
+import { FurniturePhoto, LogoMark } from "./ui";
+import { cleanedPhoto } from "@/lib/photos";
 
-/** The launch carousel's line drawings (instagram-flyer/v4-jan-11-lilac), with the prices the carousel used. */
-const pieces = [
-  { src: "chair", label: "A chair", price: "$15" },
-  { src: "desk", label: "A desk", price: "$60" },
-  { src: "dresser", label: "A dresser", price: "$70" },
-  { src: "table", label: "A side table", price: "$25" },
-  { src: "shelf", label: "A bookshelf", price: "$30" },
-];
-
+// The same facts, steps and sell example as the landing page, so the pre-launch page reads as the site itself.
 const facts = [
-  { title: "UC Davis students only", copy: "Everyone signs in with their UC Davis Google account." },
-  { title: "Furniture only", copy: "Desks, beds, chairs, dressers and shelves from students moving out." },
-  { title: "Pickup around Davis", copy: "No shipping. You see the piece before you pay." },
+  { title: "UC Davis Google only", copy: "Every account signs in with a @ucdavis.edu Google account." },
+  { title: "Pickup around Davis", copy: "No shipping, no couriers. You see the piece before you pay." },
+  { title: "Furniture only", copy: "Desks, bed frames, chairs, dressers and shelves from students moving out." },
 ];
 
-/** "Tell me when it opens." Draft only: nothing is saved yet (see the review notes before going live). */
+const steps = [
+  { title: "Sign in with UC Davis Google", copy: "No new password. Tell us what you need and your budget, or skip it." },
+  { title: "Message the seller", copy: "Ask about size or wear and agree on a time. Your exact address stays private." },
+  { title: "Pick it up", copy: "Meet somewhere public, check the piece, then pay. Both of you confirm it’s done." },
+];
+
+const SELL_EXAMPLE = "/images/listings/pixabay-1336497.jpg";
+
+/** "Get one email when it opens." Draft only: nothing is saved yet. */
 function NotifyForm() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
-  if (sent) return <p className="soon-sent" role="status">Got it. We&apos;ll email you on January 11, once.</p>;
+  if (sent) return <p className="soon-sent" role="status">Got it. We’ll email you once, on January 11.</p>;
   return <form className="soon-form" onSubmit={event => { event.preventDefault(); setSent(true); }}>
     <label htmlFor="soon-email">Get one email when it opens</label>
     <div className="soon-form-row">
@@ -34,40 +34,47 @@ function NotifyForm() {
 }
 
 export function ComingSoon() {
-  return <div className="soon">
-    <header className="soon-top">
+  const sellClean = cleanedPhoto(SELL_EXAMPLE);
+  return <>
+    <header className="site-header"><div className="header-inner">
       <span className="brand"><LogoMark /><span>Aggie Marketplace</span></span>
-      <span className="soon-when">Winter quarter 2027</span>
-    </header>
+      <span className="soon-when">Opens <span className="wide-date">Monday, January 11</span><span className="short-date">Jan 11</span></span>
+    </div></header>
+    <main id="main-content" tabIndex={-1}>
+      <div className="landing">
+        <section className="landing-hero">
+          <div className="landing-hero-copy">
+            <h1>Furniture from UC Davis students who are moving out. Opens January 11.</h1>
+            <p>Find a desk, a bed frame or a chair near campus. Message the seller and pick it up yourself.</p>
+            <NotifyForm />
+          </div>
+          <dl className="landing-facts">
+            {facts.map(fact => <div key={fact.title}><dt>{fact.title}</dt><dd>{fact.copy}</dd></div>)}
+          </dl>
+        </section>
 
-    <main className="soon-main">
-      <section className="soon-hero">
-        <div className="soon-copy">
-          <h1>Student furniture market opens <mark>January&nbsp;11.</mark></h1>
-          <p>Buy and sell used furniture with other UC Davis students. Message the seller, then pick it up around Davis.</p>
-          <NotifyForm />
-        </div>
-        <figure className="soon-poster">
-          <Image src="/brand/coming-soon/cowch.svg" alt="The Aggie Marketplace cow sitting in an armchair" width={152} height={180} unoptimized priority />
-          <figcaption className="price-tag">Mon, Jan 11</figcaption>
-        </figure>
-      </section>
+        <section className="landing-steps" aria-labelledby="soon-how">
+          <h2 id="soon-how">How it will work</h2>
+          <ol className="landing-step-list">
+            {steps.map((step, index) => <li key={step.title} className="landing-step">
+              <span className="step-number">{index + 1}</span>
+              <h3>{step.title}</h3><p>{step.copy}</p>
+            </li>)}
+          </ol>
+        </section>
 
-      <ul className="soon-pieces" aria-label="The kind of furniture you'll find">
-        {pieces.map(piece => <li key={piece.src}>
-          <Image src={`/brand/coming-soon/${piece.src}.svg`} alt={piece.label} width={200} height={200} unoptimized />
-          <span className="price-tag">{piece.price}</span>
-        </li>)}
-      </ul>
-
-      <dl className="soon-facts">
-        {facts.map(fact => <div key={fact.title}><dt>{fact.title}</dt><dd>{fact.copy}</dd></div>)}
-      </dl>
+        <section className="landing-sell" aria-labelledby="soon-sell">
+          <div className="landing-sell-copy">
+            <h2 id="soon-sell">Moving out? You can list on day one.</h2>
+            <p>Take a photo where it stands. We clean up the background so it looks like the other listings, and keep your original photo on the listing too.</p>
+          </div>
+          {sellClean && <div className="landing-sell-photos" aria-hidden="true">
+            <figure className="is-original"><FurniturePhoto src={SELL_EXAMPLE} title="" sizes="(max-width: 767px) 60vw, 28vw" /><figcaption>Your photo</figcaption></figure>
+            <figure className="is-cleaned"><FurniturePhoto src={sellClean} title="" sizes="(max-width: 767px) 40vw, 18vw" /><figcaption>How it shows in Browse</figcaption></figure>
+          </div>}
+        </section>
+      </div>
     </main>
-
-    <footer className="soon-foot">
-      <span>Aggie Marketplace · Davis, California</span>
-      <span><Link className="text-link" href="/privacy">Privacy</Link> <Link className="text-link" href="/terms">Terms</Link></span>
-    </footer>
-  </div>;
+    <footer className="site-footer"><span>Aggie Marketplace · For UC Davis students. Not run by UC Davis.</span><nav className="footer-links" aria-label="Site information"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
+  </>;
 }
