@@ -8,7 +8,7 @@ import {
 // Messaging edge cases, with simulated students in their own browsers plus "direct" clients that skip the app
 // and write to Firestore themselves (so the rules, not the UI, decide). Emulators only. Start `npm run dev:local`, then:
 //   E2E_EMULATORS=1 PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 npx playwright test messaging-edge-cases.spec.ts --trace off
-// Gaps that are product decisions rather than bugs are recorded as "finding" annotations (shown in the report).
+// Known limits that remain are recorded as "finding" annotations (shown in the report).
 test.skip(!process.env.E2E_EMULATORS, "Needs the local emulators (npm run dev:local).");
 test.setTimeout(240_000);
 
@@ -215,8 +215,7 @@ test("spam and limits: an 11th message within 30 seconds is held back, 2,000 cha
   const conversationId = `${listing.id}_${buyer.uid}`;
   expect(await outcome(directMessage(direct, conversationId, "b".repeat(2001), "buyerReadAt", true))).toBe("permission-denied");
   expect(await outcome(directMessage(direct, conversationId, "", "buyerReadAt", true))).toBe("permission-denied");
-  const blank = await outcome(directMessage(direct, conversationId, "   ", "buyerReadAt", true));
-  if (blank === "allowed") finding("The rules accept a whitespace-only message from a student who skips the app (the app itself refuses it).");
+  expect(await outcome(directMessage(direct, conversationId, "   ", "buyerReadAt", true))).toBe("permission-denied");
   // A message that claims to be from someone else is refused.
   const forged = writeBatch(direct.db);
   forged.set(doc(direct.db, "conversations", conversationId, "messages", crypto.randomUUID()), { senderId: seller.uid, text: "I'm Sam, honest", createdAt: Date.now(), sentAt: serverTimestamp() });

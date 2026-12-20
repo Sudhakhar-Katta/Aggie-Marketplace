@@ -288,7 +288,7 @@ service cloud.firestore {
           // The chat monitor uses sentAt to find new messages. createdAt comes from the sender's browser, so it can be wrong or faked.
           && request.resource.data.sentAt == request.time
           && request.resource.data.senderId == request.auth.uid
-          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+          && request.resource.data.text is string && request.resource.data.text.trim().size() > 0 && request.resource.data.text.size() <= 2000
           // Pickup only: no shipping/delivery requests. Must match shippingRulesPattern in src/lib/domain.ts.
           && !request.resource.data.text.lower().matches('(?s).*\\b(s[.*_-]?h[.*_-]?i(?:[.*_-]?p){1,2}(?:[.*_-]?(?:ing|in))?|s\\s+h\\s+i\\s+p|d[.*_-]?e[.*_-]?l[.*_-]?[iy]?[.*_-]?e?[.*_-]?v[.*_-]?[aei]?[.*_-]?r(?:[.*_-]?(?:y|ing|in))?|d\\s+e\\s+l\\s+i\\s+v\\s+e\\s+r|courier|fedex|usps|dhl|doordash|postmates|by\\s+ups|via\\s+ups|mail\\s+it|mail\\s+me|send\\s+it\\s+to|send\\s+it\\s+via|drop\\s+it\\s+off|drop\\s+(?:it\\s+)?off\\s+at\\s+my|bring\\s+it\\s+(?:over|by|to\\s+(?:me|my\\s+(?:place|apartment|apt|house|dorm|room|door))))\\b.*')
           && request.resource.data.createdAt is number;
