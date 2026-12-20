@@ -372,10 +372,20 @@ test("each participant can only mark their own side as read", async () => {
 test("messages asking for shipping or delivery are rejected by the rules", async () => {
   const buyer = student("buyer").firestore();
   await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
-  for (const [i, text] of ["Can you ship it to me?", "Please DELIVER it to my dorm", "I'll pay for FedEx", "mail it\nto me", "send it   to Sacramento"].entries()) {
+  for (const [i, text] of ["Can you ship it to me?", "Please DELIVER it to my dorm", "I'll pay for FedEx", "mail it\nto me", "send it   to Sacramento",
+    "can you shiping it", "could you d.e.l.i.v.e.r it", "s h i p it", "drop it off at my place?", "bring it over to my apartment"].entries()) {
     await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/ship${i}`), { senderId: "buyer", text, createdAt: 1, sentAt: serverTimestamp() }));
   }
   await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok"), { senderId: "buyer", text: "Can I pick it up at Shields Library on Saturday? Our relationship with pick-ups is great.", createdAt: 1, sentAt: serverTimestamp() }));
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/ok2"), { senderId: "buyer", text: "It was delivered new and the box it shipped in is gone. I can bring it down to the lobby.", createdAt: 1, sentAt: serverTimestamp() }));
+});
+test("empty and whitespace-only messages are rejected by the rules", async () => {
+  const buyer = student("buyer").firestore();
+  await setDoc(doc(buyer, "conversations/desk_buyer"), conversation);
+  for (const [i, text] of ["", "   ", "\n\t "].entries()) {
+    await assertFails(setDoc(doc(buyer, `conversations/desk_buyer/messages/blank${i}`), { senderId: "buyer", text, createdAt: 1, sentAt: serverTimestamp() }));
+  }
+  await assertSucceeds(setDoc(doc(buyer, "conversations/desk_buyer/messages/padded"), { senderId: "buyer", text: "  Hi!  ", createdAt: 1, sentAt: serverTimestamp() }));
 });
 test("blocking either direction prevents new messages and requests", async () => {
   const buyer = student("buyer").firestore(); const seller = student("seller").firestore();

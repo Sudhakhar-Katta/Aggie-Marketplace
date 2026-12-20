@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, browseListings, canTransition, checkMessage, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, browseListings, canTransition, checkMessage, MESSAGE_BURST, sendFailureMessage, withinMessageBurst, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 import { eligible, initialState, noConstraints, recommend, selectPair } from "../src/lib/preferences.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
@@ -79,6 +79,9 @@ test("prices distinguish Free and retain cents", () => {
 });
 test("chat blocks shipping and delivery requests without flagging ordinary pickup talk", () => {
   for (const text of ["Can you ship it to my dorm?", "Please DELIVER it", "mail it to me", "I can pay for FedEx", "send it to Sacramento", "Could you deliver\nit?"]) assert.ok(checkMessage(text), text);
+  for (const text of ["Can you shiping it?", "could you d.e.l.i.v.e.r it", "s-h-i-p it please", "can u delivr", "delievery please", "d e l i v e r please",
+    "Can you drop it off at my place?", "drop off at my dorm?", "Could you bring it over to my apartment?", "bring it to my room", "doordash it"]) assert.ok(checkMessage(text), text);
+  for (const text of ["I can bring it down to the lobby", "I will bring it to the MU", "friendship", "the deli is near", "Text me at 530-555-0123", "My Venmo is @bea-aggie"]) assert.equal(checkMessage(text), null, text);
   for (const text of ["Is this still available? I can pick it up at the MU.", "Our relationship with this desk is over", "Great for pick-ups", "Ups and downs of moving", "It was delivered new last year", "The box it shipped in is gone"]) assert.equal(checkMessage(text), null, text);
   assert.ok(checkMessage("   ")); assert.ok(checkMessage("x".repeat(2001)));
 });
@@ -145,4 +148,21 @@ test("photo checks allow up to four JPG, PNG or WebP files of 5 MB each", () => 
   assert.equal(validatePhotos([], true), null);
   assert.match(validatePhotos([], false)!, /at least one photo/);
   for (const bad of [[photo, photo, photo, photo, photo], [{ ...photo, type: "image/gif" }], [{ ...photo, size: photo.size + 1 }]]) assert.match(validatePhotos(bad, true)!, /up to four/);
+});
+
+test("a refused message gets a plain sentence, never Firebase's own text", () => {
+  const raw = Object.assign(new Error("PERMISSION_DENIED: evaluation error at L285:26"), { code: "permission-denied" });
+  assert.equal(sendFailureMessage(raw), "This message couldn’t be sent. This chat isn’t accepting new messages.");
+  assert.match(sendFailureMessage({ code: "unavailable" }), /Check your connection/);
+  for (const error of [raw, { code: "unavailable" }, new Error("boom"), null]) assert.doesNotMatch(sendFailureMessage(error), /PERMISSION|evaluation|L\d+|boom|blocked/i);
+});
+
+test("the burst limit allows 10 messages per chat in 30 seconds", () => {
+  const now = 1_000_000;
+  assert.equal(MESSAGE_BURST.count, 10);
+  assert.equal(withinMessageBurst([], now), true);
+  const nine = Array.from({ length: 9 }, (_, index) => now - index * 1000);
+  assert.equal(withinMessageBurst(nine, now), true);
+  assert.equal(withinMessageBurst([...nine, now - 29_999], now), false);
+  assert.equal(withinMessageBurst([...nine, now - 30_000], now), true); // The oldest has left the window.
 });

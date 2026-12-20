@@ -6,7 +6,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
 import { MEMBER_HINT_ATTRIBUTE, MEMBER_HINT_KEY } from "@/lib/first-paint";
-import { afterReport, canTransition, checkMessage, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type DemoExchange, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, MESSAGE_BURST, messageBurstNotice, sendFailureMessage, withinMessageBurst, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type DemoExchange, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { previewListings } from "@/lib/sample-data";
@@ -376,9 +376,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     notify(`Purchase request ${next === "pending" ? "sent" : next}.`);
   }
   const unread = useMemo(() => unreadCount(conversations, uid), [conversations, uid]);
+  // Times of this student's recent sends, per conversation, for the burst limit.
+  const recentSends = useRef(new Map<string, number[]>());
   async function sendMessage(conversation: Conversation, text: string) {
     requireMember();
     const problem = checkMessage(text); if (problem) throw new Error(problem);
+    const now = Date.now(), recent = recentSends.current.get(conversation.id) ?? [];
+    if (!withinMessageBurst(recent, now)) throw new Error(messageBurstNotice);
+    recentSends.current.set(conversation.id, [...recent.filter(at => now - at < MESSAGE_BURST.windowMs), now]);
     if (blocked.includes(uid === conversation.buyerId ? conversation.sellerId : conversation.buyerId)) throw new Error("Unblock this student to send messages.");
     const message: Message = { id: crypto.randomUUID(), senderId: uid, text: text.trim(), createdAt: Date.now() };
     const preview = { lastMessageId: message.id, lastMessageText: message.text, lastMessageAt: message.createdAt, lastSenderId: uid, [readField(conversation, uid)]: message.createdAt };
@@ -395,7 +400,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const { id, ...data } = message;
       batch.set(doc(db, "conversations", conversation.id, "messages", id), { ...data, sentAt: serverTimestamp() });
       batch.update(doc(db, "conversations", conversation.id), preview);
-      await batch.commit();
+      try { await batch.commit(); } catch (error) { throw new Error(sendFailureMessage(error)); }
     }
     return message;
   }
@@ -525,6 +530,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (demo) return;
     // Signing out here doesn't sign anyone out of Google; at least stop Google's automatic sign-in on this computer.
     disableGoogleAutoSelect();
+    // Signing out on purpose drops this tab's unsent chat drafts (inbox.tsx keeps them only for a sign-in that ends by itself).
+    try { for (const key of Object.keys(sessionStorage)) if (key.startsWith("aggie-chat-draft-")) sessionStorage.removeItem(key); } catch { /* storage off */ }
     await signOut(getFirebase().auth);
   }
   async function saveDisplayName(name: string) {

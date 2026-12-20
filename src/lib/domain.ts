@@ -184,7 +184,20 @@ export function canTransition(status: RequestStatus, next: RequestStatus, role: 
 }
 // Pickup only: chat messages that ask to ship, mail or deliver an item are rejected.
 // Enforced here (friendly error) and in firestore.rules (cannot be bypassed); a unit test keeps the two in sync.
-export const shippingTerms = ["ship", "shipping", "deliver", "delivering", "delivery", "courier", "fedex", "usps", "dhl", "by ups", "via ups", "mail it", "mail me", "send it to", "send it via"] as const;
+// Each entry is a regular expression that works the same in JavaScript and in the rules (RE2), matched on lowercase text.
+// Separators like "d.e.l.i.v.e.r" or "s-h-i-p" are allowed between letters, and common misspellings are covered.
+// Past tense ("shipped", "delivered") stays allowed: it describes the item, not a request.
+const gap = "[.*_-]?";
+const spelled = (letters: string) => letters.split("").join(gap);
+export const shippingTerms = [
+  `${spelled("shi")}(?:${gap}p){1,2}(?:${gap}(?:ing|in))?`, // ship, shipping, shiping, s.h.i.p
+  "s h i p",
+  `${spelled("del")}${gap}[iy]?${gap}e?${gap}v${gap}[aei]?${gap}r(?:${gap}(?:y|ing|in))?`, // deliver, delivery, delivr, delievery, delivary, d.e.l.i.v.e.r
+  "d e l i v e r",
+  "courier", "fedex", "usps", "dhl", "doordash", "postmates",
+  "by ups", "via ups", "mail it", "mail me", "send it to", "send it via",
+  "drop it off", "drop (?:it )?off at my", "bring it (?:over|by|to (?:me|my (?:place|apartment|apt|house|dorm|room|door)))",
+] as const;
 export const shippingRulesPattern = `(?s).*\\b(${shippingTerms.map(term => term.replace(/ /g, "\\s+")).join("|")})\\b.*`;
 const shippingPattern = new RegExp(shippingRulesPattern.replace("(?s)", ""), "is");
 export function checkMessage(text: string): string | null {
@@ -192,6 +205,22 @@ export function checkMessage(text: string): string | null {
   if (!body || body.length > 2000) return "Messages must be 1–2,000 characters.";
   if (shippingPattern.test(body.toLowerCase())) return "This marketplace is pickup only. Shipping, mailing and delivery aren’t allowed, so please agree on a public campus meetup instead.";
   return null;
+}
+
+// Burst limit for chat messages, per conversation, checked in the app before sending.
+export const MESSAGE_BURST = { count: 10, windowMs: 30_000 } as const;
+export const messageBurstNotice = "You’re sending messages quickly. Wait a few seconds, then try again.";
+/** Whether another message may go out now, given the times this student's recent messages in this chat were sent. */
+export function withinMessageBurst(recentSends: number[], now: number, limit: { count: number; windowMs: number } = MESSAGE_BURST): boolean {
+  return recentSends.filter(at => now - at < limit.windowMs).length < limit.count;
+}
+
+/** A plain sentence for a message the server refused. Never shows Firebase's own text, and never says "blocked". */
+export function sendFailureMessage(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code ?? "";
+  if (code === "permission-denied" || code === "firestore/permission-denied") return "This message couldn’t be sent. This chat isn’t accepting new messages.";
+  if (code === "unavailable" || code === "firestore/unavailable") return "This message couldn’t be sent. Check your connection and try again.";
+  return "This message couldn’t be sent. Please try again.";
 }
 
 // ---- In-app messaging helpers ----
