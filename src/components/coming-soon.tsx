@@ -53,7 +53,7 @@ export function ComingSoon() {
           </dl>
         </section>
 
-        <section className="landing-steps" aria-labelledby="soon-how">
+        <section className="landing-steps soon-steps" aria-labelledby="soon-how">
           <h2 id="soon-how">How it will work</h2>
           <ol className="landing-step-list">
             {steps.map((step, index) => <li key={step.title} className="landing-step">
@@ -63,13 +63,15 @@ export function ComingSoon() {
           </ol>
         </section>
 
-        <section className="landing-sell" aria-labelledby="soon-sell">
+        <section className="landing-sell soon-sell" aria-labelledby="soon-sell">
           <div className="landing-sell-copy">
-            <h2 id="soon-sell">Moving out? You can list on day one.</h2>
+            <h2 id="soon-sell">Moving out? List it on January 11.</h2>
             <p>Take a photo where it stands. We clean up the background so it looks like the other listings, and keep your original photo on the listing too.</p>
+            <a href="#soon-email" className="button primary">Get one email when it opens</a>
           </div>
           {sellClean && <div className="landing-sell-photos" aria-hidden="true">
             <figure className="is-original"><FurniturePhoto src={SELL_EXAMPLE} title="" sizes="(max-width: 767px) 60vw, 28vw" /><figcaption>Your photo</figcaption></figure>
+            <span className="soon-arrow">→</span>
             <figure className="is-cleaned"><FurniturePhoto src={sellClean} title="" sizes="(max-width: 767px) 40vw, 18vw" /><figcaption>How it shows in Browse</figcaption></figure>
           </div>}
         </section>

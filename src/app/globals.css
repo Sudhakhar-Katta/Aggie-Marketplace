@@ -801,6 +801,17 @@ html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }
 .soon-form-row { display:flex; }
 .soon-form-row input { flex:1; min-width:0; border-right:0; min-height:56px; }
 .soon-form-row .button { min-height:56px; min-width:160px; font-size:17px; }
+.soon-steps { padding:40px 0 0; }
+.soon-steps .landing-step { padding-bottom:20px; }
+.soon-steps .step-number { font-size:44px; line-height:1; letter-spacing:-.04em; margin-bottom:8px; }
+.soon-steps .landing-step p { color:var(--ink-soft); }
+.soon-sell { margin-top:40px; padding:40px; }
+.soon-sell .landing-sell-copy p { color:var(--ink-soft); }
+.soon-sell .landing-sell-photos { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:14px; align-items:start; }
+.soon-sell .landing-sell-photos img { aspect-ratio:4/5; object-fit:cover; }
+.soon-sell .is-cleaned img { object-fit:contain; background:var(--ivory); }
+.soon-arrow { font-size:32px; font-weight:700; line-height:1; align-self:center; margin-bottom:28px; }
+body:has(.soon-sell) .site-footer { margin-top:56px; }
 .soon-sent { margin-top:36px; padding:16px 18px; border:var(--rule); background:var(--ivory); font-weight:600; max-width:520px; }
 @media (max-width:767px) {
   .soon-when { font-size:14px; }
@@ -808,6 +819,9 @@ html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }
   .soon-when .short-date { display:inline; }
   .site-header .brand:has(+ .soon-when) { font-size:17px; gap:6px; }
   .soon-form { margin-top:28px; }
+  .soon-sell { padding:24px; }
+  .soon-sell .landing-sell-copy .button { width:100%; white-space:normal; }
+  .soon-arrow { font-size:24px; }
   .soon-form-row { flex-direction:column; gap:10px; }
   .soon-form-row input { border-right:var(--rule); }
 }
