@@ -791,3 +791,53 @@ html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }
 @media (max-width:374px) {
   .site-header:has(.signed-out-actions) .brand > span { display:none; }
 }
+
+/* ===== Ivory · Coming soon (/coming-soon) =====
+   The pre-launch page. Same ink, ivory and square price tags as the app, plus the launch carousel's lilac. */
+.soon { --lilac:#B4A7FF; min-height:100vh; display:flex; flex-direction:column; max-width:1280px; margin:0 auto; padding:28px var(--page-x) 32px; }
+.soon-top { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-bottom:20px; border-bottom:var(--rule); }
+.soon-when { font-weight:600; white-space:nowrap; }
+.soon-main { flex:1; }
+.soon-hero { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,.85fr); gap:72px; align-items:center; padding:64px 0 56px; }
+.soon-copy h1 { font-size:clamp(44px,6.4vw,92px); line-height:1.02; letter-spacing:-.05em; }
+.soon-copy mark { background:var(--lilac); color:var(--ink); padding:0 .08em; line-height:1; display:inline-block; margin-top:.08em; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
+.soon-copy > p { margin-top:24px; max-width:34em; font-size:19px; color:var(--ink-soft); }
+.soon-form { margin-top:36px; max-width:520px; }
+.soon-form label { display:block; font-weight:600; margin-bottom:8px; }
+.soon-form-row { display:flex; }
+.soon-form-row input { flex:1; min-width:0; border-right:0; }
+.soon-sent { margin-top:36px; padding:16px 18px; border:var(--rule); background:var(--ivory); font-weight:600; max-width:520px; }
+.soon-poster { position:relative; aspect-ratio:4/5; background:var(--lilac); border:var(--rule); box-shadow:var(--shadow-hard); display:grid; place-items:center; margin:0 8px 8px 0; }
+.soon-poster img { width:78%; height:auto; margin-top:-8%; }
+.soon-poster .price-tag { position:absolute; left:-1.5px; bottom:-1.5px; font-size:clamp(22px,2.4vw,32px); padding:10px 16px; font-variant-numeric:normal; letter-spacing:-.02em; }
+.soon-pieces { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(5,1fr); gap:20px; }
+.soon-pieces li { position:relative; aspect-ratio:1/1; background:var(--ivory); border:var(--rule); display:grid; place-items:center; }
+.soon-pieces img { width:70%; height:auto; }
+.soon-pieces .price-tag { position:absolute; left:-1.5px; bottom:-1.5px; }
+.soon-facts { display:grid; grid-template-columns:repeat(3,1fr); gap:32px; margin-top:48px; padding-top:20px; border-top:var(--rule); }
+.soon-facts dt { font-weight:700; font-size:18px; }
+.soon-facts dd { margin-top:4px; color:var(--muted); }
+.soon-foot { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:56px; padding-top:16px; border-top:var(--hairline); color:var(--muted); font-size:14px; }
+.soon-foot .text-link + .text-link { margin-left:16px; }
+@media (max-width:1000px) {
+  .soon { --page-x:28px; }
+  .soon-hero { grid-template-columns:1fr 280px; gap:40px; }
+}
+@media (max-width:767px) {
+  .soon { --page-x:20px; padding-top:16px; }
+  .soon-top { padding-bottom:14px; }
+  .soon-when { font-size:14px; }
+  .soon-top .brand { font-size:17px; gap:6px; }
+  .soon-hero { grid-template-columns:1fr; gap:36px; padding:32px 0 36px; }
+  .soon-copy h1 { font-size:46px; }
+  .soon-copy > p { font-size:17px; margin-top:18px; }
+  .soon-form { margin-top:28px; }
+  .soon-form-row { flex-direction:column; gap:10px; }
+  .soon-form-row input { border-right:var(--rule); }
+  .soon-poster { width:min(100%,340px); justify-self:center; }
+  .soon-pieces { grid-template-columns:repeat(3,1fr); gap:12px; }
+  .soon-pieces li:nth-child(n+4) { display:none; }
+  .soon-facts { grid-template-columns:1fr; gap:0; margin-top:36px; padding-top:0; }
+  .soon-facts > div { padding:14px 0; border-bottom:var(--hairline); }
+  .soon-foot { margin-top:32px; }
+}
