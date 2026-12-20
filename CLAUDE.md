@@ -22,7 +22,7 @@ firebase emulators:exec --project demo-aggie-furniture-plus --only firestore,sto
 firebase emulators:exec --project demo-aggie-furniture-plus --only firestore "npm run test:preferences:integration"  # ML parity
 firebase emulators:exec --project demo-aggie-furniture-plus --only auth,firestore,storage "npm run test:signin:emulator"  # /api/auth/google + real sign-ins vs the rules
 firebase emulators:exec --project demo-aggie-furniture-plus --only auth,firestore,storage "npm run test:ops:emulator"     # locking script + old-session check
-E2E_EMULATORS=1 PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 npx playwright test two-student-messaging.spec.ts --trace off  # with `npm run dev:local` running: two test students chat live, a third can't read it
+E2E_EMULATORS=1 PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 npx playwright test two-student-messaging.spec.ts messaging-edge-cases.spec.ts --trace off  # with `npm run dev:local` running: test students chat live + 9 edge cases; gaps show as "finding" annotations
 npm run lock-account -- <uid> [--recover | --unlock]   # emulator + demo- project only, unless --live --project <id> (asks you to type both)
 ```
 - Unit/rules tests use Node's built-in `node --test` (no Jest/Vitest). Rules + integration tests need the Firebase emulator (Java required).
