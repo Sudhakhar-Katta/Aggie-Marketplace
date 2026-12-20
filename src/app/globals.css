@@ -793,75 +793,59 @@ html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }
 }
 
 /* ===== Ivory · Coming soon (/coming-soon) =====
-   The pre-launch page: a centred hero with the email box, a full-width row of cleaned photos on one ivory floor,
-   three steps with small pieces of the real UI, questions, and the email box again. */
-.soon-when { font-weight:600; white-space:nowrap; }
-.soon-when .short-date { display:none; }
-.soon { --soon-x:var(--page-x); }
-.soon-hero { max-width:880px; margin:0 auto; padding:88px var(--soon-x) 56px; text-align:center; display:flex; flex-direction:column; align-items:center; }
-.soon-hero h1 { font-size:clamp(44px,6vw,84px); line-height:.98; letter-spacing:-.05em; }
-.soon-hero h1 span { display:block; color:var(--muted); }
-.soon-hero > p { margin-top:24px; font-size:19px; color:var(--ink-soft); }
-.soon-form { margin-top:24px; width:100%; max-width:480px; }
-.soon-form-row { display:flex; }
-.soon-form-row input { flex:1; min-width:0; border-right:0; min-height:56px; }
-.soon-form-row .button { min-height:56px; min-width:150px; font-size:17px; }
-.soon-hero .soon-facts { margin-top:20px; font-size:15px; color:var(--muted); }
-.soon-sent { margin-top:24px; padding:16px 18px; border:var(--rule); background:var(--ivory); font-weight:600; width:100%; max-width:480px; }
-.soon-floor { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(5,1fr); background:var(--ivory); border-block:var(--rule); }
-.soon-floor li { position:relative; }
-.soon-floor img { display:block; width:100%; height:auto; aspect-ratio:1/1; object-fit:cover; object-position:50% 80%; }
-.soon-floor .price-tag { position:absolute; left:20px; bottom:20px; }
-.soon-steps, .soon-faq, .soon-closing { max-width:1280px; margin:0 auto; padding:0 var(--soon-x); }
-.soon-steps { padding-top:80px; }
-.soon-steps h2, .soon-faq h2 { font-size:clamp(28px,3vw,40px); letter-spacing:-.035em; }
-.soon-steps ol { list-style:none; margin:28px 0 0; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:32px; }
-.soon-steps li { display:flex; flex-direction:column; justify-content:space-between; gap:28px; border-top:var(--rule); padding-top:20px; }
-.soon-step-number { display:block; font-size:44px; font-weight:700; line-height:1; letter-spacing:-.04em; margin-bottom:14px; }
-.soon-step-copy h3 { font-size:22px; font-weight:700; letter-spacing:-.02em; }
-.soon-step-copy p { margin-top:8px; color:var(--ink-soft); }
-.soon-snippet { background:var(--ivory); border:var(--rule); padding:20px; min-height:200px; display:flex; flex-direction:column; gap:12px; justify-content:center; }
-.soon-snippet-label { font-size:14px; font-weight:600; color:var(--muted); }
-.soon-fake-button { display:flex; align-items:center; justify-content:center; min-height:48px; background:var(--ink); color:var(--paper); font-weight:600; }
-.soon-snippet-note { font-size:14px; color:var(--muted); text-align:center; }
-.soon-snippet-chat p { max-width:85%; padding:10px 14px; font-size:15px; line-height:1.35; border:var(--rule); }
-.soon-snippet-chat .is-them { background:#fff; align-self:flex-start; }
-.soon-snippet-chat .is-me { background:var(--ink); color:var(--paper); align-self:flex-end; }
-.soon-snippet-done dl { margin:0; display:grid; gap:0; }
-.soon-snippet-done dl div { display:flex; justify-content:space-between; padding:12px 0; border-bottom:var(--hairline); }
-.soon-snippet-done dt { color:var(--muted); }
-.soon-snippet-done dd { margin:0; font-weight:700; }
-.soon-faq { padding-top:88px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:48px; }
-.soon-faq > div { border-top:var(--rule); }
-.soon-faq details { border-bottom:var(--hairline); }
-.soon-faq summary { list-style:none; cursor:pointer; display:flex; justify-content:space-between; gap:16px; padding:20px 0; font-size:19px; font-weight:600; }
-.soon-faq summary::-webkit-details-marker { display:none; }
-.soon-faq summary::after { content:"+"; font-weight:400; font-size:24px; line-height:1; }
-.soon-faq details[open] summary::after { content:"–"; }
-.soon-faq details p { padding:0 0 20px; max-width:60ch; color:var(--ink-soft); }
-.soon-closing { margin-top:88px; padding-block:64px; text-align:center; display:flex; flex-direction:column; align-items:center; border-top:var(--rule); }
-.soon-closing h2 { font-size:clamp(28px,3.4vw,44px); letter-spacing:-.035em; max-width:18ch; }
-body:has(.soon) .site-footer { margin-top:0; }
+   "Big date" direction: the whole page is ivory so cleaned photos sit straight on it, a giant JAN 11 in ink,
+   one armchair beside it, then the three rules as big lines, a few sample pieces, and the email box again. */
+.soon { background:var(--ivory); min-height:100vh; }
+.soon-top { max-width:1280px; margin:0 auto; display:flex; justify-content:space-between; align-items:center; padding:22px var(--page-x); }
+.soon-when { font-weight:600; }
+.soon-hero { position:relative; max-width:1280px; margin:0 auto; padding:28px var(--page-x) 48px; min-height:calc(100vh - 80px); display:flex; flex-direction:column; overflow:hidden; }
+.soon-lede { font-size:clamp(32px,3.4vw,48px); font-weight:800; letter-spacing:-.04em; line-height:1.02; max-width:16ch; position:relative; z-index:1; }
+.soon-chair { position:absolute; right:var(--page-x); bottom:120px; width:min(36vw,480px); margin:0; }
+.soon-chair img { display:block; width:100%; height:auto; }
+.soon-chair .price-tag { position:absolute; left:22%; top:36%; font-size:clamp(20px,2.2vw,30px); padding:10px 16px; }
+.soon-date { margin-top:auto; position:relative; z-index:1; font-size:min(24vw,330px); font-weight:900; letter-spacing:-.075em; line-height:.74; white-space:nowrap; margin-left:-.04em; padding-top:40px; }
+.soon-under { position:relative; z-index:1; display:flex; justify-content:space-between; align-items:flex-end; gap:32px; margin-top:36px; }
+.soon-under > p { font-size:clamp(19px,1.7vw,24px); font-weight:650; letter-spacing:-.02em; line-height:1.15; max-width:22ch; }
+.soon-form { display:flex; width:100%; max-width:460px; }
+.soon-form input { flex:1; min-width:0; min-height:56px; border-right:0; }
+.soon-form .button { min-height:56px; min-width:140px; font-size:17px; }
+.soon-sent { padding:16px 18px; border:var(--rule); background:var(--paper); font-weight:600; width:100%; max-width:460px; }
+.soon-rules { max-width:1280px; margin:0 auto; padding:0 var(--page-x); }
+.soon-rules > div { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:40px; align-items:end; padding:28px 0 30px; border-top:var(--rule); }
+.soon-rules > div:last-child { border-bottom:var(--rule); }
+.soon-rules h2 { font-size:clamp(36px,5.4vw,76px); font-weight:900; letter-spacing:-.055em; line-height:.95; }
+.soon-rules p { font-size:18px; color:var(--ink-soft); max-width:30ch; padding-bottom:6px; }
+.soon-pieces { max-width:1280px; margin:0 auto; padding:88px var(--page-x) 0; }
+.soon-pieces h2, .soon-closing h2 { font-size:clamp(32px,3.6vw,52px); font-weight:800; letter-spacing:-.045em; line-height:1; }
+.soon-pieces ul { list-style:none; margin:24px 0 0; padding:0; display:grid; grid-template-columns:repeat(4,1fr); gap:24px; }
+.soon-piece-photo { position:relative; }
+.soon-piece-photo img { display:block; width:100%; height:auto; aspect-ratio:4/3; object-fit:cover; object-position:50% 88%; }
+.soon-piece-photo .price-tag { position:absolute; left:0; bottom:16px; }
+.soon-pieces li > p { margin-top:10px; font-weight:600; border-top:var(--hairline); padding-top:10px; }
+.soon-note { margin-top:20px; font-size:14px; color:var(--muted); }
+.soon-closing { max-width:1280px; margin:0 auto; padding:96px var(--page-x) 88px; display:flex; justify-content:space-between; align-items:flex-end; gap:40px; flex-wrap:wrap; }
+.soon-closing h2 { font-size:clamp(44px,6.4vw,96px); font-weight:900; letter-spacing:-.06em; line-height:.92; }
+.soon-closing h2 span { display:block; }
+.soon-foot { max-width:1280px; margin:0 auto; padding:20px var(--page-x) 28px; border-top:var(--rule); display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; font-size:14px; color:var(--muted); }
+.soon-foot nav { display:flex; gap:20px; }
 @media (max-width:1000px) {
-  .soon-steps ol { grid-template-columns:1fr; gap:40px; }
-  .soon-steps li { display:grid; grid-template-columns:1fr 1fr; gap:32px; }
+  .soon-pieces ul { grid-template-columns:repeat(2,1fr); }
+  .soon-rules > div { grid-template-columns:1fr; gap:10px; }
 }
 @media (max-width:767px) {
+  .soon-top { padding:16px var(--page-x); }
+  .soon-top .brand { font-size:17px; gap:6px; }
   .soon-when { font-size:14px; }
-  .soon-when .wide-date { display:none; }
-  .soon-when .short-date { display:inline; }
-  .site-header .brand:has(+ .soon-when) { font-size:17px; gap:6px; }
-  .soon-hero { padding-top:48px; padding-bottom:40px; }
-  .soon-hero h1 { font-size:42px; }
-  .soon-hero > p { font-size:17px; }
-  .soon-form-row { flex-direction:column; gap:10px; }
-  .soon-form-row input { border-right:var(--rule); }
-  .soon-floor { grid-template-columns:repeat(2,1fr); }
-  .soon-floor li:nth-child(n+5) { display:none; }
-  .soon-floor .price-tag { left:12px; bottom:12px; }
-  .soon-steps { padding-top:56px; }
-  .soon-steps li { display:flex; gap:20px; }
-  .soon-snippet { min-height:0; }
-  .soon-faq { grid-template-columns:1fr; gap:20px; padding-top:64px; }
-  .soon-closing { margin-top:56px; padding-block:48px; }
+  .soon-hero { min-height:0; padding-top:8px; padding-bottom:36px; }
+  .soon-lede { font-size:34px; }
+  .soon-chair { position:relative; right:auto; bottom:auto; align-self:flex-end; width:78vw; margin:-10px -4vw -16vw 0; }
+  .soon-date { font-size:25vw; padding-top:0; }
+  .soon-under { flex-direction:column; align-items:stretch; gap:18px; margin-top:22px; }
+  .soon-form { flex-direction:column; gap:10px; max-width:none; }
+  .soon-form input { border-right:var(--rule); }
+  .soon-rules > div { padding:20px 0 22px; }
+  .soon-rules p { font-size:16px; }
+  .soon-pieces { padding-top:56px; }
+  .soon-pieces ul { gap:16px; }
+  .soon-closing { padding:64px var(--page-x) 56px; flex-direction:column; align-items:stretch; }
 }
