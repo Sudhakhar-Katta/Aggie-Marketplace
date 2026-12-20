@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, browseListings, canTransition, checkMessage, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, browseListings, canTransition, checkMessage, sendFailureMessage, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 import { eligible, initialState, noConstraints, recommend, selectPair } from "../src/lib/preferences.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
@@ -145,4 +145,11 @@ test("photo checks allow up to four JPG, PNG or WebP files of 5 MB each", () => 
   assert.equal(validatePhotos([], true), null);
   assert.match(validatePhotos([], false)!, /at least one photo/);
   for (const bad of [[photo, photo, photo, photo, photo], [{ ...photo, type: "image/gif" }], [{ ...photo, size: photo.size + 1 }]]) assert.match(validatePhotos(bad, true)!, /up to four/);
+});
+
+test("a refused message gets a plain sentence, never Firebase's own text", () => {
+  const raw = Object.assign(new Error("PERMISSION_DENIED: evaluation error at L285:26"), { code: "permission-denied" });
+  assert.equal(sendFailureMessage(raw), "This message couldn’t be sent. This chat isn’t accepting new messages.");
+  assert.match(sendFailureMessage({ code: "unavailable" }), /Check your connection/);
+  for (const error of [raw, { code: "unavailable" }, new Error("boom"), null]) assert.doesNotMatch(sendFailureMessage(error), /PERMISSION|evaluation|L\d+|boom|blocked/i);
 });

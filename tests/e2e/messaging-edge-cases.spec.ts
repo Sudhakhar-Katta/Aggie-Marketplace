@@ -67,7 +67,7 @@ test("a sold or removed listing: no new chats, the open chat stays readable, and
   await closeAll(seller, buyer, late);
 });
 
-test("blocking: the blocker can't send, the blocked student's messages never arrive, and unblocking restores the chat", async ({ browser }) => {
+test("blocking: the blocker can't send, the blocked student's messages never arrive (with a plain notice), and unblocking restores the chat", async ({ browser }) => {
   const seller = await signIn(browser, "Sam");
   const buyer = await signIn(browser, "Bea");
   const listing = await publishListing(seller);
@@ -87,8 +87,10 @@ test("blocking: the blocker can't send, the blocked student's messages never arr
   await buyer.page.waitForTimeout(3_000);
   await expect(log(seller.page).getByText("Are you there?")).toHaveCount(0);
   await expect(log(buyer.page).getByText("Are you there?")).toHaveCount(0); // Not left looking "sent".
-  const shown = await buyer.page.locator(".notice, [role=status], [role=alert]").allInnerTexts();
-  finding(`A blocked student isn't told they're blocked. When Bea sends, she sees: ${JSON.stringify(shown.join(" ").replace(/\s+/g, " ").trim().slice(0, 120) || "(nothing)")}.`);
+  // She gets a plain sentence (not Firebase's error text, and not the word "blocked"), and her draft is kept.
+  await expect(notice(buyer.page, "This message couldn’t be sent. This chat isn’t accepting new messages.")).toBeVisible({ timeout: 30_000 });
+  await expect(buyer.page.getByText(/PERMISSION_DENIED|evaluation error/)).toHaveCount(0);
+  await expect(box(buyer.page)).toHaveValue("Are you there?");
   await buyer.page.screenshot({ path: shots("edge-2-blocked-student-sends") });
 
   // Skipping the app doesn't help: both directions are refused by the rules.

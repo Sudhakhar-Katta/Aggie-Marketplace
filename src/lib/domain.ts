@@ -194,6 +194,14 @@ export function checkMessage(text: string): string | null {
   return null;
 }
 
+/** A plain sentence for a message the server refused. Never shows Firebase's own text, and never says "blocked". */
+export function sendFailureMessage(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code ?? "";
+  if (code === "permission-denied" || code === "firestore/permission-denied") return "This message couldn’t be sent. This chat isn’t accepting new messages.";
+  if (code === "unavailable" || code === "firestore/unavailable") return "This message couldn’t be sent. Check your connection and try again.";
+  return "This message couldn’t be sent. Please try again.";
+}
+
 // ---- In-app messaging helpers ----
 export const PREVIEW_LENGTH = 80;
 export function readField(conversation: Conversation, uid: string): "buyerReadAt" | "sellerReadAt" {

@@ -6,7 +6,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy
 import { deleteObject, getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firebaseConfigured, getFirebase } from "@/lib/firebase";
 import { MEMBER_HINT_ATTRIBUTE, MEMBER_HINT_KEY } from "@/lib/first-paint";
-import { afterReport, canTransition, checkMessage, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type DemoExchange, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
+import { afterReport, canTransition, checkMessage, sendFailureMessage, isUnread, readField, reportId, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type DemoExchange, type Listing, type ListingInput, type Message, type PurchaseAction, type Report, type RequestStatus } from "@/lib/domain";
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { previewListings } from "@/lib/sample-data";
@@ -395,7 +395,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const { id, ...data } = message;
       batch.set(doc(db, "conversations", conversation.id, "messages", id), { ...data, sentAt: serverTimestamp() });
       batch.update(doc(db, "conversations", conversation.id), preview);
-      await batch.commit();
+      try { await batch.commit(); } catch (error) { throw new Error(sendFailureMessage(error)); }
     }
     return message;
   }
