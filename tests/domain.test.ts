@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, browseListings, canTransition, checkMessage, sendFailureMessage, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, browseListings, canTransition, checkMessage, MESSAGE_BURST, sendFailureMessage, withinMessageBurst, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 import { eligible, initialState, noConstraints, recommend, selectPair } from "../src/lib/preferences.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
@@ -152,4 +152,14 @@ test("a refused message gets a plain sentence, never Firebase's own text", () =>
   assert.equal(sendFailureMessage(raw), "This message couldn’t be sent. This chat isn’t accepting new messages.");
   assert.match(sendFailureMessage({ code: "unavailable" }), /Check your connection/);
   for (const error of [raw, { code: "unavailable" }, new Error("boom"), null]) assert.doesNotMatch(sendFailureMessage(error), /PERMISSION|evaluation|L\d+|boom|blocked/i);
+});
+
+test("the burst limit allows 10 messages per chat in 30 seconds", () => {
+  const now = 1_000_000;
+  assert.equal(MESSAGE_BURST.count, 10);
+  assert.equal(withinMessageBurst([], now), true);
+  const nine = Array.from({ length: 9 }, (_, index) => now - index * 1000);
+  assert.equal(withinMessageBurst(nine, now), true);
+  assert.equal(withinMessageBurst([...nine, now - 29_999], now), false);
+  assert.equal(withinMessageBurst([...nine, now - 30_000], now), true); // The oldest has left the window.
 });

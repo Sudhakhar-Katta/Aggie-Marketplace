@@ -186,19 +186,11 @@ test("offline, then back online: the chat says so, the message is marked “Not 
   await closeAll(seller, buyer);
 });
 
-test("spam and limits: 50 messages in a row arrive in order, 2,000 characters is the most, and empty messages are refused", async ({ browser }) => {
+test("spam and limits: an 11th message within 30 seconds is held back, 2,000 characters is the most, and empty messages are refused", async ({ browser }) => {
   const seller = await signIn(browser, "Sam");
   const buyer = await signIn(browser, "Bea");
   const listing = await publishListing(seller);
   await openChat(buyer, listing.url, "Sam");
-
-  const burst = Array.from({ length: 50 }, (_, index) => `Message ${index + 1} of 50`);
-  const started = Date.now();
-  for (const text of burst) await send(buyer.page, text, "enter");
-  const seconds = ((Date.now() - started) / 1000).toFixed(1);
-  await seller.page.goto("/inbox");
-  await expect(bubbles(seller.page)).toHaveText(burst, { timeout: 60_000 });
-  finding(`No rate limit: one student sent 50 messages in ${seconds}s and all were delivered.`);
 
   // The box stops at 2,000 characters, and a full-length message goes through.
   const long = "a".repeat(1999) + "z";
@@ -206,7 +198,21 @@ test("spam and limits: 50 messages in a row arrive in order, 2,000 characters is
   await expect(box(buyer.page)).toHaveValue(long);
   await sendButton(buyer.page).click();
   await expect(sendingButton(buyer.page)).toHaveCount(0, { timeout: 30_000 });
+  await seller.page.goto("/inbox");
   await expect.poll(async () => (await bubbles(seller.page).last().innerText()).length, { timeout: 30_000 }).toBe(2000);
+
+  // A burst: 10 messages in 30 seconds per chat is the most. The 11th is held back with a notice, and its text is kept.
+  const burst = Array.from({ length: 9 }, (_, index) => `Quick message ${index + 1}`);
+  for (const text of burst) await send(buyer.page, text, "enter");
+  await box(buyer.page).fill("One too many");
+  await box(buyer.page).press("Enter");
+  await expect(notice(buyer.page, "You’re sending messages quickly. Wait a few seconds, then try again.")).toBeVisible({ timeout: 10_000 });
+  await expect(box(buyer.page)).toHaveValue("One too many");
+  await expect(bubbles(seller.page)).toHaveCount(10, { timeout: 30_000 });
+  await expect(bubbles(seller.page).last()).toHaveText("Quick message 9");
+  await seller.page.waitForTimeout(1_000);
+  await expect(log(seller.page).getByText("One too many")).toHaveCount(0);
+  finding("The burst limit is in the app only. A student who skips the app can still send faster; the other student can block them.");
 
   // Skipping the app: 2,001 characters, an empty message and a whitespace-only one are refused by the rules.
   const direct = await directClient(buyer.uid);

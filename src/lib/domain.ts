@@ -194,6 +194,14 @@ export function checkMessage(text: string): string | null {
   return null;
 }
 
+// Burst limit for chat messages, per conversation, checked in the app before sending.
+export const MESSAGE_BURST = { count: 10, windowMs: 30_000 } as const;
+export const messageBurstNotice = "You’re sending messages quickly. Wait a few seconds, then try again.";
+/** Whether another message may go out now, given the times this student's recent messages in this chat were sent. */
+export function withinMessageBurst(recentSends: number[], now: number, limit: { count: number; windowMs: number } = MESSAGE_BURST): boolean {
+  return recentSends.filter(at => now - at < limit.windowMs).length < limit.count;
+}
+
 /** A plain sentence for a message the server refused. Never shows Firebase's own text, and never says "blocked". */
 export function sendFailureMessage(error: unknown): string {
   const code = (error as { code?: string } | null)?.code ?? "";
