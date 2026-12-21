@@ -127,7 +127,7 @@ export function ListingDetail({ id }: { id: string }) {
       <dl className="detail-facts">
         <div><dt>Condition</dt><dd><ConditionBadge condition={listing.condition} />{listing.conditionSource && <small>{AI_CONDITION_NOTE}</small>}</dd></div>
         <div><dt>Pickup</dt><dd>{listing.area}</dd></div>
-        <div><dt>Size</dt><dd>{listing.dimensions || "Not provided"}</dd></div>
+        {listing.dimensions && <div><dt>Size</dt><dd>{listing.dimensions}</dd></div>}
         <div><dt>Category</dt><dd>{listing.category}</dd></div>
         <div><dt>Seller</dt><dd>{listing.ownerName}{id.startsWith("sample-") || id.startsWith("pixabay-") ? " · sample seller" : " · UC Davis student"}</dd></div>
         {listing.createdAt > 0 && <div><dt>Posted</dt><dd suppressHydrationWarning>{postedLabel(listing.createdAt)}</dd></div>}

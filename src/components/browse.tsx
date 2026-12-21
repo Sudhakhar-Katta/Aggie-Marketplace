@@ -129,7 +129,7 @@ export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?
         </li>)}</ul>
       </section>}</>
     : !savedOnly && nothingListed ? <EmptyState title="Nothing listed yet." action={<Link href="/sell" className="button primary">Sell an item</Link>}>The marketplace is new. Moving out? Your listing could be the first one students see.</EmptyState>
-    : savedEmpty ? <EmptyState title="Nothing saved yet." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>Select Save on any listing, in Browse or Discover, and it waits here for you.</EmptyState>
+    : savedEmpty ? <EmptyState title="Nothing saved yet." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>Tap the heart on any listing to keep it here.</EmptyState>
     : <EmptyState title="Nothing matches yet." action={<button type="button" onClick={reset} className="button primary">Clear filters</button>}>{savedOnly ? "None of your saved pieces match. Try a different search, or loosen a filter." : "Try a different search, or loosen a filter."}</EmptyState>;
 
   const content = <div className={`${embedded ? "browse-embedded" : "page-container"} browse-page ${savedOnly ? "saved-page" : ""} ${showFilters ? "filters-expanded" : ""}`}>

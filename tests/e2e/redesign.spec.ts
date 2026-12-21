@@ -10,7 +10,7 @@ for (const width of [375, 768, 1280]) test(`redesign pages and comparison at ${w
     await page.screenshot({ path: `test-results/redesign-${name}-${width}.png`, fullPage: true });
   }
   await page.goto('/');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(251, 250, 246)'); // DESIGN.md paper
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)'); // DESIGN.md paper (lilac mix: white)
   await inspect('home');
   await page.goto('/discover'); await page.getByRole('button', { name: 'Swipe', exact: true }).click();
   await expect(page.locator('.swipe-card-motion')).toHaveCSS('opacity', '1');

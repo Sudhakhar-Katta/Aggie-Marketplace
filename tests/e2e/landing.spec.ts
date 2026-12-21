@@ -24,7 +24,7 @@ async function completeOnboarding(page: Page) {
 
 test("landing renders with working CTAs on desktop", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Furniture from UC Davis students who are moving out." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Furniture from other Aggies." })).toBeVisible();
   const hero = page.locator(".landing-hero-copy");
   await expect(hero.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/welcome");
   await expect(hero.getByRole("link", { name: "Browse without signing in" })).toHaveAttribute("href", "/browse");
@@ -34,7 +34,7 @@ test("landing renders with working CTAs on desktop", async ({ page }) => {
 test("landing fits a 375px phone with no overflow", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Furniture from UC Davis students who are moving out." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Furniture from other Aggies." })).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: "test-results/landing-phone.png", fullPage: true });
 });
