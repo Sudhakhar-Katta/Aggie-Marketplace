@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 20 152 180" fill="none" stroke="#161513" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- horns -->
+  <path d="M79 50 Q75 39 81 30 Q85 40 90 46 Z" fill="#161513"/>
+  <path d="M121 50 Q125 39 119 30 Q115 40 110 46 Z" fill="#161513"/>
+  <!-- ears -->
+  <path d="M66 60 Q52 48 38 56 Q44 72 66 74 Z" fill="#161513"/>
+  <path d="M134 60 Q148 48 162 56 Q156 72 134 74 Z" fill="#161513"/>
+  <!-- chair back -->
+  <path d="M56 104 Q56 98 62 98 H138 Q144 98 144 104 V150" fill="#F5F1E8"/>
+  <!-- head -->
+  <path d="M62 150 V82 Q62 42 100 42 Q138 42 138 82 V150" fill="#F5F1E8"/>
+  <path d="M66 60 Q72 46 88 46 Q90 58 80 64 Q72 68 66 66 Z" fill="#161513" stroke-width="0"/>
+  <path d="M120 46 Q130 50 133 58 Q124 60 120 54 Z" fill="#161513" stroke-width="0"/>
+  <path d="M138 104 Q128 110 130 122 Q134 128 138 126 Z" fill="#161513" stroke-width="0"/>
+  <path d="M62 112 Q70 116 69 126 Q66 130 62 129 Z" fill="#161513" stroke-width="0"/>
+  <ellipse cx="86" cy="76" rx="3.4" ry="4.8" fill="#161513" stroke="none"/>
+  <ellipse cx="114" cy="76" rx="3.4" ry="4.8" fill="#161513" stroke="none"/>
+  <ellipse cx="100" cy="100" rx="21" ry="13" fill="#F5F1E8"/>
+  <ellipse cx="92" cy="97" rx="2.6" ry="2" fill="#161513" stroke="none"/>
+  <ellipse cx="108" cy="97" rx="2.6" ry="2" fill="#161513" stroke="none"/>
+  <path d="M94 104 Q100 108 106 104" stroke-width="3.5"/>
+  <!-- seat cushion -->
+  <path d="M56 138 Q56 132 64 132 H136 Q144 132 144 138 V156 H56 Z" fill="#F5F1E8"/>
+  <!-- arms -->
+  <path d="M58 172 V110 Q58 96 44 96 Q32 96 32 108 L36 172 Z" fill="#F5F1E8"/>
+  <path d="M142 172 V110 Q142 96 156 96 Q168 96 168 108 L164 172 Z" fill="#F5F1E8"/>
+  <!-- base -->
+  <path d="M58 156 V172 H142 V156" fill="#F5F1E8"/>
+  <!-- legs -->
+  <path d="M50 172 L46 194 H54 L58 172" fill="#F5F1E8"/>
+  <path d="M150 172 L154 194 H146 L142 172" fill="#F5F1E8"/>
+</svg>
