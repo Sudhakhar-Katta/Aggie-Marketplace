@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { adminServices } from '@/lib/firebase-admin';
 import { codeFromRandom } from '@/lib/early-access';
-import { firestoreEarlyAccessStore, handleEarlyAccess, type EarlyAccessDeps } from '@/lib/early-access-server';
+import { firestoreEarlyAccessStore, handleEarlyAccess, parseAllowlist, type EarlyAccessDeps } from '@/lib/early-access-server';
 
 export const runtime = 'nodejs';
 
@@ -18,6 +18,8 @@ function deps(): EarlyAccessDeps {
       }
     },
     store: services ? firestoreEarlyAccessStore(services.db) : null,
+    // Read at request time, so a change to apphosting.yaml takes effect on the next deploy's runtime.
+    allowlist: parseAllowlist(process.env.EARLY_ACCESS_UIDS),
     newCode: () => codeFromRandom(count => randomBytes(count)),
     now: () => Date.now(),
   };

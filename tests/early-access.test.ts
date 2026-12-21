@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomBytes } from "node:crypto";
 import { codeFromRandom, CODE_ALPHABET, decideRedeem, formatCode, invitePath, isWellFormedCode, MAX_FAILED_ATTEMPTS, nextAttempts, normalizeCode, tooManyAttempts, validateNewInvite, type InviteCode } from "../src/lib/early-access.ts";
-import { handleEarlyAccess, type EarlyAccessStore, type InviteSummary } from "../src/lib/early-access-server.ts";
+import { handleEarlyAccess, parseAllowlist, type EarlyAccessStore, type InviteSummary } from "../src/lib/early-access-server.ts";
 
 const invite = (over: Partial<InviteCode> = {}): InviteCode => ({ label: "Roommates", maxUses: 2, uses: 0, disabled: false, createdAt: 1, createdBy: "mod", ...over });
 
@@ -70,13 +70,13 @@ function fakeStore(admins: string[] = []) {
   return { store, invites, access };
 }
 const student = (uid: string) => ({ uid, firebase: { sign_in_provider: "custom" }, ucdavis: true });
-function call(store: EarlyAccessStore | null, body?: unknown, { token = "s1", codes = ["ABCDEFGH"] } = {}) {
+function call(store: EarlyAccessStore | null, body?: unknown, { token = "s1", codes = ["ABCDEFGH"], allow = [] as string[] } = {}) {
   const lines: string[] = [];
   const request = new Request("https://x.invalid/api/early-access", { method: body === undefined ? "GET" : "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: body === undefined ? undefined : JSON.stringify(body) });
   let n = 0;
   const response = handleEarlyAccess(request, {
     verifyToken: async t => { if (t === "bad") throw new Error("bad"); return t === "password" ? { uid: "p", firebase: { sign_in_provider: "password" } } : student(t); },
-    store, newCode: () => codes[Math.min(n++, codes.length - 1)], now: () => 5000, log: line => lines.push(line),
+    store, allowlist: new Set(allow), newCode: () => codes[Math.min(n++, codes.length - 1)], now: () => 5000, log: line => lines.push(line),
   });
   return { response, lines };
 }
@@ -130,4 +130,14 @@ test("route: wrong codes are counted and then refused, and never logged", async 
   assert.ok(lines.every(line => !line.includes("ABCDEFGH")));
   assert.equal((await call(store, "not an object", { token: "s3" }).response).status, 400);
   assert.equal((await call(store, { action: "redeem", code: "x".repeat(3000) }, { token: "s4" }).response).status, 400);
+});
+
+test("route: account IDs on the hosting allowlist have access without a code", async () => {
+  const { store } = fakeStore();
+  assert.deepEqual(await (await call(store, undefined, { token: "owner", allow: ["owner"] }).response).json(), { access: true, admin: false });
+  assert.equal((await (await call(store, { action: "redeem", code: "ZZZZZZZZ" }, { token: "owner", allow: ["owner"] }).response).json()).outcome, "already");
+  // Being on the list doesn't make anyone a moderator.
+  assert.equal((await call(store, { action: "list" }, { token: "owner", allow: ["owner"] }).response).status, 403);
+  assert.deepEqual([...parseAllowlist(" aB3_x-9, , bad/id\nQ2 ")], ["aB3_x-9", "Q2"]);
+  assert.equal(parseAllowlist(undefined).size, 0);
 });

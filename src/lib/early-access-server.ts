@@ -30,6 +30,8 @@ export interface EarlyAccessDeps {
   /** Throws for a bad token; null when tokens can't be checked (Firebase Admin not set up). */
   verifyToken(token: string): Promise<(AccessToken & { uid: string }) | null>;
   store: EarlyAccessStore | null;
+  /** Account IDs with early access from the hosting config (EARLY_ACCESS_UIDS), never matched by email. */
+  allowlist?: ReadonlySet<string>;
   newCode(): string;
   now(): number;
   log?(line: string): void;
@@ -58,16 +60,18 @@ export async function handleEarlyAccess(request: Request, deps: EarlyAccessDeps)
   if (!hasUcDavisAccess(identity)) return fail("not-ucdavis-google", SIGN_IN_WITH_GOOGLE, 403);
   const { uid } = identity;
   const store = deps.store;
+  const listed = deps.allowlist?.has(uid) ?? false;
 
   try {
     if (request.method === "GET") {
       const [admin, access] = await Promise.all([store.isAdmin(uid), store.hasAccess(uid)]);
-      return reply({ access: admin || access, admin });
+      return reply({ access: admin || access || listed, admin });
     }
     const body = await readBody(request);
     if (!body) return fail("bad-body", "Invalid request.", 400);
 
     if (body.action === "redeem") {
+      if (listed) return reply({ access: true, outcome: "already", message: redeemMessages.already });
       const now = deps.now();
       if (tooManyAttempts(await store.attempts(uid), now)) return fail("too-many", "Too many wrong codes. Try again in an hour.", 429);
       const code = normalizeCode(body.code);
@@ -109,6 +113,11 @@ const toInvite = (data: DocumentData | undefined): InviteCode | null => data ? {
 } : null;
 
 /** The real store: `inviteCodes/{code}`, `earlyAccess/{uid}`, `earlyAccessAttempts/{uid}` and `admins/{uid}`. */
+/** "uid1, uid2" → the set of account IDs. Firebase uids are 1-128 characters; anything else is dropped. */
+export function parseAllowlist(raw: string | undefined): Set<string> {
+  return new Set((raw ?? "").split(/[\s,]+/).filter(id => /^[A-Za-z0-9_-]{1,128}$/.test(id)));
+}
+
 export function firestoreEarlyAccessStore(db: Firestore): EarlyAccessStore {
   const invites = db.collection("inviteCodes");
   const access = db.collection("earlyAccess");
