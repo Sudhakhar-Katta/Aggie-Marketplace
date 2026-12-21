@@ -34,13 +34,15 @@ export interface GoogleSignInProps {
   /** Rendered before the button (e.g. a Back button in onboarding). */
   leading?: React.ReactNode;
   actionsClassName?: string;
+  /** Rendered under the button, above the help text (e.g. the sign-in page's short list of facts). */
+  afterButton?: React.ReactNode;
 }
 
 /**
  * "Continue with UC Davis Google": the only way to sign in. Shared by /login and step 2 of /welcome.
  * After sign-in the provider sees the new member and the page's gate moves on (to the name box if needed).
  */
-export function GoogleSignIn({ disabled = false, disabledAction, leading, actionsClassName = "onboarding-actions" }: GoogleSignInProps) {
+export function GoogleSignIn({ disabled = false, disabledAction, leading, actionsClassName = "onboarding-actions", afterButton }: GoogleSignInProps) {
   const buttonRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "blocked">("loading");
   const [busy, setBusy] = useState(false);
@@ -72,6 +74,7 @@ export function GoogleSignIn({ disabled = false, disabledAction, leading, action
     return <>
       <button type="button" className="button google-placeholder" disabled aria-describedby="google-preview-note">Continue with UC Davis Google</button>
       <p id="google-preview-note" className="field-help">Sign-in is switched off in this preview. Nobody is signed in.</p>
+      {afterButton}
       <div className={actionsClassName}>{leading}{disabledAction}</div>
     </>;
   }
@@ -85,6 +88,7 @@ export function GoogleSignIn({ disabled = false, disabledAction, leading, action
       {busy && <p className="field-help" role="status" aria-live="polite">Signing you in…</p>}
     </> : <p className="info-note">UC Davis Google sign-in isn&rsquo;t set up on this server yet.</p>}
     {error && <div role="alert" className="inline-error">{error}</div>}
+    {afterButton}
     <SignInHelp />
     {EmulatorSignIn && <EmulatorSignIn onToken={signIn} />}
     {leading && <div className={actionsClassName}>{leading}</div>}

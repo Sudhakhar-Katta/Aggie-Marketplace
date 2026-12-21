@@ -159,7 +159,7 @@ test("preview step 2 shows UC Davis Google switched off and never pretends to si
 
 test("preview /login shows the switched-off Google button, no password or reset form, and continues to Browse", async ({ page }) => {
   await page.goto("/login");
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in or join in one tap." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with UC Davis Google" })).toBeDisabled();
   await expect(page.locator("input[type=password]")).toHaveCount(0);
   await expect(page.getByText("Forgot your password?")).toHaveCount(0);

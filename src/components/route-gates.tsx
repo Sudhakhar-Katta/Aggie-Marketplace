@@ -92,15 +92,28 @@ export function LoginGate() {
   if (view.member) return <>{reader}<GateLoading /></>;
 
   // After Google sign-in the provider sees the new member, and the effect above sends them on (to the name box if they have no name).
-  return <>{reader}<Shell><div className="page-container narrow-page auth-page"><header className="page-heading"><h1>Sign in</h1><p>Use your UC Davis Google account. There&rsquo;s no separate password for this site.</p></header><section className="profile-panel">
-    {demo && <PreviewNote />}
-    <GoogleSignIn
-      disabled={demo}
-      disabledAction={<Link href="/browse" className="button primary">Continue in preview</Link>}
-      actionsClassName="form-actions"
-    />
-    <p className="field-help login-new">New to Aggie Marketplace? <Link className="text-link" href="/welcome">Get started</Link></p>
-  </section></div><PendingView /></Shell></>;
+  return <>{reader}<Shell><div className="page-container auth-page"><div className="auth-split">
+    <section className="auth-story">
+      <h1>Sign in or <em>join</em> in one tap.</h1>
+      <p>Your UC Davis Google account is your Aggie Marketplace account. New here? The same button makes it.</p>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG drawing */}
+      <img src="/images/drawings/armchair.svg" alt="" width={260} height={260} />
+    </section>
+    <section className="auth-panel" aria-labelledby="auth-panel-title">
+      <h2 id="auth-panel-title">Continue with Google</h2>
+      {demo && <PreviewNote />}
+      <GoogleSignIn
+        disabled={demo}
+        disabledAction={<Link href="/browse" className="button primary">Continue in preview</Link>}
+        actionsClassName="form-actions"
+        afterButton={<ul className="auth-checks">
+          <li>No new password to remember</li>
+          <li>Everyone here signs in with UC Davis</li>
+          <li>We don&rsquo;t save your Google name or photo</li>
+        </ul>}
+      />
+    </section>
+  </div></div><PendingView /></Shell></>;
 }
 
 /** `/signup` — account creation lives in onboarding; send everyone to /welcome (or on for signed-in members). */

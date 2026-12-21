@@ -112,5 +112,5 @@ export function InvitePage() {
   if (signedIn) return panel(<>Use your <em>invite</em>.</>, "Invited students can list furniture before everyone else arrives.", <InviteForm initialCode={code ? formatCode(code) : ""} autoSubmit={!!code} onDone={() => router.push("/sell")} />);
   return panel(<>You&rsquo;re invited to <em>sell early</em>.</>,
     <>List your furniture before Aggie Marketplace opens to every UC Davis student on {day}. Sign in with your UC Davis Google account first{isWellFormedCode(code) ? <>; your code <strong>{formatCode(code)}</strong> is saved and works right after.</> : <>, then enter your invite code.</>}</>,
-    <div className="early-actions"><Link href="/welcome" className="button primary has-arrow">Create account</Link><Link href="/login?next=/invite" className="text-link">I already have an account</Link></div>);
+    <div className="early-actions"><Link href="/login?next=/invite" className="button primary has-arrow">Sign in or make your account</Link></div>);
 }

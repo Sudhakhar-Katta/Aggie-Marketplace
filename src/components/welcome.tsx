@@ -100,7 +100,9 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   useEffect(() => {
     if (demo || loading) return;
     if (edit && !member) { router.replace("/profile"); return; }
-    if (!edit && step > 2 && !member) router.replace(user ? buildHref(2) : buildHref(1));
+    // Signing in and making an account are the same Google button, on one screen: /login. It sends a new account
+    // back here for the name and the setup steps (resolveAuthPage), keeping `next`.
+    if (!edit && !member) { router.replace(next ? `/login?next=${encodeURIComponent(next)}` : "/login"); return; }
     if (!edit && step === 2 && member && named) router.replace(afterName);
     // A member never sees "Create account / I already have an account".
     if (!edit && step === 1 && member) router.replace(resumeHref);
@@ -112,6 +114,7 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
 
   // Step 1 — Welcome (signed-out)
   if (step === 1) {
+    if (!demo && !member) return <OnboardingShell {...shell}><h1 ref={headingRef} tabIndex={-1}>Sign in or make your account</h1><p role="status">Loading…</p></OnboardingShell>;
     if (!demo && !loading && member) return <OnboardingShell {...shell}><h1 ref={headingRef} tabIndex={-1}>Picking up where you left off</h1><p role="status">Loading…</p></OnboardingShell>;
     return (
       <OnboardingShell {...shell}>
@@ -139,7 +142,7 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   // Step 2 — UC Davis Google sign-in, then the first name (asked whenever the account has none, even from /login).
   if (step === 2) {
     // While loading, or while a named member is being sent on, show a status instead of the button.
-    if (!demo && (loading || (member && named))) return <OnboardingShell {...shell}><h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1><p role="status">Loading…</p></OnboardingShell>;
+    if (!demo && (loading || !member || named)) return <OnboardingShell {...shell}><h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1><p role="status">Loading…</p></OnboardingShell>;
     if (!demo && member && !named) {
       return <OnboardingShell {...shell}><NameStep headingRef={headingRef} onDone={() => router.replace(afterName)} /></OnboardingShell>;
     }

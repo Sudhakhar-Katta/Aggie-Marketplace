@@ -615,6 +615,19 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--lilac); cli
 .back-link { color:var(--ink); }
 .auth-form { display:flex; flex-direction:column; gap:16px; }
 .auth-page .profile-panel { display:flex; flex-direction:column; gap:16px; padding:28px; border:var(--rule); border-radius:var(--radius); background:#fff; }
+/* ===== Lilac · sign-in (one screen for signing in and making an account) ===== */
+.auth-page { max-width:1080px; padding-top:48px; }
+.auth-split { display:grid; grid-template-columns:1.05fr 1fr; border:2px solid var(--ink); border-radius:var(--radius); overflow:hidden; background:#fff; }
+.auth-story { display:flex; flex-direction:column; gap:14px; padding:44px 44px 0; background:var(--lilac); border-right:2px solid var(--ink); }
+.auth-story h1 { margin:0; }
+.auth-story p { margin:0; max-width:40ch; }
+.auth-story img { display:block; width:min(78%,300px); height:auto; margin:auto auto 0; padding-top:24px; }
+.auth-panel { display:flex; flex-direction:column; justify-content:center; gap:20px; padding:48px 44px; }
+.auth-panel h2 { margin:0; }
+.auth-panel .google-button { min-height:48px; }
+.auth-checks { list-style:none; margin:0; padding:0; display:grid; gap:12px; font-size:15px; }
+.auth-checks li { display:flex; align-items:flex-start; gap:10px; }
+.auth-checks li::before { content:""; flex-shrink:0; width:22px; height:22px; margin-top:1px; border:1.5px solid var(--ink); border-radius:50%; background:var(--lilac) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23161513' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/13px no-repeat; }
 .google-button { min-height:44px; }
 .google-placeholder { width:100%; min-height:56px; }
 .google-help { display:flex; flex-direction:column; gap:8px; padding-top:16px; border-top:var(--hairline); }
@@ -800,6 +813,11 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--lilac); cli
   .onboarding-actions.is-stacked { margin-top:8px; border-top:var(--rule); }
   .chip-wrap.is-segmented .chip { font-size:14px; padding:10px 4px; white-space:normal; }
   .auth-page .profile-panel { padding:20px; }
+  .auth-page { padding-top:24px; }
+  .auth-split { grid-template-columns:1fr; }
+  .auth-story { padding:28px 22px 24px; border-right:0; border-bottom:2px solid var(--ink); }
+  .auth-story img { display:none; }
+  .auth-panel { padding:28px 22px; }
 
   .profile-layout { grid-template-columns:1fr; gap:40px; }
   .review-card,.trust-card { grid-template-columns:72px minmax(0,1fr); gap:14px; }

@@ -75,7 +75,7 @@ function EarlyLanding() {
             <h1>Furniture from <em>other</em> Aggies.</h1>
             <p>Aggie Marketplace opens to every UC Davis student on {day}. Buy and sell desks, beds and couches, and pick them up around Davis.</p>
             <div className="landing-cta">
-              <Link href="/welcome" className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Make your account</Link>
+              <Link href={demo ? "/welcome" : "/login"} className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Make your account</Link>
               <Link href="/invite" className="text-link">I have an invite</Link>
             </div>
           </div>
@@ -146,8 +146,9 @@ function OpenLanding() {
             </nav>
             <div className="landing-cta">
               {/* In preview, starting onboarding from here is a fresh visitor: new preference id, new Compare pairs. */}
-              <Link href="/welcome" className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Get started</Link>
-              {demo ? <Link href="/browse" className="text-link">Browse without signing in</Link> : <Link href="/login" className="text-link">I already have an account</Link>}
+              {/* Live: one screen signs in and makes accounts (it's the same Google button). */}
+              <Link href={demo ? "/welcome" : "/login"} className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Get started</Link>
+              {demo && <Link href="/browse" className="text-link">Browse without signing in</Link>}
             </div>
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG */}

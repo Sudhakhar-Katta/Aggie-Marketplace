@@ -37,8 +37,8 @@ test('/ shows the landing page before JavaScript runs', async ({ page }) => {
 test('/login shows the sign-in page before JavaScript runs', async ({ page }) => {
   await page.goto('/login');
   await expect(page.getByRole('banner')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
-  await expect(page.getByText('Use your UC Davis Google account.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in or join in one tap.');
+  await expect(page.getByText('Your UC Davis Google account is your Aggie Marketplace account.', { exact: false })).toBeVisible();
 });
 
 // Onboarding has its own top bar instead of the site header.
@@ -88,7 +88,7 @@ test.describe('before the app has loaded', () => {
     await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
 
     await page.goto('/login');
-    await expect(page.locator('h1')).toHaveText('Sign in');
+    await expect(page.locator('h1')).toHaveText('Sign in or join in one tap.');
     await expect(page.locator('h1')).toBeHidden();
     await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
   });
@@ -114,7 +114,7 @@ test.describe('before the app has loaded', () => {
     await page.goto('/?utm_source=newsletter');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from other Aggies.');
     await page.goto('/login?next=/saved');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in or join in one tap.');
   });
 });
 
@@ -132,6 +132,6 @@ test.describe('once the app has loaded', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from other Aggies.');
     expect(await page.evaluate(() => localStorage.getItem('aggie-member-hint-v1'))).toBeNull();
     await page.goto('/login');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in or join in one tap.');
   });
 });
