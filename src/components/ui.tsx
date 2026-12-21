@@ -119,8 +119,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {!closed && <Link href="/browse" className="wide-only" aria-current={here("/browse")}>Browse</Link>}
         <Link href="/#how-it-works" className="wide-only">How it works</Link>
         <span className="nav-divider wide-only" aria-hidden="true" />
-        <Link href="/login" aria-current={here("/login")}>Sign in</Link>
-        <Link href="/welcome" className="sell-link">Get started</Link>
+        <Link href="/login" className="sell-link" aria-current={here("/login")}>Sign in</Link>
       </nav>}
     </div></header>
     <EarlyBanner />
@@ -190,6 +189,6 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   const { demo, member, loading } = useMarketplace();
   const pathname = usePathname();
   if (loading) return <LoadingState label="Loading marketplace" />;
-  if (!demo && !member) return <EmptyState title="Sign in to see this." action={<><Link href="/welcome" className="button primary">Get started</Link><Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="text-link">Sign in</Link></>}>Every account signs in with a UC Davis Google account, so you know who you&rsquo;re buying from.</EmptyState>;
+  if (!demo && !member) return <EmptyState title="Sign in to see this." action={<Link href={`/login?next=${encodeURIComponent(pathname || "/dashboard")}`} className="button primary">Sign in</Link>}>Every account signs in with a UC Davis Google account, so you know who you&rsquo;re buying from.</EmptyState>;
   return children;
 }

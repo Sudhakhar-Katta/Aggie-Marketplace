@@ -42,9 +42,8 @@ export function ProfilePage() {
       <p>{signOut}</p>
       <p><Link className="button primary" href="/login?next=/profile">Continue with UC Davis Google</Link></p>
     </> : <>
-      <p>Sign in with your UC Davis Google account. There&rsquo;s no separate password.</p>
-      <p><Link className="button primary" href="/login?next=/profile">Sign in</Link></p>
-      <p className="field-help">New here? <Link className="text-link" href="/welcome">Get started</Link></p>
+      <p>Sign in or make your account with your UC Davis Google account. There&rsquo;s no separate password.</p>
+      <p><Link className="button primary" href="/login?next=/profile">Continue with UC Davis Google</Link></p>
     </>}</section> : <>
       <section className="own-listings"><div className="browse-heading"><h2>Your listings</h2><Link className="text-link" href="/sell">List an item</Link></div>{own.length ? own.map(listing => <article className="own-listing-row" key={listing.id}><FurniturePhoto src={listing.imageUrls[0]} title={listing.title} /><div><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3><p>{priceLabel(listing.price)} · {statusLabel[listing.status]}{listing.hidden ? " · Hidden for review" : ""}</p></div>{listing.status !== "sold" && <Link className="button" href={`/sell?edit=${listing.id}`} aria-label={`Edit ${listing.title}`}>Edit</Link>}</article>) : <p className="info-note">Nothing listed yet.</p>}</section>
       <section className="profile-panel">
