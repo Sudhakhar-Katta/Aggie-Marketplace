@@ -94,8 +94,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { demo, member, saved, notice, notify, displayName, admin, unread } = useMarketplace();
   // Members (UC Davis accounts) and the preview visitor get the full marketplace chrome; everyone else gets a lean public header.
   const appChrome = member || demo;
-  const { closed } = useLaunch();
-  const open = (item: { href: string }) => !closed || !browsingPages.has(item.href);
+  const { closed, locked } = useLaunch();
+  // Before launch: no browsing links; without an invite, no selling either (only Home and Profile).
+  const open = (item: { href: string }) => locked ? item.href === "/dashboard" : !closed || !browsingPages.has(item.href);
   const shownTabs = tabs.filter(open);
   const here = (href: string) => pathname === href ? "page" as const : undefined;
   // Always reads "Profile", so it's clearly the account page; wide screens add the student's first name.
@@ -108,8 +109,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <nav className="desktop-nav" aria-label="Main navigation">
           {navigation.filter(open).map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Saved" && <Count value={saved.length} label={`${saved.length} saved`} />}{item.label === "Inbox" && <Count value={unread} label={`${unread} unread`} />}</Link>)}
           {admin && <Link className="nav-admin" href="/admin" aria-current={here("/admin")}>Moderation</Link>}
-          <span className="nav-divider" aria-hidden="true" />
-          <Link className="sell-link" href="/sell" aria-current={here("/sell")}>Sell an item</Link>
+          {!locked && <span className="nav-divider" aria-hidden="true" />}
+          {!locked && <Link className="sell-link" href="/sell" aria-current={here("/sell")}>Sell an item</Link>}
           <Link className="account-link" href="/profile" aria-current={here("/profile")}>Profile{accountName && <span className="account-name"> · {accountName}</span>}</Link>
         </nav>
         <Link className="account-link phone-only" href="/profile" aria-current={here("/profile")}>Profile</Link>
@@ -125,7 +126,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
     <footer className="site-footer"><div className="footer-brand"><Wordmark href={appChrome ? "/dashboard" : "/"} /><span>Furniture from students, for students. Not run by UC Davis.</span></div><nav className="footer-links" aria-label="Site information"><Link href="/guidelines">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/guidelines#help">Help &amp; contact</Link></nav></footer>
-    {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation" style={shownTabs.length === tabs.length ? undefined : { gridTemplateColumns: `repeat(${shownTabs.length},1fr)` }}>
+    {appChrome && !locked && <nav className="bottom-nav" aria-label="Mobile navigation" style={shownTabs.length === tabs.length ? undefined : { gridTemplateColumns: `repeat(${shownTabs.length},1fr)` }}>
       {shownTabs.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Inbox" && unread > 0 && <><span className="count" aria-hidden="true">{unread}</span><span className="sr-only">, {unread} unread</span></>}</Link>)}
     </nav>}
     <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast"><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => notify("")}>Dismiss</button></div>}</div>

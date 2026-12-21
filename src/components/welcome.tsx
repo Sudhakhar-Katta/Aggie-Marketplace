@@ -14,6 +14,7 @@ import { FurnitureGrid, PriceTag, TilePhoto, Wordmark } from "./ui";
 import { cleanedPhoto } from "@/lib/photos";
 import { PreferenceDiscovery } from "./preference-discovery";
 import { useLaunch } from "./launch";
+import { InviteForm } from "./opens-soon";
 import { useUrlParams } from "./url-params";
 
 const GUIDELINES = [
@@ -115,8 +116,8 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
     return (
       <OnboardingShell {...shell}>
         {closed ? <>
-          <h1 ref={headingRef} tabIndex={-1}>List your furniture now. Browsing opens {day}.</h1>
-          <p>Selling opens early, so there&rsquo;s plenty to buy on day one. Setting up takes about a minute.</p>
+          <h1 ref={headingRef} tabIndex={-1}>Aggie Marketplace opens {day}.</h1>
+          <p>Make your account now and you&rsquo;re ready on day one. If you have an invite, you can list furniture early. Setting up takes about a minute.</p>
         </> : <>
           <h1 ref={headingRef} tabIndex={-1}>Furniture from UC Davis students who are moving out.</h1>
           <p>Browse pieces near campus, message the seller, and pick it up yourself. Setting up takes about a minute.</p>
@@ -327,7 +328,7 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
   const [agreed, setAgreed] = useState(false);
   const done = onboarding?.completedAt != null;
   const intent = onboarding?.intent ?? "both";
-  const { closed, day } = useLaunch();
+  const { closed, canSell, day } = useLaunch();
 
   const picks = useMemo(() => {
     const available = listings.filter(l => !blocked.includes(l.ownerId));
@@ -342,11 +343,16 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
   if (done) {
     const showBuy = !closed && (intent === "buy" || intent === "both");
     // Before launch, selling is the one thing to do, whatever the student came for.
-    const showSell = closed || intent === "sell" || intent === "both";
+    const showSell = closed ? !!canSell : intent === "sell" || intent === "both";
     return (
       <>
         <h1 ref={headingRef} tabIndex={-1}>You&rsquo;re all set.</h1>
-        <p>{closed ? <>Welcome to Aggie Marketplace. Browsing opens {day}; until then, selling is open early.</> : <>Welcome to Aggie Marketplace. Here&rsquo;s a good place to start.</>}</p>
+        <p>{closed ? <>Welcome to Aggie Marketplace. Everything opens {day}.</> : <>Welcome to Aggie Marketplace. Here&rsquo;s a good place to start.</>}</p>
+        {closed && canSell === false && <div className="onboarding-picks">
+          <h2>Got an invite?</h2>
+          <p>Invited students can list furniture before launch. Enter your code, or come back {day}.</p>
+          <InviteForm />
+        </div>}
         {showBuy && <div className="onboarding-picks">
           <h2>Your picks</h2>
           {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet. Browse everything to get started.</p>}

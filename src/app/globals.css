@@ -959,3 +959,22 @@ html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }
   .countdown-value { font-size:24px; }
   .landing-countdown { width:100%; }
 }
+.invite-form { display:flex; flex-direction:column; gap:8px; max-width:460px; }
+.invite-form > label { font-weight:600; }
+.invite-row { display:flex; gap:10px; }
+.invite-row input { flex:1; min-width:0; font-size:18px; letter-spacing:.08em; text-transform:uppercase; }
+.invite-row .button { flex-shrink:0; }
+.dashboard-locked { max-width:760px; }
+.dashboard-early .countdown { margin:4px 0 8px; }
+.invite-create { display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; margin:12px 0; }
+.invite-create .form-field { flex:1; min-width:220px; }
+.invite-create .invite-uses { flex:0 0 110px; min-width:0; }
+.invite-list { list-style:none; margin:8px 0 0; padding:0; border-top:var(--hairline); }
+.invite-list li { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:12px 0; border-bottom:var(--hairline); flex-wrap:wrap; }
+.invite-list li > div:first-child { display:flex; flex-direction:column; gap:2px; }
+.invite-list li.is-off { opacity:.6; }
+.invite-list li.is-fresh { background:var(--lilac-soft); padding-inline:12px; border-radius:var(--radius-sm); }
+.invite-actions { display:flex; align-items:center; gap:16px; }
+@media (max-width:767px) {
+  .invite-row { flex-direction:column; }
+}

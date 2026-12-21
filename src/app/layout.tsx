@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, Instrument_Serif } from "next/font/google";
 import { MarketplaceProvider } from "@/components/marketplace-provider";
+import { EarlyAccessProvider } from "@/components/launch";
 import { firstPaintScript } from "@/lib/first-paint";
 import "./globals.css";
 
@@ -17,5 +18,5 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#B4A7FF" };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // The script adds attributes to <html> before React starts, so React is told to leave them alone (suppressHydrationWarning).
-  return <html lang="en" data-scroll-behavior="smooth" className={`${sans.variable} ${serif.variable}`} suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: firstPaintScript }} /></head><body><MarketplaceProvider>{children}</MarketplaceProvider></body></html>;
+  return <html lang="en" data-scroll-behavior="smooth" className={`${sans.variable} ${serif.variable}`} suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: firstPaintScript }} /></head><body><MarketplaceProvider><EarlyAccessProvider>{children}</EarlyAccessProvider></MarketplaceProvider></body></html>;
 }

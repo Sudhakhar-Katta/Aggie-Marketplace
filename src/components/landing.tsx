@@ -33,9 +33,9 @@ const steps = [
 
 /** Before launch (early sellers mode): how listing early works. */
 const earlySteps = (day: string) => [
-  { title: "Sign in with UC Davis Google", copy: "No new password. Every account belongs to a UC Davis student." },
-  { title: "List your piece now", copy: "Take a photo where it stands, add a price and the part of town. It takes a couple of minutes." },
-  { title: `Buyers arrive ${day}`, copy: "Browsing opens to every student that day. They message you in the app and pick it up in Davis." },
+  { title: "Make your account now", copy: "Sign in with UC Davis Google. No new password, and you're ready the moment it opens." },
+  { title: "Invited? List early", copy: "Early selling is by invite only. Open your invite link, add a photo and a price, and it's up." },
+  { title: `Everyone's in ${day}`, copy: "Browse, message sellers and pick up around Davis. Selling opens to everyone too." },
 ];
 
 const earlyTiles = [{ drawing: "desk", price: 35 }, { drawing: "dresser", price: 0 }, { drawing: "chair", price: 15 }];
@@ -61,7 +61,7 @@ export function Landing() {
   return closed ? <EarlyLanding /> : <OpenLanding />;
 }
 
-/** The landing page before launch: selling is open, browsing opens on the big date. */
+/** The landing page before launch: the big date and the countdown. Early selling is by invite only. */
 function EarlyLanding() {
   const { demo, restartPreviewOnboarding } = useMarketplace();
   const { day, short } = useLaunch();
@@ -71,12 +71,12 @@ function EarlyLanding() {
       <section className="landing-hero">
         <div className="landing-wrap">
           <div className="landing-hero-copy">
-            <p className="early-kicker">Early sellers</p>
-            <h1>Moving out? List it <em>now</em>.</h1>
-            <p>Aggie Marketplace opens to every UC Davis student on {day}. Selling opens first, so the furniture is already there when the buyers arrive.</p>
+            <p className="early-kicker">Coming soon</p>
+            <h1>Furniture from <em>other</em> Aggies.</h1>
+            <p>Aggie Marketplace opens to every UC Davis student on {day}. Buy and sell desks, beds and couches, and pick them up around Davis.</p>
             <div className="landing-cta">
-              <Link href="/welcome" className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Start listing</Link>
-              <Link href="/login" className="text-link">I already have an account</Link>
+              <Link href="/welcome" className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Make your account</Link>
+              <Link href="/invite" className="text-link">I have an invite</Link>
             </div>
           </div>
           <div className="landing-date">
@@ -96,7 +96,7 @@ function EarlyLanding() {
 
       <div className="landing-wrap">
         <section className="landing-section" id="how-it-works" aria-labelledby="landing-how">
-          <div className="section-head"><h2 id="landing-how">How early selling works</h2></div>
+          <div className="section-head"><h2 id="landing-how">Before it opens</h2></div>
           <ol className="landing-step-list">
             {earlySteps(short).map((step, index) => <li key={step.title} className="landing-step">
               <span className="step-number">{index + 1}</span>
@@ -107,9 +107,9 @@ function EarlyLanding() {
 
         <section className="landing-sell" aria-labelledby="landing-sell-title">
           <div className="landing-sell-copy">
-            <h2 id="landing-sell-title">Your desk could be the first thing they see.</h2>
-            <p>Pieces listed before {day} are waiting on day one, when the most students are looking.</p>
-            <Link href={demo ? "/sell" : "/welcome"} className="button primary">Start listing</Link>
+            <h2 id="landing-sell-title">Got an invite to sell early?</h2>
+            <p>Pieces listed before {day} are waiting on day one, when the most students are looking. Open the link you were sent, or enter your code.</p>
+            <Link href="/invite" className="button primary">Use my invite</Link>
           </div>
           <ul className="landing-sell-tiles" aria-hidden="true">
             {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG drawings */}

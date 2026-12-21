@@ -39,8 +39,8 @@ env:
     availability:
       - BUILD
       - RUNTIME
-  # Early sellers mode (src/lib/launch.ts): until this time, students can sign in and list, but Browse, Discover,
-  # Saved and other students' listings are closed and / shows the countdown. The site opens by itself at this moment.
+  # Early sellers mode (src/lib/launch.ts): until this time only invited students (Moderation → invites) can list;
+  # Browse, Discover, Saved and other students' listings are closed and / shows the countdown. Opens by itself then.
   - variable: NEXT_PUBLIC_LAUNCH_AT
     value: "2027-01-11T00:00:00-08:00"
     availability:

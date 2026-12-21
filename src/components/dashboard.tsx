@@ -7,7 +7,8 @@ import { defaultShoppingFilters, isUnread, previewText, priceLabel, sortConversa
 import { preferenceStorageKey, useMarketplace } from "./marketplace-provider";
 import { EmptyState, FurnitureGrid, LoadingState, Shell, TilePhoto } from "./ui";
 import { GettingStartedChecklist } from "./getting-started-checklist";
-import { listedLine, useLaunch } from "./launch";
+import { Countdown, listedLine, useLaunch } from "./launch";
+import { InviteForm } from "./opens-soon";
 
 /** "Seating, desks & tables and storage under $50 in West Davis." from the saved setup, or null when it's empty. */
 function setupSummary(onboarding: { categories: string[]; maxPrice: number | null; area: string } | null): string | null {
@@ -39,7 +40,7 @@ export function Dashboard() {
 
   const firstName = (user?.displayName || "").trim().split(/\s+/)[0] || "Aggie";
   const intent = onboarding?.intent ?? "both";
-  const supportLine = launch.closed ? `Selling is open early. Browsing opens ${launch.day}.` : intent === "sell" ? "Here’s how your listings are doing." : setupSummary(onboarding) ?? "Here’s what’s new near campus.";
+  const supportLine = launch.locked ? `Aggie Marketplace opens ${launch.day}. Your account is ready.` : launch.closed ? `Selling is open early. Browsing opens ${launch.day}.` : intent === "sell" ? "Here’s how your listings are doing." : setupSummary(onboarding) ?? "Here’s what’s new near campus.";
 
   // Picks: ranked recommendations from real inventory (minus blocked sellers and your own listings).
   const generation = useRef(0);
@@ -106,6 +107,17 @@ export function Dashboard() {
     </section>
   );
 
+  // Before launch without an invite: the countdown and the invite box, nothing else to do yet.
+  const lockedCard = (
+    <section className="dashboard-card dashboard-early" aria-labelledby="dash-locked">
+      <p className="early-kicker">Coming soon</p>
+      <h2 id="dash-locked">See you <em>{launch.day}</em>.</h2>
+      <p>Browsing and selling open to every UC Davis student then. Until then, only invited students can list. Got an invite code? Enter it here.</p>
+      <Countdown />
+      <InviteForm />
+    </section>
+  );
+
   const listingsCard = (
     <section className="dashboard-card dashboard-listings" aria-labelledby="dash-listings">
       {head("dash-listings", "Your listings", <Link className="text-link" href="/sell">List another</Link>)}
@@ -162,7 +174,7 @@ export function Dashboard() {
         <p>{supportLine} <Link className="text-link" href="/welcome?edit=1">Edit your setup</Link></p>
       </header>
 
-      <div className="dashboard-columns">
+      {launch.locked ? <div className="dashboard-locked">{lockedCard}</div> : launch.closed && launch.canSell === null ? <LoadingState label="Loading your dashboard" count={2} /> : <div className="dashboard-columns">
         <div className="dashboard-main">
           {launch.closed ? <>{earlyCard}{own.length > 0 && listingsCard}</> : <>
             {seller && own.length > 0 && listingsCard}
@@ -176,7 +188,7 @@ export function Dashboard() {
           {(launch.closed ? own.length === 0 : !(seller && own.length > 0)) && listingsCard}
           {demo && <p className="field-help dashboard-reset">Exploring the preview? <button type="button" className="text-button" onClick={() => { resetPreview(); window.location.assign("/"); }}>Reset preview</button> to start over as a new visitor with fresh Compare pairs.</p>}
         </div>
-      </div>
+      </div>}
     </div>
   </Shell>;
 }
