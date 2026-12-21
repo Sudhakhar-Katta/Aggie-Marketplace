@@ -56,7 +56,7 @@ env:
   # Account IDs (from /profile, comma-separated) that can list before launch without an invite. Account IDs only,
   # never emails. Moderators (admins/{uid}) always can. Changing this needs a deploy.
   - variable: EARLY_ACCESS_UIDS
-    value: ""
+    value: "d9RWpkJaSH4Uu9CFh9JEOpmcIgth"
     availability:
       - RUNTIME
   # Claude features (Tony's decision, 2026-12-02: turn everything on at launch). The key comes from Secret Manager;
