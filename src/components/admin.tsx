@@ -9,11 +9,14 @@ import { useMarketplace, type ModerationAction } from "./marketplace-provider";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
 function ReviewCard({ listing }: { listing: Listing }) {
-  const { reports, moderateListing, hideSellerListings, notify } = useMarketplace();
+  const { reports, listings, moderateListing, hideSellerListings, notify } = useMarketplace();
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<"remove" | "hide-seller" | null>(null);
+  // Listings this moderator can see; in connected mode the action itself finds every visible one by this seller.
+  const sellerVisible = listings.filter(item => item.ownerId === listing.ownerId && !item.hidden).length;
   const open = reports.filter(report => report.listingId === listing.id && report.status === "open").sort((a, b) => a.createdAt - b.createdAt);
   async function run(task: () => Promise<unknown>) {
-    setBusy(true);
+    setConfirming(null); setBusy(true);
     try { await task(); } catch (error) { notify((error as Error).message); } finally { setBusy(false); }
   }
   const act = (action: ModerationAction) => run(() => moderateListing(listing, action));
@@ -27,9 +30,17 @@ function ReviewCard({ listing }: { listing: Listing }) {
       <div className="review-actions">
         <button className="button" disabled={busy} onClick={() => void act("restore")}>{listing.hidden ? "Restore listing" : "Dismiss reports"}</button>
         {!listing.hidden && <button className="button" disabled={busy} onClick={() => void act("hide")}>Hide</button>}
-        {listing.status !== "sold" && <button className="button danger" disabled={busy} onClick={() => void act("remove")}>Take down</button>}
-        <button className="button danger" disabled={busy} onClick={() => void run(() => hideSellerListings(listing.ownerId))}>Hide all from seller</button>
+        {listing.status !== "sold" && <button className="button danger" disabled={busy || confirming !== null} onClick={() => setConfirming("remove")}>Take down</button>}
+        <button className="button danger" disabled={busy || confirming !== null} onClick={() => setConfirming("hide-seller")}>Hide all from seller</button>
       </div>
+      {confirming && <div className="inline-confirm" role="group" aria-label={confirming === "remove" ? "Confirm take down" : "Confirm hide all from seller"}>
+        <p>{confirming === "remove" ? `Take down “${listing.title}”? Students won’t see it and it can’t be bought, and its open reports are closed. This affects 1 listing.`
+          : `Hide all of ${listing.ownerName}’s listings? This hides ${sellerVisible} visible listing${sellerVisible === 1 ? "" : "s"} from students.`}</p>
+        <div className="review-actions">
+          <button className="button danger" disabled={busy} onClick={() => void (confirming === "remove" ? act("remove") : run(() => hideSellerListings(listing.ownerId)))}>{confirming === "remove" ? "Yes, take down" : "Yes, hide all"}</button>
+          <button className="button" disabled={busy} onClick={() => setConfirming(null)}>Keep</button>
+        </div>
+      </div>}
       <details className="review-help"><summary>Block this seller from signing in</summary><p>Ask the site owner to lock this account ID with the locking script (README, “Locking an account”). It turns the account off and ends its sessions. Never delete the account: signing in again would bring it back without the ban. <code>{listing.ownerId}</code></p></details>
     </div>
   </article>;

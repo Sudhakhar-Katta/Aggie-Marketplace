@@ -421,9 +421,10 @@ test("a reply that arrives while publishing doesn't change the form", async ({ p
 
 test("photos that can't be published don't use a paid call", async ({ page }) => {
   const calls = await openForm(page, () => suggestion("Good"));
+  // A file the browser can't read is caught when it's picked, by name, and never added.
   await photos(page).setInputFiles({ name: "large.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(5 * 1024 * 1024 + 1) });
-  await page.getByRole("button", { name: "Suggest details" }).click();
-  await expect(page.getByText("each under 5 MB")).toBeVisible();
+  await expect(page.getByText("Couldn’t read large.jpg. Try a JPG or PNG.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Suggest details" })).toHaveCount(0);
   expect(calls).toHaveLength(0);
 });
 

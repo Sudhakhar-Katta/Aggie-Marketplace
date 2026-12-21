@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   ONBOARDING_VERSION,
   STEP_COUNT,
+  recordStep,
   onboardingSteps,
   stepNumber,
   defaultOnboarding,
@@ -105,6 +106,24 @@ test("firstUnfinishedStep resumes at the earliest unfinished step", () => {
   assert.equal(firstUnfinishedStep({ ...defaultOnboarding, guidelinesAcceptedAt: 9 }, member), 5);
   assert.equal(firstUnfinishedStep(complete(), member), 5);
   for (let i = 0; i < 20; i++) assert.ok(firstUnfinishedStep({ ...defaultOnboarding, skippedSteps: ["setup"] }, member) <= STEP_COUNT);
+});
+
+test("answering a step with Continue moves the resume point past it, and the doc still validates", () => {
+  const member = { signedIn: true, member: true };
+  const intentAnswered = { ...defaultOnboarding, skippedSteps: recordStep([], "intent", "answered") };
+  assert.equal(firstUnfinishedStep(intentAnswered, member), 4);
+  // Continue on setup with every choice left on "Any" still counts.
+  const setupAnswered = { ...intentAnswered, skippedSteps: recordStep(intentAnswered.skippedSteps, "setup", "answered") };
+  assert.equal(firstUnfinishedStep(setupAnswered, member), 5);
+  assert.equal(validateOnboarding(setupAnswered), true);
+  // Skipping after answering (or the reverse) swaps the marker; ids stay unique, known and within the limit of 6.
+  assert.deepEqual(recordStep(["intent:answered"], "intent", "skipped"), ["intent"]);
+  assert.deepEqual(recordStep(["intent", "intent"], "intent", "answered"), ["intent:answered"]);
+  const messy = recordStep(["a", "b", "c", "d", "e", "f"], "setup", "answered");
+  assert.deepEqual(messy, ["setup:answered"]);
+  let all: string[] = [];
+  for (const id of ["intent", "setup"] as const) for (const how of ["skipped", "answered", "skipped"] as const) all = recordStep(all, id, how);
+  assert.ok(all.length <= 6 && validateOnboarding({ ...defaultOnboarding, skippedSteps: all }));
 });
 
 test("validateOnboarding rejects bad types and shapes", () => {

@@ -150,32 +150,141 @@ export function filterPriceError(filters: Pick<ShoppingFilters, 'minPrice' | 'ma
   if (filters.minPrice != null && filters.maxPrice != null && filters.minPrice > filters.maxPrice) return 'Minimum price must not exceed maximum price.';
   return null;
 }
-/** `soldExamples`: Browse only. Sold listings with these IDs (the ones with a `demoExchanges` doc) still match. */
-export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters, soldExamples?: ReadonlySet<string>): boolean {
-  return !filterPriceError(filters) && (item.status === 'available' || (item.status === 'sold' && !!soldExamples?.has(item.id))) && !item.hidden
-    && (filters.category === 'All furniture' || item.category === filters.category)
+/** Price, category, condition and area only: no status or visibility check. */
+function matchesAttributes(item: Listing, filters: ShoppingFilters): boolean {
+  return (filters.category === 'All furniture' || item.category === filters.category)
     && (filters.minPrice == null || item.price >= filters.minPrice)
     && (filters.maxPrice === null || item.price <= filters.maxPrice)
     && (!filters.condition || item.condition === filters.condition)
     && (!filters.area || item.area === filters.area);
 }
+/** `soldExamples`: Browse only. Sold listings with these IDs (the ones with a `demoExchanges` doc) still match. */
+export function matchesShoppingFilters(item: Listing, filters: ShoppingFilters, soldExamples?: ReadonlySet<string>): boolean {
+  return !filterPriceError(filters) && (item.status === 'available' || (item.status === 'sold' && !!soldExamples?.has(item.id))) && !item.hidden
+    && matchesAttributes(item, filters);
+}
+
+// ---- Search ----
+/** A rough singular, used on both the search terms and the listing text: lamps→lamp, benches→bench, shelves→shelf. */
+export function searchStem(word: string): string {
+  const w = word.toLowerCase();
+  if (w.length <= 3) return w;
+  if (/lves$/.test(w)) return w.slice(0, -3) + "f";
+  if (/ies$/.test(w) && w.length > 4) return w.slice(0, -3) + "y";
+  if (/(ch|sh|ss|x|z)es$/.test(w)) return w.slice(0, -2);
+  if (/s$/.test(w) && !/(ss|us|is)$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+const searchWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(searchStem);
+/** Words that mean the same piece of furniture. Multi-word entries are matched as a phrase. */
+const synonymGroups = [["couch", "sofa"], ["shelf", "bookshelf", "bookcase"], ["dresser", "chest of drawers"]];
+interface SearchTerm { alternatives: string[][] }
+/** Splits a search into terms (each term matches if any alternative does). "chest of drawers" stays one term. */
+export function parseSearch(search: string): SearchTerm[] {
+  let text = search.toLowerCase();
+  const terms: SearchTerm[] = [];
+  for (const group of synonymGroups) for (const phrase of group.filter(item => item.includes(" "))) {
+    if (text.includes(phrase)) { text = text.split(phrase).join(" "); terms.push({ alternatives: group.map(searchWords) }); }
+  }
+  for (const word of searchWords(text)) {
+    const group = synonymGroups.find(items => items.some(item => !item.includes(" ") && searchStem(item) === word));
+    terms.push({ alternatives: group ? group.map(searchWords) : [[word]] });
+  }
+  return terms;
+}
+/** Each phrase word must start a word in the text, in order (so "wood" finds "wooden", but "lamp" never finds "clamp"). */
+function hasPhrase(words: string[], phrase: string[]): boolean {
+  return words.some((_, start) => phrase.every((part, offset) => words[start + offset]?.startsWith(part)));
+}
+const termIn = (words: string[], term: SearchTerm) => term.alternatives.some(phrase => hasPhrase(words, phrase));
+interface SearchText { title: string[]; text: string[]; category: string[] }
+const searchText = (item: Listing): SearchText => ({
+  title: searchWords(item.title),
+  text: searchWords(`${item.title} ${item.description} ${item.area} ${item.condition} ${item.dimensions ?? ""}`),
+  category: searchWords(item.category),
+});
+/**
+ * Keeps the listings that match every term. A term counts in the category name only when no listing here has it
+ * in its own words, so "desk" finds desks rather than every table in "Desks & tables", while "seating" still works.
+ * Returns, for ranking, how many terms each match has in its title and in its category name.
+ */
+function searchListings(listings: Listing[], search: string): { item: Listing; titleHits: number; categoryHits: number }[] {
+  const terms = parseSearch(search);
+  const texts = listings.map(item => ({ item, words: searchText(item) }));
+  if (!terms.length) return texts.map(({ item }) => ({ item, titleHits: 0, categoryHits: 0 }));
+  const inText = terms.map(term => texts.some(({ words }) => termIn(words.text, term)));
+  return texts.filter(({ words }) => terms.every((term, index) => termIn(words.text, term) || (!inText[index] && termIn(words.category, term))))
+    .map(({ item, words }) => ({ item, titleHits: terms.filter(term => termIn(words.title, term)).length, categoryHits: terms.filter(term => termIn(words.category, term)).length }));
+}
 export function filterListings(listings: Listing[], filters: Filters, saved: string[] = [], soldExamples?: ReadonlySet<string>): Listing[] {
-  const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const results = listings.filter(item => matchesShoppingFilters(item, filters, soldExamples)
-    && terms.every(term => `${item.title} ${item.description} ${item.category}`.toLowerCase().includes(term))
-  );
+  const matches = searchListings(listings.filter(item => matchesShoppingFilters(item, filters, soldExamples)), filters.search);
+  const rank = new Map(matches.map(match => [match.item.id, match]));
+  const hits = (item: Listing, key: "titleHits" | "categoryHits") => rank.get(item.id)?.[key] ?? 0;
+  const results = matches.map(match => match.item);
   const preferred = new Set(listings.filter(item => saved.includes(item.id)).map(item => item.category));
   return results.sort((a, b) => {
     if (filters.sort === "price-asc") return a.price - b.price || b.createdAt - a.createdAt;
     if (filters.sort === "price-desc") return b.price - a.price || b.createdAt - a.createdAt;
     if (filters.sort === "newest") return b.createdAt - a.createdAt;
-    return Number(preferred.has(b.category)) - Number(preferred.has(a.category)) || a.price - b.price || b.createdAt - a.createdAt;
+    // Recommended with a search: the words in the title first, then in the category ("desk": desks before desk lamps).
+    return hits(b, "titleHits") - hits(a, "titleHits") || hits(b, "categoryHits") - hits(a, "categoryHits") || Number(preferred.has(b.category)) - Number(preferred.has(a.category)) || a.price - b.price || b.createdAt - a.createdAt;
   });
+}
+// ---- Browse filters in the URL, so going to a listing and back keeps them ----
+const sorts: Filters["sort"][] = ["recommended", "price-asc", "price-desc", "newest"];
+const priceParam = (value: string | null): number | null | undefined => {
+  if (value === null) return undefined;
+  if (value === "any") return null;
+  const price = Number(value);
+  return value.trim() && Number.isFinite(price) && price >= 0 && price <= 10000 ? price : undefined;
+};
+/**
+ * The query string for these filters. Only what differs from `seed` (the defaults plus a saved setup) is written,
+ * and "any" marks a setup value the student cleared, so a cleared budget stays cleared when they come back.
+ */
+export function filtersToQuery(filters: Filters, seed: Filters = defaultFilters): string {
+  const params = new URLSearchParams();
+  if (filters.search.trim()) params.set("q", filters.search);
+  if (filters.category !== seed.category) params.set("category", filters.category);
+  if (filters.maxPrice !== seed.maxPrice) params.set("max", filters.maxPrice === null ? "any" : String(filters.maxPrice));
+  if ((filters.minPrice ?? null) !== (seed.minPrice ?? null)) params.set("min", filters.minPrice == null ? "any" : String(filters.minPrice));
+  if (filters.condition !== seed.condition) params.set("condition", filters.condition || "any");
+  if (filters.area !== seed.area) params.set("area", filters.area || "any");
+  if (filters.sort !== seed.sort) params.set("sort", filters.sort);
+  return params.toString();
+}
+/** Reads `filtersToQuery`'s output on top of `seed`. Unknown or invalid values are ignored. */
+export function filtersFromQuery(query: string, seed: Filters = defaultFilters): Filters {
+  const params = new URLSearchParams(query);
+  const result: Filters = { ...seed, search: params.get("q") ?? seed.search };
+  const category = params.get("category");
+  if (category && categories.some(item => item === category)) result.category = category;
+  const max = priceParam(params.get("max")), min = priceParam(params.get("min"));
+  if (max !== undefined) result.maxPrice = max;
+  if (min !== undefined) result.minPrice = min;
+  const condition = params.get("condition");
+  if (condition === "any") result.condition = ""; else if (condition && conditions.some(item => item === condition)) result.condition = condition;
+  const area = params.get("area");
+  if (area === "any") result.area = ""; else if (area && areas.some(item => item === area)) result.area = area;
+  const sort = params.get("sort");
+  if (sort && sorts.some(item => item === sort)) result.sort = sort as Filters["sort"];
+  return result;
 }
 /** What Browse and /saved show: no blocked sellers' listings, plus sold listings that have an example chat. */
 export function browseListings(listings: Listing[], filters: Filters, options: { saved: string[]; blocked: string[]; savedOnly?: boolean; soldExamples: ReadonlySet<string> }): Listing[] {
   const { saved, blocked, savedOnly = false, soldExamples } = options;
   return filterListings(listings.filter(item => !blocked.includes(item.ownerId) && (!savedOnly || saved.includes(item.id))), filters, saved, soldExamples);
+}
+/**
+ * /saved only: saved listings that are reserved or sold (and not already shown as a sold example), so a student can
+ * see what happened and unsave them. Hidden listings and blocked sellers stay out. Newest saves first.
+ */
+export function savedUnavailable(listings: Listing[], filters: Filters, options: { saved: string[]; blocked: string[]; soldExamples: ReadonlySet<string> }): Listing[] {
+  const { saved, blocked, soldExamples } = options;
+  if (filterPriceError(filters)) return [];
+  const pool = listings.filter(item => saved.includes(item.id) && !blocked.includes(item.ownerId) && !item.hidden
+    && item.status !== "available" && !(item.status === "sold" && soldExamples.has(item.id)) && matchesAttributes(item, filters));
+  return searchListings(pool, filters.search).map(match => match.item).sort((a, b) => saved.indexOf(b.id) - saved.indexOf(a.id));
 }
 export function canTransition(status: RequestStatus, next: RequestStatus, role: "buyer" | "seller"): boolean {
   // Accepted exchanges complete only through the two-party confirmation flow.
@@ -273,4 +382,6 @@ export function groupByDay<T extends { createdAt: number }>(items: T[], now = Da
 export const quickReplies = {
   buyer: ["Hi! Is this still available?", "Could I pick it up this week?", "Could you share the exact dimensions?", "Would you take a little less?"],
   seller: ["Yes, it’s still available!", "When works for you to pick it up?", "Sorry, it’s no longer available."],
+  /** Once a request is accepted, for either student: planning the pickup. */
+  meetup: ["What day and time work for you?", "Can we meet somewhere public on campus, like the MU?", "I’m on my way.", "Running a few minutes late, sorry!"],
 } as const;

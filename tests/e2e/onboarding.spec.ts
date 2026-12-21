@@ -42,6 +42,10 @@ test("walk every step on desktop and capture screenshots", async ({ page }) => {
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "You’re all set." })).toBeVisible();
   await page.screenshot({ path: "test-results/onboarding-7-done.png", fullPage: true });
+  // The finish screen has no "Finish later" or step label, and offers the dashboard.
+  await expect(page.getByRole("link", { name: "Finish later" })).toHaveCount(0);
+  await expect(page.getByText("Step 5 of 5")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
 });
 
 test("walk every step on a 375px phone with no horizontal overflow", async ({ page }) => {
@@ -116,10 +120,13 @@ test("Browse shows the saved-setup filter chip and Reset clears it without chang
   const chip = page.locator(".setup-chip-row");
   await expect(chip).toBeVisible();
   await expect(chip).toContainText("From your setup");
-  // Reset clears the live filter chip but keeps the saved setup (chip returns after reload).
+  // Reset clears the live filter chip but keeps the saved setup. A reload keeps the cleared filters
+  // (they live in the URL); opening Browse fresh brings the setup chip back.
   await chip.getByRole("button", { name: "Reset" }).click();
   await expect(chip).toHaveCount(0);
   await page.reload();
+  await expect(chip).toHaveCount(0);
+  await page.goto("/browse");
   await expect(page.locator(".setup-chip-row")).toBeVisible();
 });
 
@@ -157,6 +164,7 @@ test("preview /login shows the switched-off Google button, no password or reset 
   await expect(page.locator("input[type=password]")).toHaveCount(0);
   await expect(page.getByText("Forgot your password?")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Continue in preview" })).toHaveAttribute("href", "/browse");
+  await expect(page.getByText("Sign-in is off in this preview.")).toBeVisible();
 });
 
 test("privacy policy and terms are linked from the homepage and render", async ({ page }) => {

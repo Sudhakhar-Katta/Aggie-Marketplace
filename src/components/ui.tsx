@@ -80,11 +80,12 @@ function Count({ value, label }: { value: number; label: string }) {
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { demo, member, saved, notice, notify, user, displayName, admin, unread } = useMarketplace();
+  const { demo, member, saved, notice, notify, displayName, admin, unread } = useMarketplace();
   // Members (UC Davis accounts) and the preview visitor get the full marketplace chrome; everyone else gets a lean public header.
   const appChrome = member || demo;
   const here = (href: string) => pathname === href ? "page" as const : undefined;
-  const accountLabel = (!demo && displayName) || "Profile";
+  // Always reads "Profile", so it's clearly the account page; wide screens add the student's first name.
+  const accountName = !demo ? displayName : "";
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="header-inner">
@@ -95,9 +96,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
           {admin && <Link className="nav-admin" href="/admin" aria-current={here("/admin")}>Moderation</Link>}
           <span className="nav-divider" aria-hidden="true" />
           <Link className="sell-link" href="/sell" aria-current={here("/sell")}>Sell an item</Link>
-          <Link className="account-link" href="/profile" aria-current={here("/profile")} aria-label={user ? "Your profile" : "Your account"}>{accountLabel}</Link>
+          <Link className="account-link" href="/profile" aria-current={here("/profile")}>Profile{accountName && <span className="account-name"> · {accountName}</span>}</Link>
         </nav>
-        <Link className="account-link phone-only" href="/profile" aria-current={here("/profile")} aria-label={user ? "Your profile" : "Your account"}>{accountLabel}</Link>
+        <Link className="account-link phone-only" href="/profile" aria-current={here("/profile")}>Profile</Link>
       </> : <nav className="desktop-nav signed-out-actions" aria-label="Main navigation">
         <Link href="/browse" className="wide-only" aria-current={here("/browse")}>Browse</Link>
         <Link href="/#how-it-works" className="wide-only">How it works</Link>
@@ -108,7 +109,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </div></header>
     {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
-    <footer className="site-footer"><span>Aggie Marketplace · For UC Davis students. Not run by UC Davis.</span><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
+    <footer className="site-footer"><span>Aggie Marketplace · For UC Davis students. Not run by UC Davis.</span><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/profile#help">Help &amp; contact</Link></nav></footer>
     {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
       {tabs.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Inbox" && unread > 0 && <><span className="count" aria-hidden="true">{unread}</span><span className="sr-only">, {unread} unread</span></>}</Link>)}
     </nav>}
@@ -143,11 +144,11 @@ export function PriceTag({ price, className = "" }: { price: number; className?:
 export function ConditionBadge({ condition, className = "" }: { condition: string; className?: string }) {
   return <span className={`condition-badge${className ? ` ${className}` : ""}`} data-condition={condition}>{condition}</span>;
 }
-export function ListingCard({ listing }: { listing: Listing }) {
+export function ListingCard({ listing, eager = false }: { listing: Listing; eager?: boolean }) {
   const { saved, toggleSave, notify } = useMarketplace();
   const isSaved = saved.includes(listing.id);
   return <article className="listing-card">
-    <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><TilePhoto listing={listing} /></Link>
+    <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><TilePhoto listing={listing} eager={eager} /></Link>
       <PriceTag price={listing.price} className="card-price" />
       {listing.status === "sold" && <span className="status-badge is-sold card-status">Sold</span>}
     </div>
@@ -159,8 +160,9 @@ export function ListingCard({ listing }: { listing: Listing }) {
     </div>
   </article>;
 }
+/** The first row loads eagerly: one of those photos is usually the page's largest paint. */
 export function FurnitureGrid({ listings, className = "" }: { listings: Listing[]; className?: string }) {
-  return <div className={`furniture-grid${className ? ` ${className}` : ""}`}>{listings.map(listing => <ListingCard key={listing.id} listing={listing} />)}</div>;
+  return <div className={`furniture-grid${className ? ` ${className}` : ""}`}>{listings.map((listing, index) => <ListingCard key={listing.id} listing={listing} eager={index < 4} />)}</div>;
 }
 export function LoadingState({ label = 'Loading furniture', count = 6 }: { label?: string; count?: number }) {
   return <div role="status" aria-label={label} className={`skeleton-grid ${count === 2 ? 'comparison-skeleton' : ''}`}><span className="sr-only">{label}</span>{Array.from({ length: count }, (_, i) => <div aria-hidden="true" className="skeleton" key={i} />)}</div>;

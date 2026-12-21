@@ -26,13 +26,14 @@ function TrustFeedbackForm({ conversation, listing, currentUserId, onSubmit }: P
   const [received, setReceived] = useState<ReceivedCondition | "">("");
   const [priceChanged, setPriceChanged] = useState(false);
   const [demanded, setDemanded] = useState("");
-  const [reason, setReason] = useState<UserReportReason>("no-show");
+  const [reason, setReason] = useState<UserReportReason | "">("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<{ feedback?: boolean; report?: boolean }>({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  if (!conversation.participantIds.includes(currentUserId) || conversation.requestStatus === "none") return null;
+  // Reporting works from the first message: /api/trust/events accepts a report on any conversation the caller is in.
+  if (!conversation.participantIds.includes(currentUserId)) return null;
 
   async function send(input: TrustEventInput, key: "feedback" | "report", done: string) {
     setBusy(true); setError(""); setMessage("");
@@ -50,6 +51,7 @@ function TrustFeedbackForm({ conversation, listing, currentUserId, onSubmit }: P
   }
   function submitReport(event: FormEvent) {
     event.preventDefault();
+    if (!reason) return;
     void send({ kind: "report", reason, note }, "report", "Report sent. A moderator will look at it.");
   }
 
@@ -82,14 +84,15 @@ function TrustFeedbackForm({ conversation, listing, currentUserId, onSubmit }: P
       <summary>Report this {other}</summary>
       <form className="space-y-4" onSubmit={submitReport}>
         <label className="form-field">What happened?
-          <select value={reason} disabled={busy} onChange={event => setReason(event.target.value as UserReportReason)}>
+          <select value={reason} required disabled={busy} onChange={event => setReason(event.target.value as UserReportReason | "")}>
+            <option value="" disabled>Choose what happened</option>
             {Object.entries(userReportReasons).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="form-field">Details (optional)
           <textarea maxLength={1000} value={note} disabled={busy} onChange={event => setNote(event.target.value)} placeholder="What should a moderator know?" />
         </label>
-        <button type="submit" className="button danger" disabled={busy}>Send report</button>
+        <button type="submit" className="button danger" disabled={busy || !reason}>Send report</button>
       </form>
     </details> : null}
     <p className="field-help">Feedback and reports go to student moderators, helped by an automated trust check. Nobody is banned automatically.</p>

@@ -109,6 +109,7 @@ test("create, edit and archive a local preview listing", async ({ page }) => {
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Updated study chair");
   await page.getByRole("button", { name: "Mark as sold" }).click();
+  await page.getByRole("button", { name: "Yes, mark as sold" }).click();
   await expect(page.locator(".detail-copy > .status-badge")).toBeVisible();
 });
 for (const width of [375, 1280]) test(`AI-estimated conditions are labeled for buyers, can be replaced, and are locked once reserved at ${width}px`, async ({ page }) => {
@@ -186,6 +187,9 @@ test("preview messaging, purchase requests, reporting and blocking are explicit"
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("log")).toContainText("Is this available for pickup this weekend?");
   await page.getByRole("button", { name: "Request to buy" }).click();
+  await page.getByRole("button", { name: "Cancel request" }).click();
+  await expect(page.getByText("Cancel your request? You can’t ask again for this item.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
   await expect(page.getByRole("button", { name: "Cancel request" })).toBeVisible();
   await page.getByRole("button", { name: "Block", exact: true }).click();
   await expect(page.getByText("You’ve blocked this student.", { exact: false })).toBeVisible();

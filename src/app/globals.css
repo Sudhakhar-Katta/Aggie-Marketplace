@@ -152,7 +152,7 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
 .card-ai-note { font-size:13px; color:var(--muted); }
 .listing-card .save-button { flex-shrink:0; min-height:28px; margin-top:-2px; font-size:14px; color:var(--muted); text-decoration:underline; text-underline-offset:3px; }
 .listing-card .save-button.is-saved { color:var(--ink); font-weight:600; }
-.listing-card .save-button::before { content:""; position:absolute; inset:-8px -6px; }
+.listing-card .save-button::before { content:""; position:absolute; inset:-8px -8px; }
 .listing-card .save-button { position:relative; }
 .listing-card:hover .tile-photo { background:var(--ivory-deep); }
 .listing-card .tile-photo { transition:background-color var(--dur) var(--ease); }
@@ -476,7 +476,7 @@ body:has(.site-footer) .site-footer { box-shadow:0 0 0 100vmax var(--paper); cli
 .quick-replies { display:flex; gap:8px; flex-wrap:wrap; }
 .quick-replies .chip { min-height:36px; padding:6px 12px; font-size:14px; background:var(--paper); white-space:normal; text-align:left; }
 .message-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; padding-top:16px; border-top:var(--rule); }
-.message-form textarea { min-height:52px; height:52px; resize:none; }
+.message-form textarea { min-height:52px; height:52px; max-height:170px; max-height:calc(6lh + 26px); resize:none; overflow-y:auto; }
 .send-button { min-width:96px; min-height:52px; }
 .chat-rules { text-align:center; }
 .purchase-confirmation,.trust-feedback { display:flex; flex-direction:column; gap:12px; padding-top:16px; border-top:var(--hairline); }
@@ -791,3 +791,68 @@ html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }
 @media (max-width:374px) {
   .site-header:has(.signed-out-actions) .brand > span { display:none; }
 }
+
+/* ===== Audit fixes · phone tap targets and swipe layout ===== */
+/* Phones: every control gets a hit area of at least 44px. Where a bigger box would change the look, an invisible
+   ::before grows the hit area instead (as .listing-card .save-button does). */
+@media (max-width:767px) {
+  .furniture-card .save-button::before { content:""; position:absolute; inset:-10px -6px; }
+  .photo-segments button { position:relative; }
+  .photo-segments button::before { content:""; position:absolute; inset:-10px 0; }
+  .discovery-shortlist .text-button,.toast button { position:relative; }
+  .discovery-shortlist .text-button::before,.toast button::before { content:""; position:absolute; inset:-6px -4px; }
+  .quick-replies .chip { position:relative; }
+  .quick-replies .chip::before { content:""; position:absolute; inset:-5px -1px; }
+  .radio-row { min-height:44px; }
+  .footer-links { row-gap:0; }
+  .footer-links a { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; }
+  .preview-banner a { position:relative; }
+  .preview-banner a::before { content:""; position:absolute; inset:-14px -8px; }
+
+  /* Swipe: Skip and Save stay on screen above the tab bar. Filters and Sort share a row, the photo gives up height
+     (it still gets whatever the screen has to spare), and the copy is trimmed to the title, facts and two lines
+     (the size is on the listing page). */
+  .discovery-columns:has(.swipe-view:not([hidden])) { row-gap:12px; }
+  .discovery-columns:has(.swipe-view:not([hidden]))>.discovery-filter-trigger { min-height:44px; }
+  .swipe-view .swipe-sort { margin:-56px 0 10px; }
+  .swipe-view .swipe-sort select { min-height:44px; padding-top:8px; padding-bottom:8px; }
+  .swipe-stage { gap:12px; }
+  .swipe-stage .furniture-card-photo { aspect-ratio:auto; height:clamp(160px,calc(100dvh - 600px),435px); }
+  .swipe-stage .furniture-card-copy { padding:12px 16px 12px; gap:4px; }
+  .swipe-stage .furniture-description { -webkit-line-clamp:2; font-size:14px; }
+  .swipe-stage .furniture-dimensions { display:none; }
+  .swipe-stage .furniture-card-actions { margin-top:0; }
+  .swipe-buttons .button { min-height:52px; font-size:18px; }
+}
+
+/* ===== Audit fixes · messaging & moderation ===== */
+.inbox-back { justify-self:start; padding:4px 0 8px; }
+
+/* ===== Audit fixes · getting started & account ===== */
+/* "Profile · Sam": the name only where the header has room (see the 768–1050px note in CLAUDE.md). */
+.account-name { display:inline-block; max-width:12ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; margin-left:0.25em; }
+@media (max-width: 1050px) { .account-name { display:none; } }
+.profile-top-actions { margin-top:4px; }
+
+/* ===== Audit fixes · Selling ===== */
+.form-field .field-error,.sell-form .field-error { margin:0; padding:8px 10px; font-size:14px; font-weight:500; }
+.sell-form [aria-invalid="true"] { border-color:var(--danger); outline-color:var(--danger); }
+.upload-preview-actions { display:flex; flex-wrap:wrap; gap:0 12px; }
+.upload-preview-actions .text-button { font-size:14px; }
+.sell-restored { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; }
+
+/* ===== Audit fixes · buying ===== */
+/* Listing page: everything under the title sits in .detail-body, so the phone's sticky Message/Save bar can't cover the title. */
+.detail-body { display:flex; flex-direction:column; gap:24px; min-width:0; }
+.inline-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:16px; border:var(--rule); background:#fff; }
+.inline-confirm p { flex-basis:100%; font-weight:600; }
+.inline-confirm > div { flex-basis:100%; display:flex; flex-wrap:wrap; gap:10px 20px; align-items:center; }
+.inline-confirm .button { white-space:normal; }
+.listing-page .empty-state h1 { font-size:clamp(28px,3.4vw,40px); }
+/* Browse: the search box has its own clear button, so hide the browser's. */
+.browse-search input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; display:none; }
+/* /saved: saved pieces that were reserved or sold since. */
+.saved-unavailable { margin-top:40px; }
+.saved-unavailable .field-help { margin:4px 0 8px; }
+.saved-unavailable .dashboard-row .status-badge { flex-shrink:0; }
+.saved-unavailable .dashboard-row .text-button { flex-shrink:0; min-height:44px; padding:0 4px; }

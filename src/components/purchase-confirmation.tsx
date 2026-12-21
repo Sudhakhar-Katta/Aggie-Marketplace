@@ -25,7 +25,8 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
   const helpId = useId();
   const [furnitureConfirmed, setFurnitureConfirmed] = useState(false);
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
-  const [reason, setReason] = useState<FailedMeetupReason>("no-show");
+  const [reason, setReason] = useState<FailedMeetupReason | "">("");
+  const [confirmingReport, setConfirmingReport] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -45,6 +46,7 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
   async function act(action: PurchaseAction) {
     if (disabled || submitting.current) return;
     submitting.current = true;
+    setConfirmingReport(false);
     setBusy(true); setError(""); setFeedback("");
     try {
       await onAction(action);
@@ -65,6 +67,13 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
 
   if (!participant) return null;
   if (!["accepted", "completed", "cancelled"].includes(conversation.requestStatus)) return null;
+  // A request cancelled before it was accepted never had an exchange to confirm.
+  if (conversation.requestStatus === "cancelled" && !issue && !anyConfirmed) return null;
+  const otherName = buyer ? conversation.sellerName : conversation.buyerName;
+  // Says what the report does: a no-show (and a seller's unpaid report) reaches moderators; every reason pauses completion.
+  const reportEffect = reason === "no-show" ? `This tells moderators ${otherName} didn’t show up, and pauses completion.`
+    : reason === "payment-unresolved" && !buyer ? `This tells moderators ${otherName}’s payment wasn’t completed, and pauses completion.`
+    : "This pauses completion until you both choose to resume or cancel.";
 
   return <section className="request-panel purchase-confirmation space-y-4" aria-labelledby={headingId} aria-busy={busy}>
     <h3 id={headingId}>Confirm your in-person exchange</h3>
@@ -121,13 +130,20 @@ function PurchaseConfirmationForm({ conversation, currentUserId, paymentRequired
             {busy ? "Saving…" : "Confirm my part of the exchange"}
           </button>
         </form>}
-      <form className="space-y-4 border-t border-border pt-4" onSubmit={event => { event.preventDefault(); void act({ type: "report-failed-meetup", reason }); }}>
+      <form className="space-y-4 border-t border-border pt-4" onSubmit={event => { event.preventDefault(); if (reason) setConfirmingReport(true); }}>
         <label className="form-field">Did the meetup fail?
-          <select value={reason} disabled={locked} onChange={event => setReason(event.target.value as FailedMeetupReason)}>
+          <select value={reason} required disabled={locked} onChange={event => { setReason(event.target.value as FailedMeetupReason | ""); setConfirmingReport(false); }}>
+            <option value="" disabled>Choose what happened</option>
             {Object.entries(failedMeetupReasons).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        <button type="submit" className="button whitespace-normal" disabled={locked}>Report failed meetup</button>
+        {confirmingReport && reason ? <div className="inline-confirm" role="group" aria-label="Confirm failed meetup report">
+          <p>{reportEffect}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="button danger whitespace-normal" disabled={locked} onClick={() => void act({ type: "report-failed-meetup", reason })}>Yes, report it</button>
+            <button type="button" className="button whitespace-normal" disabled={locked} onClick={() => setConfirmingReport(false)}>Keep</button>
+          </div>
+        </div> : <button type="submit" className="button whitespace-normal" disabled={locked}>Report failed meetup</button>}
       </form>
     </div>}
     {disabled && <p>Exchange actions are currently unavailable.</p>}
