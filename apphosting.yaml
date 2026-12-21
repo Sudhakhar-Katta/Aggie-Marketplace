@@ -53,12 +53,9 @@ env:
     availability:
       - BUILD
       - RUNTIME
-  # Account IDs (from /profile, comma-separated) that can list before launch without an invite. Account IDs only,
-  # never emails. Moderators (admins/{uid}) always can. Changing this needs a deploy.
-  - variable: EARLY_ACCESS_UIDS
-    value: ""
-    availability:
-      - RUNTIME
+  # EARLY_ACCESS_UIDS (optional): account IDs (from /profile, comma-separated) that can list before launch without an
+  # invite. Account IDs only, never emails. Add it here with a non-empty value when needed: App Hosting's build
+  # fails on an empty value. Unset means nobody extra. Changing it needs a deploy.
   # Launch admins (Satya's account, 2026-12-20): before launch they see everything, including Browse, and make invite
   # links under /admin. Account IDs only. This doesn't make them Firestore moderators (that's admins/{uid}).
   - variable: EARLY_ACCESS_ADMIN_UIDS
