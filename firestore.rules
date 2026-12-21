@@ -36,9 +36,25 @@ service cloud.firestore {
         && (data.imageUrls.size() < 4 || data.imageUrls[3] is string)
         && data.status in ['available', 'reserved', 'sold'] && data.createdAt is number;
     }
+    // A listing's photos must be files the seller uploaded to our Storage, where storage.rules limits type and size.
+    // Without this, a listing could point at any address, skipping those limits and showing the poster who opens it.
+    // The second address is the local emulator (demo project only).
+    function ownPhoto(url) {
+      return url.matches('(https://firebasestorage\\.googleapis\\.com/v0/b/aggie-furniture-plus|http://127\\.0\\.0\\.1:9199/v0/b/demo-aggie-furniture-plus)\\.(firebasestorage\\.app|appspot\\.com)/o/listings%2F'
+        + request.auth.uid + '%2F[^/?#]+\\?alt=media&token=[A-Za-z0-9-]+');
+    }
+    // validListing() has already checked that there are 1 to 4 and that each is text.
+    function ownPhotos(urls) {
+      return ownPhoto(urls[0])
+        && (urls.size() < 2 || ownPhoto(urls[1]))
+        && (urls.size() < 3 || ownPhoto(urls[2]))
+        && (urls.size() < 4 || ownPhoto(urls[3]));
+    }
     function ownerListingUpdate(id) {
       let next = request.resource.data;
       return self(resource.data.ownerId)
+        // Only new photos are checked, so a listing saved with other addresses (demo data) can still be edited.
+        && (next.imageUrls == resource.data.imageUrls || ownPhotos(next.imageUrls))
         && next.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'price', 'category', 'condition', 'conditionSource', 'area', 'dimensions', 'imageUrls', 'status', 'acceptedConversationId'])
         && (
           (next.status == resource.data.status && !next.diff(resource.data).affectedKeys().hasAny(['acceptedConversationId']))
@@ -101,7 +117,8 @@ service cloud.firestore {
       allow create: if student() && id.size() <= 128 && validListing(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'available'
         && request.resource.data.hidden == false && request.resource.data.reportCount == 0
-        && !request.resource.data.keys().hasAny(['acceptedConversationId']);
+        && !request.resource.data.keys().hasAny(['acceptedConversationId'])
+        && ownPhotos(request.resource.data.imageUrls);
       allow update: if student() && validListing(request.resource.data) && (ownerListingUpdate(id) || purchaseListingUpdate(id) || reporterUpdate(id) || adminListingUpdate());
       allow delete: if false;
     }
