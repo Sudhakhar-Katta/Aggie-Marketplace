@@ -20,6 +20,7 @@ function deps(): EarlyAccessDeps {
     store: services ? firestoreEarlyAccessStore(services.db) : null,
     // Read at request time, so a change to apphosting.yaml takes effect on the next deploy's runtime.
     allowlist: parseAllowlist(process.env.EARLY_ACCESS_UIDS),
+    adminlist: parseAllowlist(process.env.EARLY_ACCESS_ADMIN_UIDS),
     newCode: () => codeFromRandom(count => randomBytes(count)),
     now: () => Date.now(),
   };

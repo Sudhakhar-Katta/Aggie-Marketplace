@@ -94,7 +94,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { demo, member, saved, notice, notify, displayName, admin, unread } = useMarketplace();
   // Members (UC Davis accounts) and the preview visitor get the full marketplace chrome; everyone else gets a lean public header.
   const appChrome = member || demo;
-  const { closed, locked } = useLaunch();
+  const { early, closed, locked } = useLaunch();
   // Before launch: no browsing links; without an invite, no selling either (only Home and Profile).
   const open = (item: { href: string }) => locked ? item.href === "/dashboard" : !closed || !browsingPages.has(item.href);
   const shownTabs = tabs.filter(open);
@@ -108,7 +108,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {appChrome ? <>
         <nav className="desktop-nav" aria-label="Main navigation">
           {navigation.filter(open).map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Saved" && <Count value={saved.length} label={`${saved.length} saved`} />}{item.label === "Inbox" && <Count value={unread} label={`${unread} unread`} />}</Link>)}
-          {admin && <Link className="nav-admin" href="/admin" aria-current={here("/admin")}>Moderation</Link>}
+          {admin ? <Link className="nav-admin" href="/admin" aria-current={here("/admin")}>Moderation</Link>
+            : early && !closed && !demo && <Link className="nav-admin" href="/admin" aria-current={here("/admin")}>Invites</Link>}
           {!locked && <span className="nav-divider" aria-hidden="true" />}
           {!locked && <Link className="sell-link" href="/sell" aria-current={here("/sell")}>Sell an item</Link>}
           <Link className="account-link" href="/profile" aria-current={here("/profile")}>Profile{accountName && <span className="account-name"> · {accountName}</span>}</Link>

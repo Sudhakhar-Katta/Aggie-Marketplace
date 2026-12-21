@@ -7,6 +7,7 @@ import { getFirebase } from "@/lib/firebase";
 import { behaviorLabels, chatFlagLabels, decisionLabels, previewChatFlags, previewFindings, previewTrustScores, suggestedActionLabels, type AiConditionReport, type ChatFlag, type ModeratorDecision, type TrustFinding, type TrustScoreDoc } from "@/lib/trust";
 import { useMarketplace, type ModerationAction } from "./marketplace-provider";
 import { InvitesSection } from "./invites-admin";
+import { useLaunch } from "./launch";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
 function ReviewCard({ listing }: { listing: Listing }) {
@@ -193,12 +194,15 @@ function ChatFlagsSection() {
 
 export function AdminPage() {
   const { demo, admin, listings, moderationError } = useMarketplace();
+  // A launch admin (EARLY_ACCESS_ADMIN_UIDS) without an admins/{uid} record can manage invites, but not moderate.
+  const { early, closed } = useLaunch();
+  const launchOnly = !admin && !demo && early && !closed;
   const flagged = listings.filter(item => item.hidden || item.reportCount > 0);
   const hidden = flagged.filter(item => item.hidden && item.status !== "sold");
   const visible = flagged.filter(item => !item.hidden);
   const takenDown = flagged.filter(item => item.hidden && item.status === "sold");
   return <Shell><div className="page-container"><header className="page-heading"><h1>Moderation</h1><p>Listings are hidden automatically after {REPORTS_TO_HIDE} reports from different students. Review them here.</p></header>
-    <AccessGate>{moderationError && <div role="alert" className="inline-error">{moderationError}</div>}{!admin ? <EmptyState icon="shield" title="This page isn’t here." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>The page may have moved, or the link may be incorrect.</EmptyState> : <>
+    <AccessGate>{moderationError && <div role="alert" className="inline-error">{moderationError}</div>}{launchOnly ? <><p className="info-note">You can make invite links before launch. Reviewing reports needs a moderator record.</p><InvitesSection /></> : !admin ? <EmptyState icon="shield" title="This page isn’t here." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>The page may have moved, or the link may be incorrect.</EmptyState> : <>
       {demo && <p className="info-note">Local preview: reports and moderation actions stay in this browser. In connected mode only students with an <code>admins/&#123;uid&#125;</code> document see this page.</p>}
       <InvitesSection />
       <section className="review-section" aria-labelledby="hidden-heading"><h2 id="hidden-heading">Hidden, waiting for review ({hidden.length})</h2>

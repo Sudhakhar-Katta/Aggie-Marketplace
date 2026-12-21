@@ -70,13 +70,13 @@ function fakeStore(admins: string[] = []) {
   return { store, invites, access };
 }
 const student = (uid: string) => ({ uid, firebase: { sign_in_provider: "custom" }, ucdavis: true });
-function call(store: EarlyAccessStore | null, body?: unknown, { token = "s1", codes = ["ABCDEFGH"], allow = [] as string[] } = {}) {
+function call(store: EarlyAccessStore | null, body?: unknown, { token = "s1", codes = ["ABCDEFGH"], allow = [] as string[], admins = [] as string[] } = {}) {
   const lines: string[] = [];
   const request = new Request("https://x.invalid/api/early-access", { method: body === undefined ? "GET" : "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: body === undefined ? undefined : JSON.stringify(body) });
   let n = 0;
   const response = handleEarlyAccess(request, {
     verifyToken: async t => { if (t === "bad") throw new Error("bad"); return t === "password" ? { uid: "p", firebase: { sign_in_provider: "password" } } : student(t); },
-    store, allowlist: new Set(allow), newCode: () => codes[Math.min(n++, codes.length - 1)], now: () => 5000, log: line => lines.push(line),
+    store, allowlist: new Set(allow), adminlist: new Set(admins), newCode: () => codes[Math.min(n++, codes.length - 1)], now: () => 5000, log: line => lines.push(line),
   });
   return { response, lines };
 }
@@ -140,4 +140,15 @@ test("route: account IDs on the hosting allowlist have access without a code", a
   assert.equal((await call(store, { action: "list" }, { token: "owner", allow: ["owner"] }).response).status, 403);
   assert.deepEqual([...parseAllowlist(" aB3_x-9, , bad/id\nQ2 ")], ["aB3_x-9", "Q2"]);
   assert.equal(parseAllowlist(undefined).size, 0);
+});
+
+test("route: launch admins from the hosting config see everything and manage invites", async () => {
+  const { store } = fakeStore();
+  const opts = { token: "owner", admins: ["owner"] };
+  assert.deepEqual(await (await call(store, undefined, opts).response).json(), { access: true, admin: true });
+  const made = await call(store, { action: "create", label: "Friends", maxUses: 3 }, opts).response;
+  assert.equal(made.status, 200);
+  assert.equal((await call(store, { action: "list" }, opts).response).status, 200);
+  // Someone else isn't, even with the same list configured.
+  assert.equal((await call(store, { action: "list" }, { token: "s5", admins: ["owner"] }).response).status, 403);
 });
