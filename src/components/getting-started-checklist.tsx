@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { preferenceStorageKey, useMarketplace } from "./marketplace-provider";
 import { Icon } from "./ui";
+import { useLaunch } from "./launch";
 import { saveError } from "@/lib/auth-client";
 import { defaultOnboarding, firstUnfinishedStep } from "@/lib/onboarding";
 
@@ -17,6 +18,7 @@ interface Task { key: string; label: string; done: boolean; href: string; cta: s
 export function GettingStartedChecklist() {
   const { demo, member, uid, preferenceUid, user, displayName, saved, conversations, listings, onboarding, saveOnboarding, notify } = useMarketplace();
   const [interactionCount, setInteractionCount] = useState(0);
+  const { closed } = useLaunch();
 
   // Compare progress comes from the same preference state the Discover flow writes.
   useEffect(() => {
@@ -49,7 +51,11 @@ export function GettingStartedChecklist() {
   // Straight to the first unfinished step, never step 1's "Create account" (the student already has one).
   const resumeStep = firstUnfinishedStep(onboarding ?? defaultOnboarding, { signedIn: true, member: true, named: demo || displayName.length > 0 });
 
-  const tasks: Task[] = [
+  // Before launch there's nothing to compare, save or message about yet: just the setup and a first listing.
+  const tasks: Task[] = closed ? [
+    { key: "setup", label: "Finish your setup", done: onboarding?.completedAt != null, href: `/welcome?step=${resumeStep}`, cta: "Finish" },
+    { key: "sell", label: "List your first item", done: ownListings.length > 0, href: "/sell", cta: "List" },
+  ] : [
     { key: "setup", label: "Finish your setup", done: onboarding?.completedAt != null, href: `/welcome?step=${resumeStep}`, cta: "Finish" },
     { key: "compare", label: `Compare 3 pairs in Discover${compared > 0 && compared < 3 ? ` (${compared}/3)` : ""}`, done: interactionCount >= 3, href: "/discover", cta: "Compare" },
     { key: "save", label: "Save your first find", done: saved.length > 0, href: "/browse", cta: "Browse" },

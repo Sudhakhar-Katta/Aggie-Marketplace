@@ -4,6 +4,8 @@ import Link from "next/link";
 import { motion, useDragControls, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { defaultFilters, defaultShoppingFilters, filterPriceError, filterListings, priceLabel, type Filters, type ShoppingFilters, type Listing } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
+import { useLaunch } from "./launch";
+import { OpensSoon } from "./opens-soon";
 import { AccessGate, EmptyState, LoadingState, Shell } from "./ui";
 import { PreferenceDiscovery } from "./preference-discovery";
 import { FilterSidebar, ShortlistPanel } from "./discovery-components";
@@ -23,7 +25,13 @@ function SwipeFurnitureCard({ listing, busy, onDecide }: { listing: Listing; bus
 /** The Skip/Save buttons count as out of reach once they slide under the sticky top bar (72px) plus a little room. */
 const STICKY_AT = 96;
 
+/** Before launch (early sellers mode), Discover says when browsing opens instead. */
 export function DiscoverPage() {
+  const { closed } = useLaunch();
+  return closed ? <OpensSoon /> : <DiscoverContent />;
+}
+
+function DiscoverContent() {
   const [mode, setMode] = useState<'swipe' | 'compare'>('compare');
   const [mounted, setMounted] = useState(false);
   // Let the provider restore browser preview listings before mounting comparison.

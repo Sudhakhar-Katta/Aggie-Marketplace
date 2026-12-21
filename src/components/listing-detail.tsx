@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { AI_CONDITION_NOTE, groupByDay, priceLabel, type DemoExchange, type Listing } from "@/lib/domain";
 import { useMarketplace } from "./marketplace-provider";
 import { listingPhotos } from "@/lib/photos";
+import { useLaunch } from "./launch";
+import { OpensSoon } from "./opens-soon";
 import { AccessGate, ConditionBadge, FurniturePhoto, LoadingState, Shell } from "./ui";
 import { BROWSE_RETURN_KEY, type BrowseReturn } from "./browse";
 
@@ -79,6 +81,7 @@ export function ListingDetail({ id }: { id: string }) {
   useEffect(() => { if (confirmBlock || confirmSold) confirmRef.current?.focus(); }, [confirmBlock, confirmSold]);
   const router = useRouter();
   const back = useBackLink();
+  const { closed } = useLaunch();
   async function contact() {
     if (!listing) return; setBusy(true);
     try { const conversation = await startConversation(listing); router.push(`/inbox?conversation=${conversation}`); }
@@ -112,6 +115,8 @@ export function ListingDetail({ id }: { id: string }) {
     : listing.status === "reserved" ? (myAccepted ? <>Reserved for you. <Link className="text-link" href={`/inbox?conversation=${myAccepted.id}`}>Open your conversation</Link></> : "Reserved for another buyer.")
     : listing.status === "sold" ? "This piece has sold." : null;
   const backLink = <Link href={back.href} className="breadcrumb" onClick={event => { if (back.history) { event.preventDefault(); router.back(); } }}>{back.label}</Link>;
+  // Before launch (early sellers mode), students see only their own listings; moderators see everything.
+  if (closed && listing && !mine) return <OpensSoon />;
   return <Shell><div className="page-container listing-page">{backLink}<AccessGate>{listing ? <div className="detail-layout">
     <div className="detail-gallery">
       <div className={`detail-photo-frame is-${shown?.kind ?? "seller"}`}><FurniturePhoto className="detail-photo" src={shown?.src} title={listing.title} eager sizes="(max-width: 767px) 92vw, 50vw" /></div>

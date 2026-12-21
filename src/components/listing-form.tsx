@@ -9,6 +9,8 @@ import { addPhotos, listingPhoto, makeCover, PHOTO_ACCEPT, tooManyPhotosMessage 
 import { compareRating, featuresOff, fillEmpty, SUGGESTIONS_UNAVAILABLE, type SuggestedDetails, type Suggestions } from "@/lib/listing-suggestions";
 import { useMarketplace } from "./marketplace-provider";
 import { PriceGuide } from "./price-guide";
+import { useLaunch } from "./launch";
+import { OpensSoon } from "./opens-soon";
 import { AccessGate, FurniturePhoto, Icon, LoadingState, Shell } from "./ui";
 import { useUrlParams } from "./url-params";
 
@@ -63,14 +65,22 @@ async function requestSuggestions(listingId: string, files: File[], getToken: ()
   } catch { return { error: SUGGESTIONS_UNAVAILABLE }; }
 }
 
+/** Before launch, only invited students (and moderators) can list: everyone else sees the invite box. */
 export function ListingForm() {
+  const { member, demo } = useMarketplace();
+  const { canSell } = useLaunch();
+  if ((member || demo) && canSell === false) return <OpensSoon />;
+  return <ListingFormContent waiting={(member || demo) && canSell === null} />;
+}
+
+function ListingFormContent({ waiting }: { waiting: boolean }) {
   const { listings, uid, loading } = useMarketplace();
   const { params, reader } = useUrlParams();
   const editId = params?.get("edit") ?? null;
   const existing = listings.find(item => item.id === editId && item.ownerId === uid);
   return <Shell>{reader}<div className="page-container narrow-page"><header className="page-heading sell-heading"><h1>{editId ? "Edit your listing" : "Sell an item"}</h1><p>{editId ? "Update the details students see." : "Photos, the basics, and where to pick it up."}</p></header><AccessGate>{
     // Until the URL is read, nobody knows whether this is a new listing or an edit, so the form waits.
-    !params ? <LoadingState label="Loading listing form" />
+    !params || waiting ? <LoadingState label="Loading listing form" />
     : editId && !existing && !loading ? <div className="info-note">This listing is unavailable or belongs to another student. <Link className="text-link" href="/profile">Back to your listings</Link></div>
     // Keyed by listing, so live updates to the listing don't erase what the seller is typing.
     : <ListingEditor key={existing?.id ?? "new"} existing={existing} />}</AccessGate></div></Shell>;

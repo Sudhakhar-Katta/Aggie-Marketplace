@@ -6,6 +6,7 @@ import { priceLabel, REPORTS_TO_HIDE, type Listing } from "@/lib/domain";
 import { getFirebase } from "@/lib/firebase";
 import { behaviorLabels, chatFlagLabels, decisionLabels, previewChatFlags, previewFindings, previewTrustScores, suggestedActionLabels, type AiConditionReport, type ChatFlag, type ModeratorDecision, type TrustFinding, type TrustScoreDoc } from "@/lib/trust";
 import { useMarketplace, type ModerationAction } from "./marketplace-provider";
+import { InvitesSection } from "./invites-admin";
 import { AccessGate, EmptyState, FurniturePhoto, Icon, Shell } from "./ui";
 
 function ReviewCard({ listing }: { listing: Listing }) {
@@ -199,6 +200,7 @@ export function AdminPage() {
   return <Shell><div className="page-container"><header className="page-heading"><h1>Moderation</h1><p>Listings are hidden automatically after {REPORTS_TO_HIDE} reports from different students. Review them here.</p></header>
     <AccessGate>{moderationError && <div role="alert" className="inline-error">{moderationError}</div>}{!admin ? <EmptyState icon="shield" title="This page isn’t here." action={<Link href="/browse" className="button primary">Browse furniture</Link>}>The page may have moved, or the link may be incorrect.</EmptyState> : <>
       {demo && <p className="info-note">Local preview: reports and moderation actions stay in this browser. In connected mode only students with an <code>admins/&#123;uid&#125;</code> document see this page.</p>}
+      <InvitesSection />
       <section className="review-section" aria-labelledby="hidden-heading"><h2 id="hidden-heading">Hidden, waiting for review ({hidden.length})</h2>
         {hidden.length ? hidden.map(listing => <ReviewCard key={listing.id} listing={listing} />) : moderationError ? null : <p className="info-note">Nothing to review right now.</p>}</section>
       <section className="review-section" aria-labelledby="visible-heading"><h2 id="visible-heading">Reported but still visible ({visible.length})</h2>

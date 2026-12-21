@@ -6,6 +6,8 @@ import { browseListings, categories, defaultFilters, filtersFromQuery, filtersTo
 import { onboardingToFilters } from "@/lib/onboarding";
 import { FilterControls } from "./filter-controls";
 import { useMarketplace } from "./marketplace-provider";
+import { useLaunch } from "./launch";
+import { OpensSoon } from "./opens-soon";
 import { AccessGate, EmptyState, Icon, FurnitureGrid, Shell, TilePhoto } from "./ui";
 import { SetupFilterChip } from "./setup-filter-chip";
 
@@ -24,7 +26,13 @@ function FiltersFromUrl({ onQuery }: { onQuery: (query: string) => void }) {
   return null;
 }
 
-export function BrowsePage({ savedOnly = false, embedded = false }: { savedOnly?: boolean; embedded?: boolean }) {
+/** Before launch (early sellers mode), Browse and Saved say when browsing opens instead. */
+export function BrowsePage(props: { savedOnly?: boolean; embedded?: boolean }) {
+  const { closed } = useLaunch();
+  return closed ? <OpensSoon /> : <BrowseContent {...props} />;
+}
+
+function BrowseContent({ savedOnly = false, embedded = false }: { savedOnly?: boolean; embedded?: boolean }) {
   const { listings, saved, blocked, onboarding, demoExchanges, listingsError, retryListings, toggleSave, notify } = useMarketplace();
   // /saved shows everything saved, so the saved setup (budget, area, condition) only seeds Browse.
   const seed = useMemo<Filters>(() => savedOnly ? defaultFilters : { ...defaultFilters, ...onboardingToFilters(onboarding) }, [savedOnly, onboarding]);

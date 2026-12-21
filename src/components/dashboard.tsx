@@ -7,6 +7,8 @@ import { defaultShoppingFilters, isUnread, previewText, priceLabel, sortConversa
 import { preferenceStorageKey, useMarketplace } from "./marketplace-provider";
 import { EmptyState, FurnitureGrid, LoadingState, Shell, TilePhoto } from "./ui";
 import { GettingStartedChecklist } from "./getting-started-checklist";
+import { Countdown, listedLine, useLaunch } from "./launch";
+import { InviteForm } from "./opens-soon";
 
 /** "Seating, desks & tables and storage under $50 in West Davis." from the saved setup, or null when it's empty. */
 function setupSummary(onboarding: { categories: string[]; maxPrice: number | null; area: string } | null): string | null {
@@ -34,10 +36,11 @@ export function Dashboard() {
   const { demo, user, uid, preferenceUid, listings, saved, blocked, conversations, unread, onboarding, resetPreview } = useMarketplace();
   const [picks, setPicks] = useState<Listing[]>([]);
   const [loading, setLoading] = useState(true);
+  const launch = useLaunch();
 
   const firstName = (user?.displayName || "").trim().split(/\s+/)[0] || "Aggie";
   const intent = onboarding?.intent ?? "both";
-  const supportLine = intent === "sell" ? "Here’s how your listings are doing." : setupSummary(onboarding) ?? "Here’s what’s new near campus.";
+  const supportLine = launch.locked ? `Aggie Marketplace opens ${launch.day}. Your account is ready.` : launch.closed ? `Selling is open early. Browsing opens ${launch.day}.` : intent === "sell" ? "Here’s how your listings are doing." : setupSummary(onboarding) ?? "Here’s what’s new near campus.";
 
   // Picks: ranked recommendations from real inventory (minus blocked sellers and your own listings).
   const generation = useRef(0);
@@ -94,6 +97,27 @@ export function Dashboard() {
     </section>
   );
 
+  // Before launch: no picks or saved pieces yet, so the main column says when browsing opens and asks for a listing.
+  const earlyCard = (
+    <section className="dashboard-card dashboard-early" aria-labelledby="dash-early">
+      <p className="early-kicker">Early sellers</p>
+      <h2 id="dash-early">{launch.ownListed ? <>Your pieces go live <em>{launch.day}</em>.</> : <>List now, sell <em>{launch.day}</em>.</>}</h2>
+      <p>Browsing opens to every UC Davis student on {launch.day}. Anything you list before then is waiting for them on day one. {listedLine(launch.listed)}</p>
+      <div className="early-actions"><Link href="/sell" className="button primary has-arrow">{launch.ownListed ? "List another" : "List an item"}</Link></div>
+    </section>
+  );
+
+  // Before launch without an invite: the countdown and the invite box, nothing else to do yet.
+  const lockedCard = (
+    <section className="dashboard-card dashboard-early" aria-labelledby="dash-locked">
+      <p className="early-kicker">Coming soon</p>
+      <h2 id="dash-locked">See you <em>{launch.day}</em>.</h2>
+      <p>Browsing and selling open to every UC Davis student then. Until then, only invited students can list. Got an invite code? Enter it here.</p>
+      <Countdown />
+      <InviteForm />
+    </section>
+  );
+
   const listingsCard = (
     <section className="dashboard-card dashboard-listings" aria-labelledby="dash-listings">
       {head("dash-listings", "Your listings", <Link className="text-link" href="/sell">List another</Link>)}
@@ -130,7 +154,8 @@ export function Dashboard() {
             {fresh && <span className="dashboard-badge" aria-label="Unread">New</span>}
           </li>;
         })}
-      </ul> : <EmptyState title="No messages yet" action={<Link href="/browse" className="text-link">Browse furniture</Link>}>Message a seller from any listing and the conversation shows up here.</EmptyState>}
+      </ul> : launch.closed ? <EmptyState title="No messages yet">When browsing opens, buyers&rsquo; messages about your listings show up here.</EmptyState>
+        : <EmptyState title="No messages yet" action={<Link href="/browse" className="text-link">Browse furniture</Link>}>Message a seller from any listing and the conversation shows up here.</EmptyState>}
     </section>
   );
 
@@ -149,19 +174,21 @@ export function Dashboard() {
         <p>{supportLine} <Link className="text-link" href="/welcome?edit=1">Edit your setup</Link></p>
       </header>
 
-      <div className="dashboard-columns">
+      {launch.locked ? <div className="dashboard-locked">{lockedCard}</div> : launch.closed && launch.canSell === null ? <LoadingState label="Loading your dashboard" count={2} /> : <div className="dashboard-columns">
         <div className="dashboard-main">
-          {seller && own.length > 0 && listingsCard}
-          {picksCard}
-          {savedCard}
+          {launch.closed ? <>{earlyCard}{own.length > 0 && listingsCard}</> : <>
+            {seller && own.length > 0 && listingsCard}
+            {picksCard}
+            {savedCard}
+          </>}
         </div>
         <div className="dashboard-side">
           <GettingStartedChecklist />
           {inboxCard}
-          {!(seller && own.length > 0) && listingsCard}
+          {(launch.closed ? own.length === 0 : !(seller && own.length > 0)) && listingsCard}
           {demo && <p className="field-help dashboard-reset">Exploring the preview? <button type="button" className="text-button" onClick={() => { resetPreview(); window.location.assign("/"); }}>Reset preview</button> to start over as a new visitor with fresh Compare pairs.</p>}
         </div>
-      </div>
+      </div>}
     </div>
   </Shell>;
 }

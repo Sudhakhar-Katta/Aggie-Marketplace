@@ -7,6 +7,7 @@ import { useMarketplace } from "./marketplace-provider";
 import type { Listing } from "@/lib/domain";
 import { AI_CONDITION_NOTE, priceLabel } from "@/lib/domain";
 import { leadPhoto } from "@/lib/photos";
+import { EarlyBanner, useLaunch } from "./launch";
 
 /**
  * Line icons, kept for the few places where a glyph carries meaning on its own (close, search, send).
@@ -76,6 +77,8 @@ const navigation = [
   { href: "/browse", label: "Browse" }, { href: "/discover", label: "Discover" },
   { href: "/saved", label: "Saved" }, { href: "/inbox", label: "Inbox" },
 ];
+/** Before launch (early sellers mode) there's nothing to browse yet, so those links go. */
+const browsingPages = new Set(["/browse", "/discover", "/saved"]);
 const tabs = [
   { href: "/dashboard", label: "Home" }, { href: "/browse", label: "Browse" }, { href: "/sell", label: "Sell" },
   { href: "/saved", label: "Saved" }, { href: "/inbox", label: "Inbox" },
@@ -91,6 +94,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { demo, member, saved, notice, notify, displayName, admin, unread } = useMarketplace();
   // Members (UC Davis accounts) and the preview visitor get the full marketplace chrome; everyone else gets a lean public header.
   const appChrome = member || demo;
+  const { closed, locked } = useLaunch();
+  // Before launch: no browsing links; without an invite, no selling either (only Home and Profile).
+  const open = (item: { href: string }) => locked ? item.href === "/dashboard" : !closed || !browsingPages.has(item.href);
+  const shownTabs = tabs.filter(open);
   const here = (href: string) => pathname === href ? "page" as const : undefined;
   // Always reads "Profile", so it's clearly the account page; wide screens add the student's first name.
   const accountName = !demo ? displayName : "";
@@ -100,26 +107,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <Wordmark href={appChrome ? "/dashboard" : "/"} />
       {appChrome ? <>
         <nav className="desktop-nav" aria-label="Main navigation">
-          {navigation.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Saved" && <Count value={saved.length} label={`${saved.length} saved`} />}{item.label === "Inbox" && <Count value={unread} label={`${unread} unread`} />}</Link>)}
+          {navigation.filter(open).map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Saved" && <Count value={saved.length} label={`${saved.length} saved`} />}{item.label === "Inbox" && <Count value={unread} label={`${unread} unread`} />}</Link>)}
           {admin && <Link className="nav-admin" href="/admin" aria-current={here("/admin")}>Moderation</Link>}
-          <span className="nav-divider" aria-hidden="true" />
-          <Link className="sell-link" href="/sell" aria-current={here("/sell")}>Sell an item</Link>
+          {!locked && <span className="nav-divider" aria-hidden="true" />}
+          {!locked && <Link className="sell-link" href="/sell" aria-current={here("/sell")}>Sell an item</Link>}
           <Link className="account-link" href="/profile" aria-current={here("/profile")}>Profile{accountName && <span className="account-name"> · {accountName}</span>}</Link>
         </nav>
         <Link className="account-link phone-only" href="/profile" aria-current={here("/profile")}>Profile</Link>
       </> : <nav className="desktop-nav signed-out-actions" aria-label="Main navigation">
-        <Link href="/browse" className="wide-only" aria-current={here("/browse")}>Browse</Link>
+        {!closed && <Link href="/browse" className="wide-only" aria-current={here("/browse")}>Browse</Link>}
         <Link href="/#how-it-works" className="wide-only">How it works</Link>
         <span className="nav-divider wide-only" aria-hidden="true" />
         <Link href="/login" aria-current={here("/login")}>Sign in</Link>
         <Link href="/welcome" className="sell-link">Get started</Link>
       </nav>}
     </div></header>
+    <EarlyBanner />
     {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
     <footer className="site-footer"><div className="footer-brand"><Wordmark href={appChrome ? "/dashboard" : "/"} /><span>Furniture from students, for students. Not run by UC Davis.</span></div><nav className="footer-links" aria-label="Site information"><Link href="/guidelines">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/guidelines#help">Help &amp; contact</Link></nav></footer>
-    {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
-      {tabs.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Inbox" && unread > 0 && <><span className="count" aria-hidden="true">{unread}</span><span className="sr-only">, {unread} unread</span></>}</Link>)}
+    {appChrome && !locked && <nav className="bottom-nav" aria-label="Mobile navigation" style={shownTabs.length === tabs.length ? undefined : { gridTemplateColumns: `repeat(${shownTabs.length},1fr)` }}>
+      {shownTabs.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Inbox" && unread > 0 && <><span className="count" aria-hidden="true">{unread}</span><span className="sr-only">, {unread} unread</span></>}</Link>)}
     </nav>}
     <div className="toast-region" role="status" aria-live="polite">{notice && <div className="toast"><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => notify("")}>Dismiss</button></div>}</div>
   </>;
