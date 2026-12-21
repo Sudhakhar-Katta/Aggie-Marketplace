@@ -39,6 +39,20 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  # Early sellers mode (src/lib/launch.ts): until this time, students can sign in and list, but Browse, Discover,
+  # Saved and other students' listings are closed and / shows the countdown. The site opens by itself at this moment.
+  - variable: NEXT_PUBLIC_LAUNCH_AT
+    value: "2027-01-11T00:00:00-08:00"
+    availability:
+      - BUILD
+      - RUNTIME
+  # "auto" follows the date. "early" keeps browsing closed after it (e.g. too few listings yet); "open" opens it now.
+  # Changing this needs a deploy (Next builds NEXT_PUBLIC_ values into the pages).
+  - variable: NEXT_PUBLIC_LAUNCH_MODE
+    value: "auto"
+    availability:
+      - BUILD
+      - RUNTIME
   # Claude features (Tony's decision, 2026-12-02: turn everything on at launch). The key comes from Secret Manager;
   # The live server account can read this one secret (granted 2026-12-02, at Tony's instruction). See README → Switch-over order.
   - variable: ANTHROPIC_API_KEY

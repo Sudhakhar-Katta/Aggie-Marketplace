@@ -4,6 +4,8 @@ import { useMarketplace } from "./marketplace-provider";
 import { Icon, PendingView, PriceTag, Shell, TilePhoto } from "./ui";
 import { cleanedPhoto } from "@/lib/photos";
 import type { Listing } from "@/lib/domain";
+import { launchBigDate, launchConfig } from "@/lib/launch";
+import { Countdown, useLaunch } from "./launch";
 
 /** Browse with one category picked (the `category` URL param takes the exact names from `categories`). */
 const categoryHref = (category: string) => `/browse?${new URLSearchParams({ category })}`;
@@ -29,6 +31,15 @@ const steps = [
   { title: "Pick it up", copy: "Meet somewhere public, check the piece, then pay. Both of you confirm it’s done." },
 ];
 
+/** Before launch (early sellers mode): how listing early works. */
+const earlySteps = (day: string) => [
+  { title: "Sign in with UC Davis Google", copy: "No new password. Every account belongs to a UC Davis student." },
+  { title: "List your piece now", copy: "Take a photo where it stands, add a price and the part of town. It takes a couple of minutes." },
+  { title: `Buyers arrive ${day}`, copy: "Browsing opens to every student that day. They message you in the app and pick it up in Davis." },
+];
+
+const earlyTiles = [{ drawing: "desk", price: 35 }, { drawing: "dresser", price: 0 }, { drawing: "chair", price: 15 }];
+
 /** The sell panel: three drawn pieces with price tags, so the live page has no stock photos. */
 const sellTiles = [{ drawing: "armchair", price: 40 }, { drawing: "shelf", price: 0 }, { drawing: "table", price: 25 }];
 
@@ -46,6 +57,72 @@ function Tile({ listing }: { listing: Listing }) {
 }
 
 export function Landing() {
+  const { closed } = useLaunch();
+  return closed ? <EarlyLanding /> : <OpenLanding />;
+}
+
+/** The landing page before launch: selling is open, browsing opens on the big date. */
+function EarlyLanding() {
+  const { demo, restartPreviewOnboarding } = useMarketplace();
+  const { day, short } = useLaunch();
+  const bigDate = launchBigDate(launchConfig);
+  return <Shell>
+    <div className="landing is-early">
+      <section className="landing-hero">
+        <div className="landing-wrap">
+          <div className="landing-hero-copy">
+            <p className="early-kicker">Early sellers</p>
+            <h1>Moving out? List it <em>now</em>.</h1>
+            <p>Aggie Marketplace opens to every UC Davis student on {day}. Selling opens first, so the furniture is already there when the buyers arrive.</p>
+            <div className="landing-cta">
+              <Link href="/welcome" className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Start listing</Link>
+              <Link href="/login" className="text-link">I already have an account</Link>
+            </div>
+          </div>
+          <div className="landing-date">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG drawing */}
+            <img src="/images/drawings/armchair.svg" alt="" width={260} height={260} />
+            {bigDate && <p aria-hidden="true"><span>Opens</span>{bigDate}</p>}
+            <Countdown className="landing-countdown" />
+          </div>
+        </div>
+      </section>
+
+      <section className="landing-facts" aria-label="What makes it different">
+        <dl className="landing-wrap">
+          {facts.map(fact => <div key={fact.rest}><dt>{fact.lead} {fact.rest}</dt><dd>{fact.copy}</dd></div>)}
+        </dl>
+      </section>
+
+      <div className="landing-wrap">
+        <section className="landing-section" id="how-it-works" aria-labelledby="landing-how">
+          <div className="section-head"><h2 id="landing-how">How early selling works</h2></div>
+          <ol className="landing-step-list">
+            {earlySteps(short).map((step, index) => <li key={step.title} className="landing-step">
+              <span className="step-number">{index + 1}</span>
+              <h3>{step.title}</h3><p>{step.copy}</p>
+            </li>)}
+          </ol>
+        </section>
+
+        <section className="landing-sell" aria-labelledby="landing-sell-title">
+          <div className="landing-sell-copy">
+            <h2 id="landing-sell-title">Your desk could be the first thing they see.</h2>
+            <p>Pieces listed before {day} are waiting on day one, when the most students are looking.</p>
+            <Link href={demo ? "/sell" : "/welcome"} className="button primary">Start listing</Link>
+          </div>
+          <ul className="landing-sell-tiles" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG drawings */}
+            {earlyTiles.map(tile => <li key={tile.drawing}><img src={`/images/drawings/${tile.drawing}.svg`} alt="" width={200} height={250} /><PriceTag price={tile.price} /></li>)}
+          </ul>
+        </section>
+      </div>
+    </div>
+    <PendingView />
+  </Shell>;
+}
+
+function OpenLanding() {
   const { demo, listings, restartPreviewOnboarding } = useMarketplace();
   // Only the preview shows sample pieces. Signed-out visitors on the live site can't read listings, so the live
   // landing has no listing row at all rather than made-up ones.

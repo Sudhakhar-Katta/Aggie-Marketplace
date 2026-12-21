@@ -13,6 +13,7 @@ import { GoogleSignIn } from "./google-sign-in";
 import { FurnitureGrid, PriceTag, TilePhoto, Wordmark } from "./ui";
 import { cleanedPhoto } from "@/lib/photos";
 import { PreferenceDiscovery } from "./preference-discovery";
+import { useLaunch } from "./launch";
 import { useUrlParams } from "./url-params";
 
 const GUIDELINES = [
@@ -74,13 +75,15 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
     Math.max(INTENT, firstUnfinishedStep(onboarding ?? defaultOnboarding, { signedIn: true, member: true })));
 
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // Before launch (early sellers mode) there are no other students' pieces to compare or pick from.
+  const { closed, day } = useLaunch();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const buildHref = (n: number) => `/welcome?step=${n}${edit ? "&edit=1" : ""}`;
   const goStep = (n: number, replace = false) => (replace ? router.replace(buildHref(n)) : router.push(buildHref(n)));
   const marked = (id: SkippableStep, how: "skipped" | "answered") => recordStep(onboarding?.skippedSteps ?? [], id, how);
-  const pairs = step === SETUP && !edit && searchParams.get("pairs") === "1";
+  const pairs = step === SETUP && !edit && !closed && searchParams.get("pairs") === "1";
   const done = step === GUIDELINES_STEP && onboarding?.completedAt != null;
   const home = demo || member;
   const shell = { step, edit, home, done };
@@ -111,9 +114,14 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
     if (!demo && !loading && member) return <OnboardingShell {...shell}><h1 ref={headingRef} tabIndex={-1}>Picking up where you left off</h1><p role="status">Loading…</p></OnboardingShell>;
     return (
       <OnboardingShell {...shell}>
-        <h1 ref={headingRef} tabIndex={-1}>Furniture from UC Davis students who are moving out.</h1>
-        <p>Browse pieces near campus, message the seller, and pick it up yourself. Setting up takes about a minute.</p>
-        {welcomeTiles(listings).length === 4 && <ul className="onboarding-tiles" aria-hidden="true">{welcomeTiles(listings).map(item => <li key={item.id}><TilePhoto listing={item} sizes="45vw" label={false} /><PriceTag price={item.price} className="card-price" /></li>)}</ul>}
+        {closed ? <>
+          <h1 ref={headingRef} tabIndex={-1}>List your furniture now. Browsing opens {day}.</h1>
+          <p>Selling opens early, so there&rsquo;s plenty to buy on day one. Setting up takes about a minute.</p>
+        </> : <>
+          <h1 ref={headingRef} tabIndex={-1}>Furniture from UC Davis students who are moving out.</h1>
+          <p>Browse pieces near campus, message the seller, and pick it up yourself. Setting up takes about a minute.</p>
+        </>}
+        {!closed && welcomeTiles(listings).length === 4 && <ul className="onboarding-tiles" aria-hidden="true">{welcomeTiles(listings).map(item => <li key={item.id}><TilePhoto listing={item} sizes="45vw" label={false} /><PriceTag price={item.price} className="card-price" /></li>)}</ul>}
         <dl className="onboarding-values">
           <div><dt>UC Davis Google sign-in only</dt><dd>Every account belongs to a student. No new password.</dd></div>
           <div><dt>Pickup around Davis</dt><dd>No shipping, no couriers.</dd></div>
@@ -155,7 +163,7 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   // Step 4 — Your setup
   if (step === SETUP) {
     return <OnboardingShell {...shell}><SetupStep onboarding={onboarding} busy={busy} setError={setError} error={error}
-      onContinue={async setup => { setBusy(true); try { await saveOnboarding({ ...setup, skippedSteps: marked("setup", "answered") }); edit ? router.push("/profile") : router.push(`/welcome?step=${SETUP}&pairs=1`); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
+      onContinue={async setup => { setBusy(true); try { await saveOnboarding({ ...setup, skippedSteps: marked("setup", "answered") }); edit ? router.push("/profile") : closed ? goStep(GUIDELINES_STEP) : router.push(`/welcome?step=${SETUP}&pairs=1`); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
       onSkip={async () => { setBusy(true); try { await saveOnboarding({ skippedSteps: marked("setup", "skipped") }); edit ? router.push("/profile") : goStep(GUIDELINES_STEP); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
       back={back(INTENT)} headingRef={headingRef} /></OnboardingShell>;
   }
@@ -319,6 +327,7 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
   const [agreed, setAgreed] = useState(false);
   const done = onboarding?.completedAt != null;
   const intent = onboarding?.intent ?? "both";
+  const { closed, day } = useLaunch();
 
   const picks = useMemo(() => {
     const available = listings.filter(l => !blocked.includes(l.ownerId));
@@ -331,12 +340,13 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
   }, [listings, blocked, onboarding]);
 
   if (done) {
-    const showBuy = intent === "buy" || intent === "both";
-    const showSell = intent === "sell" || intent === "both";
+    const showBuy = !closed && (intent === "buy" || intent === "both");
+    // Before launch, selling is the one thing to do, whatever the student came for.
+    const showSell = closed || intent === "sell" || intent === "both";
     return (
       <>
         <h1 ref={headingRef} tabIndex={-1}>You&rsquo;re all set.</h1>
-        <p>Welcome to Aggie Marketplace. Here&rsquo;s a good place to start.</p>
+        <p>{closed ? <>Welcome to Aggie Marketplace. Browsing opens {day}; until then, selling is open early.</> : <>Welcome to Aggie Marketplace. Here&rsquo;s a good place to start.</>}</p>
         {showBuy && <div className="onboarding-picks">
           <h2>Your picks</h2>
           {picks.length ? picks.map(group => <div key={group.category} className="onboarding-pick-group">{group.category !== "All furniture" && <h3>{group.category}</h3>}<FurnitureGrid listings={group.items} /></div>) : <p className="onboarding-note">No matches for your setup yet. Browse everything to get started.</p>}
@@ -344,11 +354,11 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
         </div>}
         {showSell && <div className="onboarding-picks">
           <h2>List your first item</h2>
-          <p>Pass a piece on to the next Aggie. It takes a couple of minutes.</p>
+          <p>{closed ? <>List it now and it&rsquo;s waiting for buyers on {day}. It takes a couple of minutes.</> : <>Pass a piece on to the next Aggie. It takes a couple of minutes.</>}</p>
           <div className="onboarding-actions is-inline"><Link href="/sell" className="button primary">List an item</Link></div>
         </div>}
         <div className="onboarding-actions is-inline"><Link href="/dashboard" className="button">Go to your dashboard</Link></div>
-        {!showBuy && !showSell ? null : <p className="onboarding-browse"><Link href="/browse" className="text-link">Go to Browse</Link></p>}
+        {closed || (!showBuy && !showSell) ? null : <p className="onboarding-browse"><Link href="/browse" className="text-link">Go to Browse</Link></p>}
       </>
     );
   }
