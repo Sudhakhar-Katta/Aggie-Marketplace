@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
-import { ref, uploadBytes, getBytes, deleteObject } from "firebase/storage";
+import { collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
+import { ref, uploadBytes, getBytes, getDownloadURL, listAll, deleteObject } from "firebase/storage";
 import { commitPurchaseAction } from "../src/lib/purchase-confirmation.ts";
 import { hasUcDavisAccess } from "../src/lib/access.ts";
 
@@ -14,7 +14,10 @@ const markedToken = { firebase: { sign_in_provider: "custom", identities: {} }, 
 const student = uid => env.authenticatedContext(uid, markedToken);
 // `emulators:exec` sets these; the defaults match firebase.json.
 const hostPort = (value, port) => { const [host, p] = (value || `127.0.0.1:${port}`).split(":"); return { host, port: Number(p) }; };
-const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 20 × 30 in", imageUrls: ["/photo.jpg"], status: "available", createdAt: 1, hidden: false, reportCount: 0 };
+// A photo link as getDownloadURL returns it for a file in this seller's own folder.
+const photoUrl = (uid, { origin = "https://firebasestorage.googleapis.com", bucket = "aggie-furniture-plus.firebasestorage.app", id = crypto.randomUUID() } = {}) =>
+  `${origin}/v0/b/${bucket}/o/listings%2F${uid}%2Fdesk%2F${id}?alt=media&token=${crypto.randomUUID()}`;
+const listing = { ownerId: "seller", ownerName: "Seller", title: "Solid wood study desk", description: "A sturdy desk with plenty of room for studying.", price: 25, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 20 × 30 in", imageUrls: [photoUrl("seller")], status: "available", createdAt: 1, hidden: false, reportCount: 0 };
 const conversation = { listingId: "desk", listingTitle: listing.title, buyerId: "buyer", sellerId: "seller", participantIds: ["buyer", "seller"], buyerName: "Buyer", sellerName: "Seller", requestStatus: "none", createdAt: 1 };
 async function seedAccepted(extra = {}) {
   await env.withSecurityRulesDisabled(async context => {
@@ -90,6 +93,17 @@ test("the shared TypeScript check gives the same answer as the rules for every t
   assert.equal(hasUcDavisAccess(undefined), false);
 });
 
+test("launch emails, invites and usage counts are server-only", async () => {
+  await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), "admins/moderator"), { createdAt: 1 }); });
+  for (const name of ["launchSignups", "launchSignupLimits", "inviteCodes", "earlyAccess", "earlyAccessAttempts", "aiUsage", "priceUsage", "anythingElse"]) {
+    await env.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), name, "buyer"), { email: "buyer@ucdavis.edu" }); });
+    for (const db of [student("buyer").firestore(), student("moderator").firestore(), env.unauthenticatedContext().firestore()]) {
+      await assertFails(getDoc(doc(db, name, "buyer")));
+      await assertFails(getDocs(collection(db, name)));
+      await assertFails(setDoc(doc(db, name, "buyer"), { email: "x@ucdavis.edu" }));
+    }
+  }
+});
 test("lookup records (googleAccounts) can't be read or written by anyone but the server", async () => {
   await env.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), "googleAccounts/1234567890"), { uid: "buyer", email: "buyer@ucdavis.edu", createdAt: 1 });
@@ -135,6 +149,51 @@ test("only the owner can create and edit valid listings; ownership is immutable"
   await assertFails(updateDoc(doc(seller, "listings/desk"), { ownerId: "buyer" }));
   await assertFails(updateDoc(doc(seller, "listings/desk"), { area: "123 private address" }));
   await assertFails(updateDoc(doc(seller, "listings/desk"), { privateEmail: "leak@ucdavis.edu" }));
+});
+test("students can't give themselves another role, a verified mark, or someone else's listing", async () => {
+  const seller = student("seller").firestore(); const buyer = student("buyer").firestore();
+  for (const extra of [{ isAdmin: true }, { verified: true }, { role: "admin" }]) {
+    await assertFails(setDoc(doc(seller, "listings/new"), { ...listing, ...extra }));
+    await assertFails(updateDoc(doc(seller, "listings/desk"), extra));
+    await assertFails(setDoc(doc(seller, "users/seller"), extra));
+  }
+  for (const change of [{ ownerId: "buyer" }, { ownerName: "Someone else" }, { hidden: true }, { reportCount: 5 }, { createdAt: 9 }]) await assertFails(updateDoc(doc(seller, "listings/desk"), change));
+  await assertFails(updateDoc(doc(buyer, "listings/desk"), { ownerId: "buyer" }));
+  await assertFails(deleteDoc(doc(buyer, "listings/desk")));
+  await assertFails(setDoc(doc(buyer, "admins/buyer"), { createdAt: 1 }));
+  await assertFails(setDoc(doc(buyer, "users/seller"), { intent: "both" }));
+  await assertFails(getDoc(doc(buyer, "users/seller")));
+});
+test("listing photos must be the seller's own uploads", async () => {
+  const seller = student("seller").firestore();
+  const save = imageUrls => setDoc(doc(seller, "listings/new"), { ...listing, imageUrls });
+  const own = photoUrl("seller");
+  await assertSucceeds(save([own]));
+  await assertSucceeds(save([1, 2, 3, 4].map(() => photoUrl("seller"))));
+  const bad = [
+    "https://tracker.example/pixel.png", "/images/desk.png", "javascript:alert(1)", "data:image/png;base64,AAAA",
+    photoUrl("buyer"), photoUrl("sellerx"), photoUrl("seller", { bucket: "someone-else.firebasestorage.app" }), photoUrl("seller", { origin: "https://firebasestorage.googleapis.com.evil.example" }),
+    photoUrl("seller", { origin: "http://firebasestorage.googleapis.com" }), `https://evil.example/?${own}`, `${own}#x`, `${own}\nhttps://evil.example`,
+  ];
+  for (const url of bad) {
+    await assertFails(setDoc(doc(seller, "listings/bad"), { ...listing, imageUrls: [url] }));
+    for (const imageUrls of [[own, url], [own, own, url], [own, own, own, url]]) await assertFails(updateDoc(doc(seller, "listings/desk"), { imageUrls }));
+  }
+  await assertSucceeds(updateDoc(doc(seller, "listings/desk"), { imageUrls: [own, photoUrl("seller")] }));
+  // Demo listings use the site's own pictures. Their other fields can still be edited.
+  await seedListing({ ...listing, imageUrls: ["/images/desk.png"] });
+  await assertSucceeds(setDoc(doc(seller, "listings/desk"), { ...listing, imageUrls: ["/images/desk.png"], price: 5 }));
+});
+test("a photo uploaded the way the app does it can be used in a listing", async () => {
+  const seller = student("seller");
+  const image = ref(seller.storage(), `listings/seller/uploaded/${crypto.randomUUID()}`);
+  await uploadBytes(image, png, { contentType: "image/jpeg" });
+  // The emulator's own link, with only the address and bucket swapped for the ones the app uses (tests may run on other ports).
+  const link = new URL(await getDownloadURL(image));
+  const path = link.href.slice(link.href.indexOf("/o/"));
+  for (const base of ["https://firebasestorage.googleapis.com/v0/b/aggie-furniture-plus.firebasestorage.app", "http://127.0.0.1:9199/v0/b/demo-aggie-furniture-plus.appspot.com"]) {
+    await assertSucceeds(setDoc(doc(seller.firestore(), "listings", crypto.randomUUID()), { ...listing, imageUrls: [base + path] }));
+  }
 });
 const seedListing = data => env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "listings/desk"), data));
 const flagged = { ...listing, conditionSource: "ai-estimate" };
@@ -322,6 +381,12 @@ test("messages are participant-only and cannot forge the sender", async () => {
   await assertFails(setDoc(doc(buyer, "conversations/desk_buyer/messages/spoof"), { senderId: "seller", text: "A forged message", createdAt: 1, sentAt: serverTimestamp() }));
   await assertFails(getDoc(doc(stranger, "conversations/desk_buyer")));
   await assertFails(getDocs(collection(stranger, "conversations/desk_buyer/messages")));
+  await assertFails(getDoc(doc(stranger, "conversations/desk_buyer/messages/hello")));
+  await assertFails(getDocs(collection(stranger, "conversations")));
+  await assertFails(getDocs(collectionGroup(stranger, "messages")));
+  await assertFails(setDoc(doc(stranger, "conversations/desk_buyer/messages/barge-in"), { senderId: "stranger", text: "Hello!", createdAt: 1, sentAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(buyer, "conversations/desk_buyer/messages/hello"), { senderId: "seller" }));
+  await assertSucceeds(getDocs(collection(student("seller").firestore(), "conversations/desk_buyer/messages")));
   await assertSucceeds(getDocs(query(collection(buyer, "conversations"), where("participantIds", "array-contains", "buyer"))));
 });
 test("new message ids are limited to 128 characters", async () => {
@@ -630,4 +695,6 @@ test("photo uploads enforce student ownership, size and content type", async () 
   await assertFails(uploadBytes(ref(seller, "listings/seller/desk/big"), new Uint8Array(5 * 1024 * 1024 + 1), { contentType: "image/png" }));
   await assertFails(getBytes(ref(env.unauthenticatedContext().storage(), "listings/seller/desk/photo")));
   await assertFails(deleteObject(ref(buyer, "listings/seller/desk/photo")));
+  await assertFails(listAll(ref(buyer, "listings"))); // folders can't be listed, so hidden listings' photos can't be found
+  await assertFails(listAll(ref(buyer, "listings/seller/desk")));
 });

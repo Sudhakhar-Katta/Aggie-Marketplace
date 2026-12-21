@@ -10,7 +10,8 @@ service firebase.storage {
         && request.auth.token.ucdavis == true;
     }
     match /listings/{uid}/{listingId}/{imageId} {
-      allow read: if student();
+      // Open one photo by its path, but not list folders: that would show every seller's photos, hidden listings included.
+      allow get: if student();
       allow create: if student() && request.auth.uid == uid
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
