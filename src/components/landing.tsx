@@ -69,7 +69,7 @@ export function Landing() {
             </nav>
             <div className="landing-cta">
               {/* In preview, starting onboarding from here is a fresh visitor: new preference id, new Compare pairs. */}
-              <Link href="/welcome" className="button primary" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Get started</Link>
+              <Link href="/welcome" className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Get started</Link>
               {demo ? <Link href="/browse" className="text-link">Browse without signing in</Link> : <Link href="/login" className="text-link">I already have an account</Link>}
             </div>
           </div>
@@ -80,13 +80,13 @@ export function Landing() {
 
       <div className="landing-wrap">
         {shown.length > 0 && <section className="landing-section" aria-labelledby="landing-listed-title">
-          <div className="section-head"><h2 id="landing-listed-title">Fresh <em>this week</em></h2><Link className="text-link" href="/browse">See all {listings.filter(item => item.status === "available").length}</Link></div>
+          <div className="section-head"><h2 id="landing-listed-title">Fresh this week</h2><Link className="text-link" href="/browse">See all {listings.filter(item => item.status === "available").length}</Link></div>
           <ul className="landing-strip">{shown.map(listing => <Tile key={listing.id} listing={listing} />)}</ul>
           <p className="field-help">Sample pieces in this preview.</p>
         </section>}
 
         <section className="landing-section" aria-labelledby="landing-rooms-title">
-          <div className="section-head"><h2 id="landing-rooms-title">Shop by <em>room</em></h2><Link className="text-link" href="/browse">All furniture</Link></div>
+          <div className="section-head"><h2 id="landing-rooms-title">Shop by room</h2><Link className="text-link" href="/browse">All furniture</Link></div>
           <ul className="landing-rooms">
             {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG drawings */}
             {rooms.map(room => <li key={room.category} className="landing-room"><Link href={categoryHref(room.category)}><img src={`/images/drawings/${room.drawing}.svg`} alt="" width={200} height={200} /><span>{room.category}<Icon name="chevron" size={18} /></span></Link></li>)}
@@ -96,13 +96,13 @@ export function Landing() {
 
       <section className="landing-facts" aria-label="What makes it different">
         <dl className="landing-wrap">
-          {facts.map(fact => <div key={fact.rest}><dt><em>{fact.lead}</em> {fact.rest}</dt><dd>{fact.copy}</dd></div>)}
+          {facts.map(fact => <div key={fact.rest}><dt>{fact.lead} {fact.rest}</dt><dd>{fact.copy}</dd></div>)}
         </dl>
       </section>
 
       <div className="landing-wrap">
         <section className="landing-section" id="how-it-works" aria-labelledby="landing-how">
-          <div className="section-head"><h2 id="landing-how">How it <em>works</em></h2></div>
+          <div className="section-head"><h2 id="landing-how">How it works</h2></div>
           <ol className="landing-step-list">
             {steps.map((step, index) => <li key={step.title} className="landing-step">
               <span className="step-number">{index + 1}</span>
@@ -113,7 +113,7 @@ export function Landing() {
 
         <section className="landing-sell" aria-labelledby="landing-sell-title">
           <div className="landing-sell-copy">
-            <h2 id="landing-sell-title">Moving <em>out?</em> List it in a couple of minutes.</h2>
+            <h2 id="landing-sell-title">Moving out? List it in a couple of minutes.</h2>
             <p>Take a photo where it stands, add a price and the part of town. Other students message you in the app.</p>
             <Link href={demo ? "/sell" : "/welcome"} className="button primary">Sell an item</Link>
           </div>

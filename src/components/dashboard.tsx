@@ -81,10 +81,10 @@ export function Dashboard() {
 
   const picksCard = (
     <section className="dashboard-card dashboard-picks" aria-labelledby="dash-picks">
-      {head("dash-picks", <>Picks <em>for you</em></>, <Link className="text-link" href="/browse">See all</Link>)}
+      {head("dash-picks", "Picks for you", <Link className="text-link" href="/browse">See all</Link>)}
       {loading ? <LoadingState label="Finding picks for you" count={4} />
         : picks.length ? <><FurnitureGrid listings={picks.slice(0, 4)} /><p className="field-help">Sharpen these by <Link className="text-link" href="/discover">comparing a few pairs in Discover</Link>.</p></>
-          : <EmptyState title="Nothing to show yet" action={<Link href="/browse" className="button primary">Browse furniture</Link>}>As new listings arrive, your best matches will appear here.</EmptyState>}
+          : <EmptyState title="Nothing to show yet" action={<Link href="/browse" className="text-link">Browse furniture</Link>}>As new listings arrive, your best matches will appear here.</EmptyState>}
     </section>
   );
 
@@ -103,7 +103,7 @@ export function Dashboard() {
             {action && <span className="dashboard-badge">Action needed</span>}
           </li>;
         })}
-      </ul> : <EmptyState title="You haven't listed anything yet" action={<Link href="/sell" className="button primary">Sell an item</Link>}>Moving out? A listing takes a couple of minutes.</EmptyState>}
+      </ul> : <EmptyState title="You haven't listed anything yet" action={<Link href="/sell" className="text-link">Sell an item</Link>}>Moving out? A listing takes a couple of minutes.</EmptyState>}
     </section>
   );
 
@@ -124,7 +124,7 @@ export function Dashboard() {
             {fresh && <span className="dashboard-badge" aria-label="Unread">New</span>}
           </li>;
         })}
-      </ul> : <EmptyState title="No messages yet" action={<Link href="/browse" className="button primary">Browse furniture</Link>}>Message a seller from any listing and the conversation shows up here.</EmptyState>}
+      </ul> : <EmptyState title="No messages yet" action={<Link href="/browse" className="text-link">Browse furniture</Link>}>Message a seller from any listing and the conversation shows up here.</EmptyState>}
     </section>
   );
 
@@ -132,7 +132,7 @@ export function Dashboard() {
     <section className="dashboard-card dashboard-saved" aria-labelledby="dash-saved">
       {head("dash-saved", <>Saved{saved.length > 0 && <span className="count" aria-label={`${saved.length} saved`}>{saved.length}</span>}</>, <Link className="text-link" href="/saved">See all</Link>)}
       {savedListings.length ? <FurnitureGrid listings={savedListings} />
-        : <EmptyState title="Nothing saved yet" action={<Link href="/browse" className="button primary">Browse furniture</Link>}>Tap Save on any listing to keep it here.</EmptyState>}
+        : <EmptyState title="Nothing saved yet" action={<Link href="/browse" className="text-link">Browse furniture</Link>}>Tap the heart on any listing to keep it here.</EmptyState>}
     </section>
   );
 

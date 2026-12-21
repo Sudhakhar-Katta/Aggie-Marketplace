@@ -12,7 +12,7 @@ import { useUrlParams } from "./url-params";
 
 // The condition is kept separately: new listings start without one.
 type Draft = Omit<ListingInput, "condition" | "conditionSource">;
-const initial: Draft = { title: "", description: "", price: 0, category: "Seating", area: "Central Davis", dimensions: "" };
+const initial: Draft = { title: "", description: "", price: NaN, category: "Seating", area: "Central Davis", dimensions: "" };
 /** Claude's answer for one set of photos. */
 type Answer = { result: Suggestions } | { error: string };
 /** How long publishing waits for the photo check. */

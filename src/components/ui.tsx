@@ -116,7 +116,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </div></header>
     {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
-    <footer className="site-footer"><div className="footer-brand"><Wordmark href={appChrome ? "/dashboard" : "/"} /><span>Furniture from students, <em>for</em> students. Not run by UC Davis.</span></div><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
+    <footer className="site-footer"><div className="footer-brand"><Wordmark href={appChrome ? "/dashboard" : "/"} /><span>Furniture from students, for students. Not run by UC Davis.</span></div><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
     {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
       {tabs.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Inbox" && unread > 0 && <><span className="count" aria-hidden="true">{unread}</span><span className="sr-only">, {unread} unread</span></>}</Link>)}
     </nav>}
@@ -129,18 +129,12 @@ export function FurniturePhoto({ src, title, className = "", eager = false, size
   useEffect(() => setSource(imageSource), [imageSource]);
   return <Image src={source} alt={title} width={800} height={1000} sizes={sizes} unoptimized={!source.startsWith("/images/")} className={className} loading={eager ? "eager" : "lazy"} onError={() => setSource("/images/furniture-placeholder.svg")} />;
 }
-/**
- * A listing's lead photo on its 4:5 ivory tile. A cleaned photo fills the tile; a seller photo sits whole on the
- * ivory and says so in a small label, so nobody mistakes it for a cleaned one.
- */
-export function TilePhoto({ listing, eager = false, sizes, label = true }: { listing: Pick<Listing, "imageUrls" | "title">; eager?: boolean; sizes?: string; label?: boolean }) {
-  const { demo } = useMarketplace();
+/** A listing's lead photo, filling its 4:5 tile (cropped to fit). The listing page shows every photo whole. */
+// `label` is accepted for older callers and ignored: tiles no longer carry a "Seller photo" label.
+export function TilePhoto({ listing, eager = false, sizes }: { listing: Pick<Listing, "imageUrls" | "title">; eager?: boolean; sizes?: string; label?: boolean }) {
   const photo = leadPhoto(listing);
-  // Until uploads get cleaned copies (the photo pipeline), every live photo is the seller's, so the label only
-  // means something in the preview, where cleaned and seller photos sit side by side.
   return <div className={`tile-photo is-${photo?.kind ?? "seller"}`}>
     <FurniturePhoto src={photo?.src} title={listing.title} eager={eager} sizes={sizes} />
-    {label && demo && photo?.kind === "seller" && <span className="photo-label">Seller photo</span>}
   </div>;
 }
 /** Price on the photo: a square black tag in the bottom-left corner. Free reads "Free". */
@@ -158,10 +152,10 @@ export function ListingCard({ listing }: { listing: Listing }) {
     <div className="card-image"><Link href={`/listings/${listing.id}`} tabIndex={-1} aria-hidden="true"><TilePhoto listing={listing} /></Link>
       <PriceTag price={listing.price} className="card-price" />
       {listing.status === "sold" && <span className="status-badge is-sold card-status">Sold</span>}
+      <button type="button" className={`save-button${isSaved ? " is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${listing.title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}><Icon name="heart" size={20} /></button>
     </div>
     <div className="card-copy">
-      <div className="card-title-row"><h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3>
-        <button type="button" className={`save-button ${isSaved ? "is-saved" : ""}`} aria-label={`${isSaved ? "Unsave" : "Save"} ${listing.title}`} aria-pressed={isSaved} onClick={() => toggleSave(listing.id).catch(error => notify(error.message))}>{isSaved ? "Saved" : "Save"}</button></div>
+      <h3><Link href={`/listings/${listing.id}`}>{listing.title}</Link></h3>
       <p className="card-meta"><ConditionBadge condition={listing.condition} className="is-inline" /><span className="card-area">{listing.area}</span></p>
       {listing.conditionSource && <p className="card-ai-note">{AI_CONDITION_NOTE}</p>}
     </div>
