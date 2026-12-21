@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Shell } from "@/components/ui";
 
-const CONTACT = "satyakatta11@gmail.com";
+const CONTACT = "ucdavisaggiemarketplace@gmail.com";
 
 export const metadata: Metadata = {
   title: "Guidelines and help",

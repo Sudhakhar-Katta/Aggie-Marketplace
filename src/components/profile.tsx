@@ -7,7 +7,7 @@ import { DEFAULT_NAME, useMarketplace } from "./marketplace-provider";
 import { FurniturePhoto, Shell } from "./ui";
 
 /** The same address the privacy policy and terms give for questions and data requests. */
-const CONTACT = "satyakatta11@gmail.com";
+const CONTACT = "ucdavisaggiemarketplace@gmail.com";
 
 /** Change the first name other students see. It's never taken from Google. */
 function NameForm() {
