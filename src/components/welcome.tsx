@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { areas, conditions, defaultShoppingFilters, matchesShoppingFilters, type Listing } from "@/lib/domain";
 import { comparisonConstraints, noConstraints } from "@/lib/preferences";
-import { budgetOptions, defaultOnboarding, firstUnfinishedStep, moveTimingLabels, moveTimings, onboardingCategories, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding } from "@/lib/onboarding";
-import { resolveAfterName } from "@/lib/routing";
+import { budgetOptions, defaultOnboarding, firstUnfinishedStep, moveTimingLabels, moveTimings, onboardingCategories, recordStep, STEP_COUNT, stepNumber, type Intent, type MoveTiming, type Onboarding, type SkippableStep } from "@/lib/onboarding";
+import { RESUME_SESSION_KEY, resolveAfterName } from "@/lib/routing";
+import { saveError } from "@/lib/auth-client";
 import { DEFAULT_NAME, useMarketplace } from "./marketplace-provider";
 import { GoogleSignIn } from "./google-sign-in";
 import { FurnitureGrid, PriceTag, TilePhoto, Wordmark } from "./ui";
@@ -23,14 +24,17 @@ const GUIDELINES = [
 ];
 
 // Module-scoped so a parent re-render (e.g. a form error) never remounts the step and clears inputs.
-function OnboardingShell({ step, edit, children }: { step: number; edit: boolean; children: React.ReactNode }) {
+function OnboardingShell({ step, edit, home = false, done = false, children }: { step: number; edit: boolean; home?: boolean; done?: boolean; children: React.ReactNode }) {
+  // "Finish later": members (and the preview visitor) go to their dashboard, and `/` won't send them straight back
+  // here this session; a signed-out visitor goes to the landing page.
+  const later = () => { if (home) try { sessionStorage.setItem(RESUME_SESSION_KEY, "1"); } catch { /* storage blocked: `/` may resume once */ } };
   return (
     <div className="onboarding">
       <div className="onboarding-bar">
-        <Wordmark href="/" />
-        <Link href="/" className="onboarding-finish">Finish later</Link>
+        <Wordmark href={home ? "/dashboard" : "/"} />
+        {!done && <Link href={home ? "/dashboard" : "/"} className="onboarding-finish" onClick={later}>Finish later</Link>}
       </div>
-      {step > 1 && <div className="onboarding-progress">
+      {step > 1 && !done && <div className="onboarding-progress">
         <p>{edit ? "Editing your setup" : `Step ${step} of ${STEP_COUNT}`}</p>
         {!edit && <div className="onboarding-track" aria-hidden="true">{Array.from({ length: STEP_COUNT }, (_, i) => <span key={i} className={i < step ? "is-done" : undefined} />)}</div>}
       </div>}
@@ -75,10 +79,17 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
 
   const buildHref = (n: number) => `/welcome?step=${n}${edit ? "&edit=1" : ""}`;
   const goStep = (n: number, replace = false) => (replace ? router.replace(buildHref(n)) : router.push(buildHref(n)));
-  const withSkip = (id: string) => [...new Set([...(onboarding?.skippedSteps ?? []), id])];
+  const marked = (id: SkippableStep, how: "skipped" | "answered") => recordStep(onboarding?.skippedSteps ?? [], id, how);
+  const pairs = step === SETUP && !edit && searchParams.get("pairs") === "1";
+  const done = step === GUIDELINES_STEP && onboarding?.completedAt != null;
+  const home = demo || member;
+  const shell = { step, edit, home, done };
+  // Where a member who opens step 1 picks up: the dashboard once finished, else the first unfinished step.
+  const resumeHref = onboarding?.completedAt != null ? "/dashboard"
+    : buildHref(Math.max(2, firstUnfinishedStep(onboarding ?? defaultOnboarding, { signedIn: true, member: true, named })));
 
-  // Move focus to the step heading whenever the step changes.
-  useEffect(() => { headingRef.current?.focus(); setError(""); }, [step]);
+  // Move focus to the new heading whenever the screen changes (a step, the pairs screen, or the finish screen).
+  useEffect(() => { headingRef.current?.focus(); setError(""); }, [step, pairs, done]);
 
   // Never trap a signed-out visitor on a post-account step; a named member skips the account step.
   // Waits for `loading`: sign-in state (and the saved setup) arrive after mount.
@@ -87,7 +98,9 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
     if (edit && !member) { router.replace("/profile"); return; }
     if (!edit && step > 2 && !member) router.replace(user ? buildHref(2) : buildHref(1));
     if (!edit && step === 2 && member && named) router.replace(afterName);
-  }, [demo, loading, edit, step, user, member, named, afterName]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A member never sees "Create account / I already have an account".
+    if (!edit && step === 1 && member) router.replace(resumeHref);
+  }, [demo, loading, edit, step, user, member, named, afterName, resumeHref]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = (n: number, label = "Back") => (
     <button type="button" className="text-link back-link" onClick={() => goStep(n)}>{label}</button>
@@ -95,8 +108,9 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
 
   // Step 1 — Welcome (signed-out)
   if (step === 1) {
+    if (!demo && !loading && member) return <OnboardingShell {...shell}><h1 ref={headingRef} tabIndex={-1}>Picking up where you left off</h1><p role="status">Loading…</p></OnboardingShell>;
     return (
-      <OnboardingShell step={step} edit={edit}>
+      <OnboardingShell {...shell}>
         <h1 ref={headingRef} tabIndex={-1}>Furniture from UC Davis students who are moving out.</h1>
         <p>Browse pieces near campus, message the seller, and pick it up yourself. Setting up takes about a minute.</p>
         {welcomeTiles(listings).length === 4 && <ul className="onboarding-tiles" aria-hidden="true">{welcomeTiles(listings).map(item => <li key={item.id}><TilePhoto listing={item} sizes="45vw" label={false} /><PriceTag price={item.price} className="card-price" /></li>)}</ul>}
@@ -116,39 +130,39 @@ function WelcomeSteps({ searchParams }: { searchParams: URLSearchParams }) {
   // Step 2 — UC Davis Google sign-in, then the first name (asked whenever the account has none, even from /login).
   if (step === 2) {
     // While loading, or while a named member is being sent on, show a status instead of the button.
-    if (!demo && (loading || (member && named))) return <OnboardingShell step={step} edit={edit}><h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1><p role="status">Loading…</p></OnboardingShell>;
+    if (!demo && (loading || (member && named))) return <OnboardingShell {...shell}><h1 ref={headingRef} tabIndex={-1}>Sign in with UC Davis Google</h1><p role="status">Loading…</p></OnboardingShell>;
     if (!demo && member && !named) {
-      return <OnboardingShell step={step} edit={edit}><NameStep headingRef={headingRef} onDone={() => router.replace(afterName)} /></OnboardingShell>;
+      return <OnboardingShell {...shell}><NameStep headingRef={headingRef} onDone={() => router.replace(afterName)} /></OnboardingShell>;
     }
-    return <OnboardingShell step={step} edit={edit}><SignInStep demo={demo} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
+    return <OnboardingShell {...shell}><SignInStep demo={demo} onPreviewContinue={() => goStep(INTENT)} back={back(1)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 3 — What brings you here?
   if (step === INTENT) {
-    return <OnboardingShell step={step} edit={edit}><IntentStep onboarding={onboarding} busy={busy} setBusy={setBusy} setError={setError}
-      onContinue={async (intent, moveTiming) => { setBusy(true); try { const partial: Partial<Onboarding> = { intent }; if (moveTiming) partial.moveTiming = moveTiming; await saveOnboarding(partial); edit ? router.push("/profile") : goStep(SETUP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
-      onSkip={async () => { setBusy(true); try { await saveOnboarding({ skippedSteps: withSkip("intent") }); edit ? router.push("/profile") : goStep(SETUP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
+    return <OnboardingShell {...shell}><IntentStep onboarding={onboarding} busy={busy} setBusy={setBusy} setError={setError}
+      onContinue={async (intent, moveTiming) => { setBusy(true); try { const partial: Partial<Onboarding> = { intent, skippedSteps: marked("intent", "answered") }; if (moveTiming) partial.moveTiming = moveTiming; await saveOnboarding(partial); edit ? router.push("/profile") : goStep(SETUP); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
+      onSkip={async () => { setBusy(true); try { await saveOnboarding({ skippedSteps: marked("intent", "skipped") }); edit ? router.push("/profile") : goStep(SETUP); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
       error={error} back={edit ? <Link href="/profile" className="text-link back-link">Back</Link> : back(2)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 4, second screen — same-category Compare pairs (optional), before the guidelines.
-  if (step === SETUP && !edit && searchParams.get("pairs") === "1") {
-    return <OnboardingShell step={step} edit={edit}><CompareStep onboarding={onboarding} headingRef={headingRef}
+  if (pairs) {
+    return <OnboardingShell {...shell}><CompareStep onboarding={onboarding} headingRef={headingRef}
       back={<button type="button" className="text-link back-link" onClick={() => goStep(SETUP)}>Back</button>}
       onDone={() => goStep(GUIDELINES_STEP)} /></OnboardingShell>;
   }
 
   // Step 4 — Your setup
   if (step === SETUP) {
-    return <OnboardingShell step={step} edit={edit}><SetupStep onboarding={onboarding} busy={busy} setError={setError} error={error}
-      onContinue={async setup => { setBusy(true); try { await saveOnboarding(setup); edit ? router.push("/profile") : router.push(`/welcome?step=${SETUP}&pairs=1`); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
-      onSkip={async () => { setBusy(true); try { await saveOnboarding({ skippedSteps: withSkip("setup") }); edit ? router.push("/profile") : goStep(GUIDELINES_STEP); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
+    return <OnboardingShell {...shell}><SetupStep onboarding={onboarding} busy={busy} setError={setError} error={error}
+      onContinue={async setup => { setBusy(true); try { await saveOnboarding({ ...setup, skippedSteps: marked("setup", "answered") }); edit ? router.push("/profile") : router.push(`/welcome?step=${SETUP}&pairs=1`); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
+      onSkip={async () => { setBusy(true); try { await saveOnboarding({ skippedSteps: marked("setup", "skipped") }); edit ? router.push("/profile") : goStep(GUIDELINES_STEP); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
       back={back(INTENT)} headingRef={headingRef} /></OnboardingShell>;
   }
 
   // Step 5 — Community guidelines + finish
-  return <OnboardingShell step={step} edit={edit}><GuidelinesStep onboarding={onboarding} listings={listings} blocked={blocked} busy={busy} error={error} setError={setError}
-    onFinish={async () => { setBusy(true); try { const now = Date.now(); await saveOnboarding({ guidelinesAcceptedAt: now, completedAt: now }); notify("You're all set. Welcome to Aggie Marketplace."); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}
+  return <OnboardingShell {...shell}><GuidelinesStep onboarding={onboarding} listings={listings} blocked={blocked} busy={busy} error={error} setError={setError}
+    onFinish={async () => { setBusy(true); try { const now = Date.now(); await saveOnboarding({ guidelinesAcceptedAt: now, completedAt: now }); notify("You're all set. Welcome to Aggie Marketplace."); } catch (e) { setError(saveError(e)); } finally { setBusy(false); } }}
     back={back(SETUP)} headingRef={headingRef} /></OnboardingShell>;
 }
 
@@ -181,7 +195,7 @@ function NameStep({ onDone, headingRef }: { onDone: () => void; headingRef: Reac
     if (!name.trim()) { setError("Enter a first name, or choose Skip."); return; }
     setBusy(true);
     try { await saveDisplayName(name); onDone(); }
-    catch (e) { setError((e as Error).message); setBusy(false); }
+    catch (e) { setError(saveError(e)); setBusy(false); }
   }
   return (
     <>
@@ -333,6 +347,7 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
           <p>Pass a piece on to the next Aggie. It takes a couple of minutes.</p>
           <div className="onboarding-actions is-inline"><Link href="/sell" className="button primary">List an item</Link></div>
         </div>}
+        <div className="onboarding-actions is-inline"><Link href="/dashboard" className="button">Go to your dashboard</Link></div>
         {!showBuy && !showSell ? null : <p className="onboarding-browse"><Link href="/browse" className="text-link">Go to Browse</Link></p>}
       </>
     );
@@ -344,8 +359,9 @@ function GuidelinesStep({ onboarding, listings, blocked, busy, error, setError, 
       <p>UC Davis Google sign-in keeps this a student community. It doesn&rsquo;t guarantee anyone&rsquo;s safety; these keep pickups smooth.</p>
       <ol className="onboarding-guidelines">{GUIDELINES.map(g => <li key={g}>{g}</li>)}</ol>
       <label className="onboarding-agree"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />I understand and agree to these community guidelines.</label>
+      {!agreed && <p id="guidelines-finish-hint" className="field-help">Tick &ldquo;I agree&rdquo; to finish.</p>}
       {error && <div role="alert" className="inline-error">{error}</div>}
-      <div className="onboarding-actions">{back}<button type="button" className="button primary" disabled={busy || !agreed} onClick={onFinish}>Finish</button></div>
+      <div className="onboarding-actions">{back}<button type="button" className="button primary" disabled={busy || !agreed} aria-describedby={agreed ? undefined : "guidelines-finish-hint"} onClick={onFinish}>Finish</button></div>
     </>
   );
 }

@@ -45,6 +45,8 @@ export function GoogleSignIn({ disabled = false, disabledAction, leading, action
   const [state, setState] = useState<"loading" | "ready" | "blocked">("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Bumped by "Try again" when Google's script was blocked, to run the loader again.
+  const [attempt, setAttempt] = useState(0);
 
   async function signIn(token: string) {
     await signInWithCustomToken(getFirebase().auth, token);
@@ -64,7 +66,7 @@ export function GoogleSignIn({ disabled = false, disabledAction, leading, action
       setState("ready");
     }).catch(() => { if (!cancelled) setState("blocked"); });
     return () => { cancelled = true; };
-  }, [disabled]);
+  }, [disabled, attempt]);
 
   if (disabled) {
     return <>
@@ -78,7 +80,8 @@ export function GoogleSignIn({ disabled = false, disabledAction, leading, action
     {googleClientId ? <>
       <div ref={buttonRef} className="google-button" aria-busy={state === "loading" || busy} />
       {state === "loading" && <p className="field-help" role="status">Loading Google sign-in…</p>}
-      {state === "blocked" && <div role="alert" className="inline-error">Google&rsquo;s sign-in didn&rsquo;t load. Turn off any ad or script blocker for this site, or open it in Safari or Chrome.</div>}
+      {state === "blocked" && <><div role="alert" className="inline-error">Google&rsquo;s sign-in didn&rsquo;t load. Turn off any ad or script blocker for this site, or open it in Safari or Chrome.</div>
+        <div className={actionsClassName}><button type="button" className="button" onClick={() => { setState("loading"); setAttempt(n => n + 1); }}>Try again</button></div></>}
       {busy && <p className="field-help" role="status" aria-live="polite">Signing you in…</p>}
     </> : <p className="info-note">UC Davis Google sign-in isn&rsquo;t set up on this server yet.</p>}
     {error && <div role="alert" className="inline-error">{error}</div>}

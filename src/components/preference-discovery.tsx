@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { type Listing } from '@/lib/domain';
 import { constraints, encode, initialState, learn, noConstraints, pairKey, pickPair, recommend, validateState, type Choice, type Constraints, type PreferenceState } from '@/lib/preferences';
 import { preferenceStorageKey, useMarketplace } from './marketplace-provider';
@@ -81,6 +82,8 @@ export function PreferenceDiscovery({ filters = noConstraints, onClearFilters, c
     finally { lock.current = false; setBusy(false); }
   }
   const comparison = result?.comparison;
+  // Launch day: nothing from other students at all, so "clear your filters" wouldn't help.
+  const nothingListed = !listings.some(item => item.status === 'available' && !item.hidden && item.ownerId !== uid && !blocked.includes(item.ownerId));
   return <section className="comparison-workspace" aria-label="Learn furniture preferences">
     {error && <div className="inline-error" role="alert">{error} Retry your original choice, or select Load another pair below.</div>}
     <div ref={region} tabIndex={0} role="region" aria-label="Compare furniture. Left arrow chooses A, right arrow chooses B, down arrow skips." aria-busy={busy} onKeyDown={e => { if (e.repeat || e.target !== e.currentTarget) return; const choice = e.key === 'ArrowLeft' ? 'selectedA' : e.key === 'ArrowRight' ? 'selectedB' : e.key === 'ArrowDown' ? 'skip' : null; if (choice) { e.preventDefault(); void choose(choice); } }}>
@@ -89,11 +92,12 @@ export function PreferenceDiscovery({ filters = noConstraints, onClearFilters, c
         {comparison.repeat && <p className="info-note comparison-repeat">You&rsquo;ve seen this pair before.</p>}
         <div className="preference-pair">{([comparison.a, comparison.b]).map((item, i) => <FurnitureCard eager key={`${comparison.id}-${item.id}`} item={item} side={i === 0 ? 'A' : 'B'} busy={busy} onPick={() => void choose(i === 0 ? 'selectedA' : 'selectedB')} />)}</div>
         <div className="comparison-footer"><button type="button" className="button" disabled={busy} onClick={e => { if (e.detail <= 1) void choose('skip'); }}>Neither</button><p>Skipping won’t change your preferences.</p></div>
-      </> : result && !busy && <EmptyState title="Not enough furniture matches your filters yet" action={onClearFilters ? <button type="button" className="button primary" onClick={onClearFilters}>Clear filters</button> : undefined}>Compare needs at least two available listings. Clear your filters to compare everything that&rsquo;s available.</EmptyState>}
+      </> : result && !busy && nothingListed ? <EmptyState title="Nothing listed yet." action={<Link href="/sell" className="button primary">Sell an item</Link>}>The marketplace is new. Moving out? Your listing could be the first one students see.</EmptyState>
+      : result && !busy && <EmptyState title="Not enough furniture matches your filters yet" action={onClearFilters ? <button type="button" className="button primary" onClick={onClearFilters}>Clear filters</button> : undefined}>Compare needs at least two available listings. Clear your filters to compare everything that&rsquo;s available.</EmptyState>}
     </div>
     <p className="preference-status" role="status" aria-live="polite">{comparison && <>{comparison.a.category === comparison.b.category ? comparison.a.category : `${comparison.a.category} vs ${comparison.b.category}`} &middot; </>}{busy ? 'Loading preferences…' : feedback} {result && `${result.state.interactionCount} comparisons learned.`}</p>
     {!compact && <button type="button" className="text-button" disabled={busy || (!!result && !comparison)} onClick={() => void load()}>Load another pair</button>}
     {demo && !compact && <p className="comparison-preview-note">Preview learning stays in this browser. Sign in to keep it on your account.</p>}
-    {result && !compact && <><header className="recommendation-heading"><h2>Your next finds</h2><p>{result.state.interactionCount ? 'Ranked using your comparisons, with exploration in upcoming pairs.' : 'A varied selection while you get started.'}</p></header><FurnitureGrid listings={result.recommendations} /></>}
+    {result && !compact && result.recommendations.length > 0 && <><header className="recommendation-heading"><h2>Your next finds</h2><p>{result.state.interactionCount ? 'Ranked using your comparisons, with exploration in upcoming pairs.' : 'A varied selection while you get started.'}</p></header><FurnitureGrid listings={result.recommendations} /></>}
   </section>;
 }

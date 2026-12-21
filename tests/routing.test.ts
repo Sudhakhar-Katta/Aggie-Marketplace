@@ -73,6 +73,15 @@ test("member, done", () => {
   assert.deepEqual(resolveAuthPage(v, "/sell"), { kind: "redirect", to: "/sell" });
 });
 
+test("a named member is never sent from a sign-in page to a sign-in page", () => {
+  const done = view({ signedIn: true, member: true, named: true, completed: true });
+  const unfinished = view({ signedIn: true, member: true, named: true });
+  for (const next of ["/login", "/login?next=/login", "/signup", "/welcome?step=2"]) {
+    assert.deepEqual(resolveAuthPage(done, next), { kind: "redirect", to: "/dashboard" });
+    assert.deepEqual(resolveAuthPage(unfinished, next), { kind: "redirect", to: "/welcome" });
+  }
+});
+
 test("preview, not done", () => {
   const v = view({ demo: true });
   assert.deepEqual(resolveHome(v, RESUME), { kind: "landing" });

@@ -10,7 +10,8 @@ import { afterReport, canTransition, checkMessage, MESSAGE_BURST, messageBurstNo
 import { applyPreviewPurchaseAction, restorePreviewConversation, updatePurchaseConfirmation } from "@/lib/purchase-confirmation";
 import { defaultOnboarding, normalizeOnboarding, type Onboarding } from "@/lib/onboarding";
 import { previewListings } from "@/lib/sample-data";
-import { storageSetupError } from "@/lib/storage-errors";
+import { friendlyStorageError } from "@/lib/storage-errors";
+import { listingPhoto } from "@/lib/listing-photo";
 import { hasUcDavisAccess } from "@/lib/access";
 import { disableGoogleAutoSelect } from "@/lib/google-identity";
 import type { TrustEventInput } from "@/lib/trust-events";
@@ -45,13 +46,20 @@ interface MarketplaceContextValue {
   admin: boolean; reports: Report[];
   moderateListing: (listing: Listing, action: ModerationAction) => Promise<void>;
   hideSellerListings: (ownerId: string) => Promise<number>;
+  /** Set when the public listings couldn't load (connected mode), so pages show an error instead of "nothing listed". */
+  listingsError: string;
+  /** Subscribes to the public listings again after a failure. */
+  retryListings: () => void;
+  /** Reads one listing that isn't in `listings` (which holds the newest 200). null when it's missing or not readable. */
+  fetchListing: (id: string) => Promise<Listing | null>;
   listings: Listing[]; saved: string[]; skipped: string[]; blocked: string[]; conversations: Conversation[];
   /** Read-only example chats for sold demo listings (members only; preview has none). Browse shows those listings, marked Sold. */
   demoExchanges: DemoExchange[];
   notice: string; notify: (message: string) => void;
   toggleSave: (id: string) => Promise<void>; skip: (id: string) => Promise<void>; resetSkipped: () => Promise<void>; unskip: (id: string) => Promise<void>;
   /** The form chooses a new listing's ID, so an AI estimate can be linked to it before it's saved. */
-  saveListing: (id: string, input: ListingInput, files: File[], existing?: Listing) => Promise<string>;
+  /** `onProgress(n, total)` is called as each photo starts uploading (connected mode). */
+  saveListing: (id: string, input: ListingInput, files: File[], existing?: Listing, onProgress?: (n: number, total: number) => void) => Promise<string>;
   deleteListing: (listing: Listing) => Promise<void>;
   startConversation: (listing: Listing) => Promise<string>;
   transitionRequest: (conversation: Conversation, next: RequestStatus) => Promise<void>;
@@ -92,6 +100,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [listings, setListings] = useState<Listing[]>(demo ? previewListings : []);
   const [ownListings, setOwnListings] = useState<Listing[]>([]);
   const [flaggedListings, setFlaggedListings] = useState<Listing[]>([]);
+  const [listingsError, setListingsError] = useState("");
+  const [listingsAttempt, setListingsAttempt] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   const [reports, setReports] = useState<Report[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
@@ -185,7 +195,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setUser(next); setMember(access); setDisplayName(next?.displayName?.trim() ?? ""); setLoading(false);
       if (!access) {
         setListings([]); setSaved([]); setSkipped([]); setBlocked([]); setConversations([]);
-        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null); setOnboardingUid(""); setDemoExchanges([]);
+        setOwnListings([]); setFlaggedListings([]); setIsAdmin(false); setReports([]); setOnboarding(null); setOnboardingUid(""); setDemoExchanges([]); setListingsError("");
       }
     }, () => { setLoading(false); notify("Unable to connect to student sign-in. Please try again."); });
   }, [demo, notify]);
@@ -205,10 +215,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setLoading(true);
     const fail = () => { setLoading(false); notify("Unable to load marketplace data. Check your connection and project access."); };
     const unsubscribers = [
-      // Firestore rules only allow browsing listings that are not hidden, so the query must say so.
-      onSnapshot(query(collection(db, "listings"), where("hidden", "==", false), orderBy("createdAt", "desc"), limit(200)), snapshot => {
-        setListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing)); setLoading(false);
-      }, fail),
       onSnapshot(query(collection(db, "listings"), where("ownerId", "==", user.uid)), snapshot => {
         setOwnListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing));
       }, fail),
@@ -223,6 +229,29 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     ];
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [demo, member, user, notify]);
+
+  // Public listings, in their own subscription so "Try again" can restart just this one after a failure.
+  useEffect(() => {
+    if (demo || !member || !user) return;
+    const { db } = getFirebase();
+    // Firestore rules only allow browsing listings that are not hidden, so the query must say so.
+    return onSnapshot(query(collection(db, "listings"), where("hidden", "==", false), orderBy("createdAt", "desc"), limit(200)), snapshot => {
+      setListings(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Listing)); setListingsError(""); setLoading(false);
+    }, () => { setListingsError("Couldn’t load furniture. Check your connection and try again."); setLoading(false); });
+  }, [demo, member, user, listingsAttempt]);
+  // The error stays up until the new subscription answers, so pages never flash "Nothing listed yet" in between.
+  const retryListings = useCallback(() => { notify("Trying again…"); setListingsAttempt(value => value + 1); }, [notify]);
+  const fetchListing = useCallback(async (id: string): Promise<Listing | null> => {
+    if (demo || !member) return null;
+    try {
+      const snapshot = await getDoc(doc(getFirebase().db, "listings", id));
+      return snapshot.exists() ? ({ ...snapshot.data(), id: snapshot.id }) as Listing : null;
+    } catch (error) {
+      // Hidden listings aren't readable by other students: that's "not here", not a load failure.
+      if ((error as { code?: string })?.code === "permission-denied") return null;
+      throw error;
+    }
+  }, [demo, member]);
 
   // Example chats for sold demo listings: about 20 small docs, read once per member. They're optional, so a failed
   // read (for example, before the rule that allows it is deployed) leaves Browse and listing pages as they were.
@@ -289,10 +318,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (demo) { persistDecision(saved, []); setSkipped([]); }
     else { await Promise.all(skipped.map(id => deleteDoc(doc(getFirebase().db, "users", uid, "skipped", id)))); setSkipped(current => current.filter(id => !skipped.includes(id))); }
   }
-  async function saveListing(id: string, input: ListingInput, files: File[], existing?: Listing) {
+  async function saveListing(id: string, input: ListingInput, picked: File[], existing?: Listing, onProgress?: (n: number, total: number) => void) {
     requireMember();
     const error = validateListing(input); if (error) throw new Error(error);
     if (existing && existing.ownerId !== uid) throw new Error("You can only edit your own listings.");
+    // Redraw every photo as a JPEG (max 2048px) right before upload: this removes EXIF/GPS data and shrinks phone photos.
+    // Photos the form already prepared when they were picked are passed through unchanged. The size limit applies to the copy.
+    const files: File[] = [];
+    for (const file of picked) files.push(await listingPhoto(file));
     const photoError = validatePhotos(files, Boolean(existing?.imageUrls.length)); if (photoError) throw new Error(photoError);
     let imageUrls = existing?.imageUrls ?? [];
     const uploaded: ReturnType<typeof ref>[] = [];
@@ -301,7 +334,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         if (demo) imageUrls = await Promise.all(files.map(previewImage));
         else {
           imageUrls = [];
-          for (const file of files) {
+          for (const [index, file] of files.entries()) {
+            onProgress?.(index + 1, files.length);
             const image = ref(getFirebase().storage, `listings/${uid}/${id}/${crypto.randomUUID()}`);
             await uploadBytes(image, file, { contentType: file.type }); uploaded.push(image);
             imageUrls.push(await getDownloadURL(image));
@@ -318,8 +352,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       return id;
     } catch (error) {
       await Promise.allSettled(uploaded.map(image => deleteObject(image)));
-      // A project without a Storage bucket gets a clear message instead of a raw Firebase error.
-      throw storageSetupError(error);
+      // A missing Storage bucket or a common upload failure gets a plain sentence instead of a raw Firebase error.
+      throw friendlyStorageError(error);
     }
   }
   async function deleteListing(listing: Listing) {
@@ -571,5 +605,5 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     rotatePreviewUser();
     notify("Preview reset. You're starting fresh as a new visitor.");
   }
-  return <Context.Provider value={{ demo, user, member, displayName, saveDisplayName, moderationError, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listings: allListings, saved, skipped, blocked, conversations, demoExchanges, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ demo, user, member, displayName, saveDisplayName, moderationError, uid, preferenceUid, resetPreview, restartPreviewOnboarding, loading: loading || (member && onboardingUid !== user?.uid), admin, reports, moderateListing, hideSellerListings, listingsError, retryListings, fetchListing, listings: allListings, saved, skipped, blocked, conversations, demoExchanges, unread, sendMessage, markRead, notice, notify, toggleSave, skip, unskip, resetSkipped, saveListing, deleteListing, startConversation, transitionRequest, confirmPurchase, recordTrust, block, report, onboarding, saveOnboarding, logOut }}>{children}</Context.Provider>;
 }

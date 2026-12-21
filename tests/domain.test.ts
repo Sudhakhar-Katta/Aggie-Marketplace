@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { afterReport, browseListings, canTransition, checkMessage, MESSAGE_BURST, sendFailureMessage, withinMessageBurst, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
+import { afterReport, browseListings, canTransition, checkMessage, MESSAGE_BURST, sendFailureMessage, withinMessageBurst, dayLabel, defaultFilters, defaultShoppingFilters, filterListings, filterPriceError, filtersFromQuery, filtersToQuery, groupByDay, isUnread, matchesShoppingFilters, previewText, quickReplies, shippingRulesPattern, priceLabel, resolveCondition, savedUnavailable, searchStem, sortConversations, unreadCount, validateListing, validatePhotos, withConditionSource, type Conversation, type Listing, type ListingInput } from "../src/lib/domain.ts";
 import { eligible, initialState, noConstraints, recommend, selectPair } from "../src/lib/preferences.ts";
 
 const input: ListingInput = { title: "Wood study desk", description: "A sturdy wood desk with a small scratch on the top.", price: 19.99, category: "Desks & tables", condition: "Good", area: "Central Davis", dimensions: "40 × 22 × 29 in" };
@@ -124,7 +124,7 @@ test("messages are grouped under Today, Yesterday and dated dividers", () => {
   assert.deepEqual(groups.map(group => [group.label, group.items.length]), [["Yesterday", 2], ["Today", 1]]);
 });
 test("quick replies are allowed messages", () => {
-  for (const reply of [...quickReplies.buyer, ...quickReplies.seller]) assert.equal(checkMessage(reply), null, reply);
+  for (const reply of [...quickReplies.buyer, ...quickReplies.seller, ...quickReplies.meetup]) assert.equal(checkMessage(reply), null, reply);
 });
 test("the AI condition flag is only saved when the seller chooses the AI estimate", () => {
   assert.equal(resolveCondition(""), null);
@@ -165,4 +165,69 @@ test("the burst limit allows 10 messages per chat in 30 seconds", () => {
   assert.equal(withinMessageBurst(nine, now), true);
   assert.equal(withinMessageBurst([...nine, now - 29_999], now), false);
   assert.equal(withinMessageBurst([...nine, now - 30_000], now), true); // The oldest has left the window.
+});
+
+// ---- Search ----
+const searchFixtures = [
+  fixture("lamp", { title: "Brass floor lamp", description: "Warm light for a reading corner.", category: "Lighting", area: "North Davis", condition: "Like new", dimensions: "60 in tall" }),
+  fixture("chair", { title: "Two dining chairs", description: "Solid oak, sold as a pair.", category: "Seating", area: "West Davis", condition: "Fair", dimensions: "18 x 18 x 34 in" }),
+  fixture("bench", { title: "Entryway bench", description: "Shoe storage underneath.", category: "Seating", area: "South Davis" }),
+  fixture("sofa", { title: "Grey sofa", description: "Three seats, washable covers.", category: "Seating", area: "Central Davis" }),
+  fixture("bookcase", { title: "Tall bookcase", description: "Five adjustable levels.", category: "Storage" }),
+  fixture("drawers", { title: "Chest of drawers", description: "Four deep drawers, a few scuffs.", category: "Storage" }),
+  fixture("desk", { title: "Wood study desk", description: "A sturdy desk with a small scratch.", category: "Desks & tables", price: 30 }),
+  fixture("table", { title: "Round coffee table", description: "Glass top, metal legs. Pairs well with a desk lamp.", category: "Desks & tables", price: 10 }),
+  fixture("side", { title: "Small side table", description: "Fits next to a bed.", category: "Desks & tables", price: 5 }),
+];
+const search = (text: string) => filterListings(searchFixtures, { ...defaultFilters, search: text }).map(item => item.id);
+test("search words match singular and plural forms", () => {
+  assert.equal(searchStem("lamps"), "lamp"); assert.equal(searchStem("benches"), "bench"); assert.equal(searchStem("shelves"), "shelf"); assert.equal(searchStem("glass"), "glass");
+  assert.deepEqual(search("lamps"), ["lamp", "table"]);
+  assert.ok(search("chair").includes("chair")); assert.ok(search("chairs").includes("chair"));
+  assert.deepEqual(search("benches"), ["bench"]);
+  assert.ok(search("tables").includes("side"));
+});
+test("search covers area, condition and dimensions", () => {
+  assert.deepEqual(search("north davis"), ["lamp"]);
+  assert.deepEqual(search("like new"), ["lamp"]);
+  assert.deepEqual(search("34 in"), ["chair"]);
+});
+test("search knows a few furniture synonyms", () => {
+  assert.deepEqual(search("couch"), ["sofa"]);
+  assert.deepEqual(search("bookshelf"), ["bookcase"]);
+  assert.deepEqual(search("shelves"), ["bookcase"]);
+  assert.deepEqual(search("dresser"), ["drawers"]);
+  assert.deepEqual(search("chest of drawers"), ["drawers"]);
+});
+test("a category name alone doesn't make a match unless nothing else does", () => {
+  // "desk" is in the desk's title and the coffee table's description, but the side table only has it in "Desks & tables".
+  assert.deepEqual(search("desk"), ["desk", "table"]);
+  // Nothing says "seating" in its own words, so the category counts.
+  assert.deepEqual(search("seating").sort(), ["bench", "chair", "sofa"]);
+});
+test("with a search, Recommended puts title matches first; other sorts are unchanged", () => {
+  // The coffee table is cheaper, but the desk has "desk" in its title.
+  assert.deepEqual(search("desk"), ["desk", "table"]);
+  assert.deepEqual(filterListings(searchFixtures, { ...defaultFilters, search: "desk", sort: "price-asc" }).map(item => item.id), ["table", "desk"]);
+});
+test("/saved lists saved reserved and sold listings separately, without hidden or blocked ones", () => {
+  const listings = [fixture("open", {}), fixture("reserved", { status: "reserved" }), fixture("sold", { status: "sold" }), fixture("demo-sold", { status: "sold" }),
+    fixture("hidden", { status: "sold", hidden: true }), fixture("blocked", { status: "sold", ownerId: "blocked-seller" }), fixture("unsaved", { status: "sold" })];
+  const options = { saved: ["open", "reserved", "sold", "demo-sold", "hidden", "blocked"], blocked: ["blocked-seller"], soldExamples: new Set(["demo-sold"]) };
+  assert.deepEqual(savedUnavailable(listings, defaultFilters, options).map(item => item.id), ["sold", "reserved"]);
+  assert.deepEqual(savedUnavailable(listings, { ...defaultFilters, search: "sofa" }, options), []);
+  assert.deepEqual(savedUnavailable(listings, { ...defaultFilters, category: "Seating" }, options), []);
+});
+test("Browse filters round-trip through the URL, and a cleared setup value stays cleared", () => {
+  const filters = { ...defaultFilters, search: "oak chair", category: "Seating", maxPrice: 40, condition: "Good", area: "North Davis", sort: "newest" as const };
+  assert.equal(filtersToQuery(defaultFilters), "");
+  assert.deepEqual(filtersFromQuery(filtersToQuery(filters)), filters);
+  const seed = { ...defaultFilters, maxPrice: 50, area: "West Davis" };
+  assert.equal(filtersToQuery(seed, seed), "");
+  const cleared = { ...seed, maxPrice: null, area: "" };
+  assert.equal(filtersToQuery(cleared, seed), "max=any&area=any");
+  assert.deepEqual(filtersFromQuery("max=any&area=any", seed), cleared);
+  assert.deepEqual(filtersFromQuery("q=lamp", seed), { ...seed, search: "lamp" });
+  assert.deepEqual(filtersFromQuery("category=Garage&max=-4&condition=Poor&area=Mars&sort=random"), defaultFilters);
+  assert.equal(filtersFromQuery("max=0").maxPrice, 0);
 });

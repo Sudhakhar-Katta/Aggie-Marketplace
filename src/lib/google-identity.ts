@@ -20,7 +20,7 @@ declare global {
 const SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 let loading: Promise<GoogleAccountsId> | null = null;
 
-/** Loads Google's script once per page. Rejects if it's blocked (ad blockers, some in-app browsers). */
+/** Loads Google's script once per page. Rejects if it's blocked (ad blockers, some in-app browsers); calling it again retries. */
 export function loadGoogleIdentity(): Promise<GoogleAccountsId> {
   if (typeof window === "undefined") return Promise.reject(new Error("Google sign-in runs in the browser."));
   if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
@@ -28,7 +28,7 @@ export function loadGoogleIdentity(): Promise<GoogleAccountsId> {
     const script = document.createElement("script");
     script.src = SCRIPT_SRC;
     script.async = true;
-    script.onload = () => { const id = window.google?.accounts?.id; if (id) resolve(id); else { loading = null; reject(new Error("blocked")); } };
+    script.onload = () => { const id = window.google?.accounts?.id; if (id) resolve(id); else { loading = null; script.remove(); reject(new Error("blocked")); } };
     script.onerror = () => { loading = null; script.remove(); reject(new Error("blocked")); };
     document.head.append(script);
   });
@@ -58,7 +58,7 @@ export function disableGoogleAutoSelect() {
 
 /** Friendly message for a failed exchange, by the route's status code. */
 export function exchangeErrorMessage(status: number, serverMessage?: string): string {
-  if (status === 403) return "Use your UC Davis Google account (@ucdavis.edu) to sign in.";
+  if (status === 403) return "That isn’t a UC Davis Google account. Choose your @ucdavis.edu account. You may need to pick “Use another account”.";
   if (status === 401) return "Google couldn't confirm that sign-in. Please try again.";
   if (status === 413 || status === 400) return "Something went wrong with that sign-in. Please try again.";
   return serverMessage || "Sign-in is unavailable right now. Please try again later.";

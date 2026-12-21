@@ -20,6 +20,9 @@ export interface AuthView {
   completed: boolean;
 }
 
+/** sessionStorage key: set once the `/` → `/welcome` resume has fired (or the student chose "Finish later"). */
+export const RESUME_SESSION_KEY = "aggie-onboarding-redirected";
+
 /** Step 2 of /welcome: the Google button, then the first name. */
 export const NAME_STEP = 2;
 
@@ -79,7 +82,8 @@ export function resolveAuthPage(v: AuthView, next?: string | null): PageResoluti
   if (!v.signedIn || !v.member) return { kind: "render" };
   // Ask for a first name whenever the account has none, even when the student came from /login.
   if (!v.named) return { kind: "redirect", to: nameStepPath(next) };
-  return { kind: "redirect", to: safeNext(next, v.completed ? "/dashboard" : "/welcome") };
+  // A sign-in page is never the destination (e.g. /login?next=/login), or the page would send the student to itself.
+  return { kind: "redirect", to: afterSignIn(next) || (v.completed ? "/dashboard" : "/welcome") };
 }
 
 /** After the name step (saved or skipped): `next`, else the dashboard or the next onboarding step. */

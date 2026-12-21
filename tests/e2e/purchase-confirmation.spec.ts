@@ -75,6 +75,8 @@ test("failed meetup pauses completion; matching cancellation votes release the r
   await seedExchange(page, "buyer");
   await page.getByLabel("Did the meetup fail?").selectOption("no-show");
   await page.getByRole("button", { name: "Report failed meetup" }).click();
+  await expect(page.getByText("This tells moderators Seller didn’t show up, and pauses completion.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Yes, report it" }).click();
   await expect(page.getByText("Completion paused:", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirm my part of the exchange" })).toHaveCount(0);
   await page.getByRole("button", { name: "Agree to cancel and release reservation" }).click();
@@ -98,7 +100,9 @@ test("failed meetup pauses completion; matching cancellation votes release the r
 
 test("partially confirmed exchanges cannot cancel and blocked students cannot confirm", async ({ page }) => {
   await seedExchange(page, "seller", true);
+  await page.getByLabel("Did the meetup fail?").selectOption("needs-rescheduling");
   await page.getByRole("button", { name: "Report failed meetup" }).click();
+  await page.getByRole("button", { name: "Yes, report it" }).click();
   await expect(page.getByRole("button", { name: "Agree to cancel and release reservation" })).toBeDisabled();
   await page.getByRole("button", { name: "Block", exact: true }).click();
   await expect(page.getByRole("button", { name: "Agree to resume exchange" })).toBeDisabled();

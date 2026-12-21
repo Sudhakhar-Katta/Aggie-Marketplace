@@ -20,6 +20,20 @@ export type MoveTiming = (typeof moveTimings)[number];
 export const skippableSteps = ["intent", "setup"] as const;
 export type SkippableStep = (typeof skippableSteps)[number];
 
+/**
+ * skippedSteps also records a step answered with Continue ("intent:answered"), so a resume never shows it again,
+ * even when every answer matches the defaults. At most four distinct ids, well inside the rules' limit of 6.
+ */
+export const answeredMarker = (id: SkippableStep) => `${id}:answered` as const;
+const stepMarkers: readonly string[] = skippableSteps.flatMap(id => [id, answeredMarker(id)]);
+
+/** skippedSteps after skipping or answering `id`: known ids only, deduplicated, never more than 6. */
+export function recordStep(skippedSteps: readonly string[], id: SkippableStep, how: "skipped" | "answered"): string[] {
+  const add = how === "skipped" ? id : answeredMarker(id);
+  const drop = how === "skipped" ? answeredMarker(id) : id;
+  return [...new Set([...skippedSteps, add])].filter(step => step !== drop && stepMarkers.includes(step)).slice(0, 6);
+}
+
 /** The five real categories (domain's first entry is the "All furniture" sentinel). */
 export const onboardingCategories = categories.slice(1) as readonly string[];
 
@@ -164,8 +178,9 @@ export function firstUnfinishedStep(onboarding: Onboarding, context: { signedIn:
   if (!context.signedIn) return stepNumber("welcome");
   if (!context.member || context.named === false) return stepNumber("account");
   if (onboarding.completedAt !== null || onboarding.guidelinesAcceptedAt > 0) return stepNumber("guidelines");
-  const setupDone = onboarding.skippedSteps.includes("setup") || isSetupTouched(onboarding);
-  const intentDone = onboarding.skippedSteps.includes("intent") || setupDone;
+  const marked = (id: SkippableStep) => onboarding.skippedSteps.includes(id) || onboarding.skippedSteps.includes(answeredMarker(id));
+  const setupDone = marked("setup") || isSetupTouched(onboarding);
+  const intentDone = marked("intent") || setupDone;
   if (!intentDone) return stepNumber("intent");
   if (!setupDone) return stepNumber("setup");
   return stepNumber("guidelines");

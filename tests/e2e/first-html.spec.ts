@@ -45,7 +45,7 @@ test('/login shows the sign-in page before JavaScript runs', async ({ page }) =>
 test('/welcome shows step 1 before JavaScript runs', async ({ page }) => {
   await page.goto('/welcome');
   await expect(page.getByText(/^Step \d of 5$/)).toHaveCount(0); // step 1 has no progress bar
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from other Aggies.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Furniture from UC Davis students who are moving out.');
   await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible();
 });
 
@@ -100,7 +100,7 @@ test.describe('before the app has loaded', () => {
 
     for (const url of ['/welcome?step=4', '/welcome?edit=1']) {
       await page.goto(url);
-      await expect(page.locator('h1')).toHaveText('Furniture from other Aggies.');
+      await expect(page.locator('h1')).toHaveText('Furniture from UC Davis students who are moving out.');
       await expect(page.locator('h1')).toBeHidden();
       await expect(page.getByRole('link', { name: 'Create account' })).toBeHidden();
     }

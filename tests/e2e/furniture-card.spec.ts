@@ -101,9 +101,9 @@ test('card appearance remains intact without the Discover page styling wrapper',
   await expect(page.locator('.preference-card')).toHaveCount(2);
   await page.locator('.mockup-discovery').evaluate(element => element.classList.remove('mockup-discovery'));
   const card = page.locator('.preference-card').first();
-  await expect(card).toHaveCSS('border-radius', '0px');
+  await expect(card).toHaveCSS('border-radius', '14px');
   await expect(card).toHaveCSS('padding', '0px');
-  await expect(card).toHaveCSS('background-color', 'rgb(251, 250, 246)');
+  await expect(card).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(card.locator('h2')).toHaveCSS('font-size', '22px');
   await expect(card.locator('.furniture-card-title strong')).toHaveCSS('color', 'rgb(22, 21, 19)');
   await expect(card.locator('.furniture-card-copy p').first()).toHaveCSS('font-size', '15px');

@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { claudePhoto } from "@/lib/claude-photo";
 import { areas, categories, conditions, resolveCondition, validateListing, validatePhotos, type Condition, type ConditionChoice, type Listing, type ListingInput } from "@/lib/domain";
+import { descriptionCount, listingFieldErrors, listingFields, type ListingField } from "@/lib/listing-fields";
+import { addPhotos, listingPhoto, makeCover, PHOTO_ACCEPT, tooManyPhotosMessage } from "@/lib/listing-photo";
 import { compareRating, featuresOff, fillEmpty, SUGGESTIONS_UNAVAILABLE, type SuggestedDetails, type Suggestions } from "@/lib/listing-suggestions";
 import { useMarketplace } from "./marketplace-provider";
 import { PriceGuide } from "./price-guide";
@@ -12,7 +14,36 @@ import { useUrlParams } from "./url-params";
 
 // The condition is kept separately: new listings start without one.
 type Draft = Omit<ListingInput, "condition" | "conditionSource">;
+// The price starts empty so the seller types one; 0 still means free. NaN stands for "not typed yet".
 const initial: Draft = { title: "", description: "", price: NaN, category: "Seating", area: "Central Davis", dimensions: "" };
+/** Unsaved text fields live in sessionStorage per listing ("new" for a new one), so a reload or a wrong tap doesn't lose them. */
+const draftKey = (id?: string) => `aggie-listing-draft-v1-${id ?? "new"}`;
+type SavedDraft = Partial<Draft>;
+function readDraft(key: string): SavedDraft | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(key) ?? "null") as Record<string, unknown> | null;
+    if (!raw || typeof raw !== "object") return null;
+    const draft: SavedDraft = {};
+    for (const field of ["title", "description", "dimensions"] as const) if (typeof raw[field] === "string") draft[field] = raw[field] as string;
+    if (raw.price === null || typeof raw.price === "number") draft.price = typeof raw.price === "number" ? raw.price : NaN;
+    if (categories.slice(1).includes(raw.category as Draft["category"])) draft.category = raw.category as Draft["category"];
+    if (areas.some(area => area === raw.area)) draft.area = raw.area as string;
+    return Object.keys(draft).length ? draft : null;
+  } catch { return null; }
+}
+function writeDraft(key: string, draft: SavedDraft | null) {
+  try { if (draft) sessionStorage.setItem(key, JSON.stringify(draft)); else sessionStorage.removeItem(key); } catch { /* Storage can be full or blocked; the draft just isn't kept. */ }
+}
+type FieldKey = ListingField | "photos" | "damage";
+const fieldOrder: FieldKey[] = ["photos", ...listingFields, "damage"];
+/** Accessible error wiring for one field: the message under it, aria-invalid and aria-describedby. */
+function fieldProps(key: FieldKey, errors: Partial<Record<FieldKey, string>>, help?: string) {
+  const describedBy = [help, errors[key] ? `listing-${key}-error` : ""].filter(Boolean).join(" ");
+  return { id: `listing-${key}`, "aria-invalid": errors[key] ? true : undefined, "aria-describedby": describedBy || undefined };
+}
+function FieldError({ name, errors }: { name: FieldKey; errors: Partial<Record<FieldKey, string>> }) {
+  return errors[name] ? <span className="inline-error field-error" id={`listing-${name}-error`}>{errors[name]}</span> : null;
+}
 /** Claude's answer for one set of photos. */
 type Answer = { result: Suggestions } | { error: string };
 /** How long publishing waits for the photo check. */
@@ -68,11 +99,20 @@ function ListingEditor({ existing }: { existing?: Listing }) {
   const { demo, user, saveListing, notify } = useMarketplace();
   /** AI estimates are saved for this ID, so a new listing needs one before it's published. */
   const [listingId] = useState(() => existing?.id ?? crypto.randomUUID());
-  const [input, setInput] = useState<Draft>(() => existing ? { title: existing.title, description: existing.description, price: existing.price, category: existing.category, area: existing.area, dimensions: existing.dimensions } : initial);
+  const key = draftKey(existing?.id);
+  const [baseline] = useState<Draft>(() => existing ? { title: existing.title, description: existing.description, price: existing.price, category: existing.category, area: existing.area, dimensions: existing.dimensions } : initial);
   const savedChoice: ConditionChoice = existing ? existing.conditionSource ?? existing.condition : "";
+  const [restored] = useState(() => readDraft(key));
+  const [input, setInput] = useState<Draft>(() => ({ ...baseline, ...restored }));
   const [choice, setChoice] = useState<ConditionChoice>(savedChoice);
+  const [showRestored, setShowRestored] = useState(Boolean(restored));
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
+  /** Problems with the last photos picked (unreadable, too many), naming each file. */
+  const [photoProblems, setPhotoProblems] = useState<string[]>([]);
+  const [preparing, setPreparing] = useState(0);
+  const [showErrors, setShowErrors] = useState(false);
+  const [progress, setProgress] = useState("");
   const [features, setFeatures] = useState(featuresOff);
   /** The latest usable result for the current photos. "Suggest again" keeps it until a new one arrives. */
   const [result, setResult] = useState<Suggestions>();
@@ -85,7 +125,8 @@ function ListingEditor({ existing }: { existing?: Listing }) {
   const [phase, setPhase] = useState<"editing" | "checking" | "saving">("editing");
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState(0);
-  const categoryChosen = useRef(Boolean(existing));
+  const categoryChosen = useRef(Boolean(existing || restored?.category));
+  const published = useRef(false);
   const submitting = useRef(false);
   const mounted = useRef(true);
   const latest = useRef(existing);
@@ -107,6 +148,17 @@ function ListingEditor({ existing }: { existing?: Listing }) {
     return () => { active = false; };
   }, [demo]);
   useEffect(() => { const urls = files.map(file => URL.createObjectURL(file)); setPreviews(urls); return () => urls.forEach(url => URL.revokeObjectURL(url)); }, [files]);
+  const textChanged = (Object.keys(baseline) as (keyof Draft)[]).some(field => !Object.is(input[field], baseline[field]));
+  const unsaved = textChanged || files.length > 0 || choice !== savedChoice;
+  useEffect(() => {
+    if (!published.current) writeDraft(key, textChanged ? input : null);
+  }, [key, input, textChanged]);
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => { if (published.current) return; event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
   // Once an item is reserved or sold, firestore.rules lock its condition and where the rating came from.
   const locked = Boolean(existing && existing.status !== "available");
   const flagged = existing?.conditionSource === "ai-estimate";
@@ -116,13 +168,36 @@ function ListingEditor({ existing }: { existing?: Listing }) {
   const canAsk = !locked && files.length > 0 && (features.details || features.condition);
   const looksWorse = !locked && choice !== "" && choice !== "ai-estimate" && rating !== undefined && compareRating(choice, rating) === "worse-than-stated";
   function update(values: Partial<Draft>) { setInput(current => ({ ...current, ...values })); }
-  function choosePhotos(next: File[]) {
-    setFiles(next);
+  /** New or removed photos mean Claude's answer no longer matches, so it's dropped and any running call is cancelled. */
+  function photosChanged() {
     stopAsking();
     checkDone.current = false;
     setResult(undefined); setAskError("");
     clearRating();
   }
+  /** Adds picked photos after the current ones (up to 4), redrawn as JPEGs. Problems name the file. */
+  async function choosePhotos(picked: File[]) {
+    if (!picked.length) return;
+    // Cancel straight away, so a call that's still preparing photos never sends the old set.
+    photosChanged();
+    const { kept, overflow } = addPhotos(files, picked);
+    const toAdd = kept.slice(files.length);
+    const problems = overflow.length ? [tooManyPhotosMessage(overflow.map(file => file.name))] : [];
+    setPreparing(count => count + 1);
+    const ready: File[] = [];
+    try {
+      for (const file of toAdd) {
+        try { ready.push(await listingPhoto(file)); }
+        catch (error) { problems.push((error as Error).message); }
+      }
+    } finally { if (mounted.current) setPreparing(count => count - 1); }
+    if (!mounted.current) return;
+    setPhotoProblems(problems);
+    if (ready.length) { setFiles(current => addPhotos(current, ready).kept); photosChanged(); }
+  }
+  function removePhoto(index: number) { setFiles(current => current.filter((_, i) => i !== index)); setPhotoProblems([]); photosChanged(); }
+  function coverPhoto(index: number) { setFiles(current => makeCover(current, index)); }
+  function discardDraft() { writeDraft(key, null); setInput(baseline); setShowRestored(false); }
   /** A new result or new photos mean the seller needs to choose again. */
   function clearRating() {
     setChoice(current => current === "ai-estimate" ? "" : current);
@@ -175,11 +250,17 @@ function ListingEditor({ existing }: { existing?: Listing }) {
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setError("");
+    if (preparing) return; // The button is disabled until picked photos are ready.
     if (locked && flagged && files.length) { setError("This item was reserved or sold while you were editing, so its photos can’t be changed. Reload the page to edit the other details."); return; }
     const condition = resolveCondition(locked ? savedChoice : choice, estimate);
-    if (!condition) { setError("Choose the item's condition."); return; }
+    // Find mistakes before making a paid call, and show each one under its field.
+    const first = fieldOrder.find(field => allErrors[field]);
+    if (first || !condition) {
+      setShowErrors(true);
+      if (first) requestAnimationFrame(() => document.getElementById(`listing-${first}`)?.focus());
+      return;
+    }
     const listing = { ...input, ...condition };
-    // Find mistakes before making a paid call.
     const problem = validateListing(listing) ?? validatePhotos(files, Boolean(existing?.imageUrls.length));
     if (problem) { setError(problem); return; }
     if (submitting.current) return;
@@ -194,42 +275,58 @@ function ListingEditor({ existing }: { existing?: Listing }) {
         return;
       }
       setPhase("saving");
-      const id = await saveListing(listingId, listing, files, latest.current);
+      const id = await saveListing(listingId, listing, files, latest.current, (n, total) => { if (mounted.current) setProgress(`Uploading photo ${n} of ${total}…`); });
+      published.current = true;
+      writeDraft(key, null);
       router.push(`/listings/${id}`);
     } catch (error) { setError((error as Error).message); }
-    finally { submitting.current = false; setPhase("editing"); }
+    finally { submitting.current = false; setPhase("editing"); setProgress(""); }
   }
+  const condition = resolveCondition(locked ? savedChoice : choice, estimate);
+  const allErrors: Partial<Record<FieldKey, string>> = {
+    photos: validatePhotos(files, Boolean(existing?.imageUrls.length)) ?? undefined,
+    ...listingFieldErrors({ ...input, condition: condition?.condition ?? null }),
+    damage: !locked && rating === "worse-than-fair" && !damageDescribed ? "Confirm that you’ve described all the damage." : undefined,
+  };
+  const errors = showErrors ? allErrors : {};
+  const shownPhotos = previews.length ? previews : existing?.imageUrls ?? [];
+  const photoCount = files.length;
   return <>
     {demo && <p className="info-note">Preview: this listing stays in this browser and isn't shown to other students.</p>}
-    <form className="sell-form" onSubmit={submit}>{error && <div className="inline-error" role="alert">{error}</div>}<fieldset className="sell-fieldset" disabled={phase !== "editing"}>
+    {showRestored && <div className="info-note sell-restored" role="status"><p>We kept the text you hadn’t saved yet. Photos and the condition need to be chosen again.</p><button type="button" className="text-button" onClick={discardDraft}>Start over</button></div>}
+    <form className="sell-form" noValidate onSubmit={submit}>{error && <div className="inline-error" role="alert">{error}</div>}{showErrors && Object.values(allErrors).some(Boolean) && <p className="inline-error" role="alert">Fix the highlighted fields below, then try again.</p>}
+      <p className="field-help">Every field is required.</p><fieldset className="sell-fieldset" disabled={phase !== "editing"}>
       <section className="form-panel sell-card" aria-labelledby="sell-photos"><div className="form-section-heading"><h2 id="sell-photos">Your photos</h2><p>Use your own photos of the actual piece. The first one leads in Browse and Discover, on the same ivory tile as every other listing.</p></div>
-        <label className="upload-zone" htmlFor="listing-photos"><input id="listing-photos" className="upload-input" type="file" accept="image/jpeg,image/png,image/webp" multiple required={!existing} disabled={locked && flagged} aria-label="Photos, up to 4" aria-describedby="listing-photos-help listing-photos-status" onChange={event => choosePhotos(Array.from(event.target.files ?? []))} />
-          <span className="upload-title">{files.length || existing ? "Replace photos" : "Add photos"}</span><span className="upload-help" id="listing-photos-help">Up to 4 JPG, PNG or WebP images, 5 MB each.</span></label>
-        <p className="upload-feedback" id="listing-photos-status" role="status">{files.length ? `${files.length} of 4 photos selected` : existing ? "Showing your current photos" : "No photos selected yet"}</p>
-        {(previews.length > 0 || (existing?.imageUrls.length ?? 0) > 0) && <div className="upload-preview">{(previews.length ? previews : existing?.imageUrls ?? []).map((url, i) => <figure key={url}><FurniturePhoto src={url} title={`Furniture photo ${i + 1}`} />{i === 0 && <figcaption>Cover</figcaption>}</figure>)}</div>}
+        <label className="upload-zone" htmlFor="listing-photos"><input id="listing-photos" className="upload-input" type="file" accept={PHOTO_ACCEPT} multiple required={!existing} disabled={(locked && flagged) || photoCount >= 4 || preparing > 0} aria-label="Photos, up to 4" aria-invalid={errors.photos ? true : undefined} aria-describedby={`listing-photos-help listing-photos-status${errors.photos ? " listing-photos-error" : ""}`} onChange={event => { const picked = Array.from(event.target.files ?? []); event.target.value = ""; void choosePhotos(picked); }} />
+          <span className="upload-title">{photoCount >= 4 ? "4 photos added" : photoCount ? "Add more photos" : existing ? "Replace photos" : "Add photos"}</span><span className="upload-help" id="listing-photos-help">Up to 4 photos (JPG, PNG, WebP or HEIC). We shrink them and remove location data before uploading.{existing && !photoCount ? " New photos replace your current ones." : ""}</span></label>
+        <p className="upload-feedback" id="listing-photos-status" role="status">{preparing ? "Preparing photos…" : photoCount ? `${photoCount} of 4 photos selected` : existing ? "Showing your current photos" : "No photos selected yet"}</p>
+        {photoProblems.length > 0 && <div className="inline-error" role="alert">{photoProblems.map((problem, i) => <p key={i}>{problem}</p>)}</div>}
+        <FieldError name="photos" errors={errors} />
+        {shownPhotos.length > 0 && <div className="upload-preview">{shownPhotos.map((url, i) => <figure key={url}><FurniturePhoto src={url} title={`Furniture photo ${i + 1}`} />{i === 0 && photoCount === 0 && <figcaption>Cover</figcaption>}
+          {photoCount > 0 && <div className="upload-preview-actions">{i === 0 && <span className="field-help">Cover</span>}{i > 0 && <button type="button" className="text-button" onClick={() => coverPhoto(i)} aria-label={`Make photo ${i + 1} the cover`}>Make cover</button>}<button type="button" className="text-button" onClick={() => removePhoto(i)} aria-label={`Remove photo ${i + 1}`}>Remove</button></div>}</figure>)}</div>}
         {canAsk && <div className="form-field full">
-          <div><button type="button" className="button" disabled={asking} onClick={() => void suggest()}>{asking ? "Looking at your photos…" : result || askError ? "Suggest again" : features.details ? "Suggest details" : "Get AI estimate"}</button></div>
+          <div><button type="button" className="button" disabled={asking || preparing > 0} onClick={() => void suggest()}>{asking ? "Looking at your photos…" : result || askError ? "Suggest again" : features.details ? "Suggest details" : "Get AI estimate"}</button></div>
           <small>This sends copies of these photos to Claude, Anthropic’s AI. You can change or ignore anything it suggests.{features.condition && " We save its condition rating, but only to confirm AI estimates."}</small>
           <div role="status">{asking ? <p>Claude is looking at your photos…</p> : askError && <p>{askError}{result && " The last result is still shown below."}</p>}{!asking && result && <SuggestionResult result={result} draft={input} onCopy={text => void copy(text)} onUse={details => { if (details.category) categoryChosen.current = true; update(details); }} />}</div>
         </div>}
       </section>
       <section className="form-panel sell-card" aria-labelledby="sell-details"><div className="form-section-heading"><h2 id="sell-details">The basics</h2></div><div className="form-grid">
-        <label className="form-field full">Listing title<input required minLength={5} maxLength={100} value={input.title} onChange={event => update({ title: event.target.value })} placeholder="e.g. Solid wood study desk" /></label>
-        <label className="form-field">Price ($)<input required type="number" inputMode="decimal" min="0" max="10000" step="0.01" value={Number.isNaN(input.price) ? "" : input.price} onChange={event => update({ price: event.target.value === "" ? NaN : Number(event.target.value) })} /><small>Enter 0 to give it away for free.</small></label>
-        <label className="form-field">Category<select value={input.category} onChange={event => { categoryChosen.current = true; update({ category: event.target.value as ListingInput["category"] }); }}>{categories.slice(1).map(category => <option key={category}>{category}</option>)}</select></label>
-        <label className="form-field full">Condition<select required disabled={locked} value={locked ? savedChoice : choice} onChange={event => setChoice(event.target.value as ConditionChoice)}><option value="">Choose a condition</option>{conditions.map(condition => <option key={condition}>{condition}</option>)}{estimate && <option value="ai-estimate">{files.length ? "Not sure, use AI estimate" : "Keep AI estimate"} ({estimate})</option>}</select>{!locked && choice === "ai-estimate" && <small>Buyers will see that this is an AI estimate and should confirm it with you.</small>}{canAsk && features.condition && !result && !asking && !askError && <small>Not sure? Tap “{features.details ? "Suggest details" : "Get AI estimate"}” for an AI estimate.</small>}{locked && <small>{flagged ? "The condition and photos can’t be changed after an item is reserved or sold." : "The condition can’t be changed after an item is reserved or sold."}</small>}</label>
+        <label className="form-field full">Listing title<input {...fieldProps("title", errors)} required minLength={5} maxLength={100} value={input.title} onChange={event => update({ title: event.target.value })} placeholder="e.g. Solid wood study desk" /><FieldError name="title" errors={errors} /></label>
+        <label className="form-field">Price ($)<input {...fieldProps("price", errors, "listing-price-help")} required type="number" inputMode="decimal" min="0" max="10000" step="0.01" value={Number.isNaN(input.price) ? "" : input.price} onChange={event => update({ price: event.target.value === "" ? NaN : Number(event.target.value) })} placeholder="e.g. 40" /><small id="listing-price-help">Enter 0 to give it away for free.</small><FieldError name="price" errors={errors} /></label>
+        <label className="form-field">Category<select {...fieldProps("category", errors)} value={input.category} onChange={event => { categoryChosen.current = true; update({ category: event.target.value as ListingInput["category"] }); }}>{categories.slice(1).map(category => <option key={category}>{category}</option>)}</select><FieldError name="category" errors={errors} /></label>
+        <label className="form-field full">Condition<select {...fieldProps("condition", errors)} required disabled={locked} value={locked ? savedChoice : choice} onChange={event => setChoice(event.target.value as ConditionChoice)}><option value="">Choose a condition</option>{conditions.map(condition => <option key={condition}>{condition}</option>)}{estimate && <option value="ai-estimate">{files.length ? "Not sure, use AI estimate" : "Keep AI estimate"} ({estimate})</option>}</select>{!locked && choice === "ai-estimate" && <small>Buyers will see that this is an AI estimate and should confirm it with you.</small>}{canAsk && features.condition && !result && !asking && !askError && <small>Not sure? Tap “{features.details ? "Suggest details" : "Get AI estimate"}” for an AI estimate.</small>}{locked && <small>{flagged ? "The condition and photos can’t be changed after an item is reserved or sold." : "The condition can’t be changed after an item is reserved or sold."}</small>}<FieldError name="condition" errors={errors} /></label>
       </div></section>
       <section className="form-panel sell-card" aria-labelledby="sell-pickup"><div className="form-section-heading"><h2 id="sell-pickup">Pickup and details</h2></div><div className="form-grid">
-        <label className="form-field">General pickup area<select value={input.area} onChange={event => update({ area: event.target.value })}>{areas.map(area => <option key={area}>{area}</option>)}</select><small>Keep your exact address private.</small></label>
-        <label className="form-field">Dimensions<input required maxLength={100} value={input.dimensions} onChange={event => update({ dimensions: event.target.value })} placeholder="W × D × H, with units" /><small>Helps a buyer know if it fits.</small></label>
-        <label className="form-field full">Tell us about it<textarea required minLength={20} maxLength={2000} rows={5} value={input.description} onChange={event => update({ description: event.target.value })} placeholder="Materials, wear, and anything a buyer should know…" /></label>
+        <label className="form-field">General pickup area<select {...fieldProps("area", errors, "listing-area-help")} value={input.area} onChange={event => update({ area: event.target.value })}>{areas.map(area => <option key={area}>{area}</option>)}</select><small id="listing-area-help">Keep your exact address private.</small><FieldError name="area" errors={errors} /></label>
+        <label className="form-field">Dimensions<input {...fieldProps("dimensions", errors, "listing-dimensions-help")} required maxLength={100} value={input.dimensions} onChange={event => update({ dimensions: event.target.value })} placeholder="W × D × H, with units" /><small id="listing-dimensions-help">Helps a buyer know if it fits.</small><FieldError name="dimensions" errors={errors} /></label>
+        <label className="form-field full">Tell us about it<textarea {...fieldProps("description", errors, "listing-description-count")} required minLength={20} maxLength={2000} rows={5} value={input.description} onChange={event => update({ description: event.target.value })} placeholder="Materials, wear, and anything a buyer should know…" /><small id="listing-description-count">At least 20 characters. {descriptionCount(input.description)}</small><FieldError name="description" errors={errors} /></label>
         <PriceGuide title={input.title} description={input.description} photo={files[0]} />
       </div></section>
     </fieldset>
     {canAsk && features.condition && !result && !asking && !askError && <div className="info-note"><p>When you publish or save, copies of these photos are sent to Claude, Anthropic’s AI, to check the condition. Other students can’t see the result. We save the rating, but only to confirm AI estimates.</p>
       <label className="onboarding-agree"><input type="checkbox" disabled={phase !== "editing"} checked={skipCheck} onChange={event => setSkipCheck(event.target.checked)} />Skip photo check</label></div>}
     {looksWorse && <div className="info-note" role="alert" tabIndex={-1} ref={warning}><p><strong>Only you can see this.</strong> You chose “{choice}”, but the photos look {rating === "worse-than-fair" ? "worse than Fair" : `more like “${rating}”`}.</p><ReasonList reasons={result?.condition?.reasons ?? []} /><p>You can change the condition, or publish with your rating.</p></div>}
-    {!locked && rating === "worse-than-fair" && <label className="onboarding-agree"><input type="checkbox" required disabled={phase !== "editing"} checked={damageDescribed} onChange={event => setDamageDescribed(event.target.checked)} />I’ve described all the damage in my listing.</label>}
-    <div className="form-actions sell-actions">{phase === "checking" && <button type="button" className="button" onClick={() => { setSkipCheck(true); skipNow.current(); }}>Skip photo check</button>}<Link href={existing ? `/listings/${existing.id}` : "/"} className="text-link">Cancel</Link><button className="button primary" disabled={phase !== "editing"} type="submit">{phase === "checking" ? "Checking photos…" : phase === "saving" ? "Saving…" : looksWorse && warnedChoice === choice ? existing ? "Save anyway" : "Publish anyway" : existing ? "Save changes" : demo ? "Create preview listing" : "Publish listing"}</button></div></form>
+    {!locked && rating === "worse-than-fair" && <><label className="onboarding-agree"><input type="checkbox" {...fieldProps("damage", errors)} required disabled={phase !== "editing"} checked={damageDescribed} onChange={event => setDamageDescribed(event.target.checked)} />I’ve described all the damage in my listing.</label><FieldError name="damage" errors={errors} /></>}
+    <div className="form-actions sell-actions">{phase === "checking" && <button type="button" className="button" onClick={() => { setSkipCheck(true); skipNow.current(); }}>Skip photo check</button>}<Link href={existing ? `/listings/${existing.id}` : "/dashboard"} className="text-link" onClick={() => writeDraft(key, null)}>Cancel</Link><span className="sr-only" role="status">{progress}</span><button className="button primary" disabled={phase !== "editing" || preparing > 0} type="submit">{phase === "checking" ? "Checking photos…" : phase === "saving" ? progress || "Saving…" : preparing ? "Preparing photos…" : looksWorse && warnedChoice === choice ? existing ? "Save anyway" : "Publish anyway" : existing ? "Save changes" : demo ? "Create preview listing" : "Publish listing"}</button></div></form>
   </>;
 }

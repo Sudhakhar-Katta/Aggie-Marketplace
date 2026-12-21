@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { resolveAuthPage, resolveDashboard, resolveHome, type AuthView } from "@/lib/routing";
+import { RESUME_SESSION_KEY as RESUME_KEY, resolveAuthPage, resolveDashboard, resolveHome, type AuthView } from "@/lib/routing";
 import { defaultOnboarding, firstUnfinishedStep } from "@/lib/onboarding";
 import { useMarketplace } from "./marketplace-provider";
 import { GoogleSignIn } from "./google-sign-in";
@@ -11,8 +11,6 @@ import { Dashboard } from "./dashboard";
 import { Landing } from "./landing";
 import { Icon, LoadingState, PendingView, Shell } from "./ui";
 import { useUrlParams } from "./url-params";
-
-const RESUME_KEY = "aggie-onboarding-redirected";
 
 function useView(): { view: AuthView; loading: boolean; demo: boolean; resumeStep: number } {
   const { demo, user, member, displayName, loading, onboarding } = useMarketplace();
@@ -72,7 +70,7 @@ export function DashboardGate() {
 }
 
 function PreviewNote() {
-  return <p className="info-note">Student sign-in is unavailable in this preview. Explore with sample furniture, or set up Firebase to sign in for real.</p>;
+  return <p className="info-note">Sign-in is off in this preview. You can still look around with sample furniture, and your changes stay in this browser.</p>;
 }
 
 /** `/login` — real sign-in; members are sent on to `next`/dashboard. */

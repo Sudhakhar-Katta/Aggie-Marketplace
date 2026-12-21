@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { comparisonConstraints, initialState, recommend, type PreferenceState } from "@/lib/preferences";
+import { comparisonConstraints, initialState, recommend, validateState, type PreferenceState } from "@/lib/preferences";
 import { defaultShoppingFilters, isUnread, previewText, priceLabel, sortConversations, type Conversation, type Listing } from "@/lib/domain";
 import { preferenceStorageKey, useMarketplace } from "./marketplace-provider";
 import { EmptyState, FurnitureGrid, LoadingState, Shell, TilePhoto } from "./ui";
@@ -44,15 +44,18 @@ export function Dashboard() {
   useEffect(() => {
     const active = ++generation.current;
     setLoading(true);
-    const pool = listings.filter(l => !blocked.includes(l.ownerId) && l.ownerId !== uid);
+    // Like the welcome finish screen: only the categories chosen in setup (all of them when none were chosen).
+    const chosen = onboarding?.categories ?? [];
+    const pool = listings.filter(l => !blocked.includes(l.ownerId) && l.ownerId !== uid && (!chosen.length || chosen.includes(l.category)));
     const shoppingFilters = { ...defaultShoppingFilters, maxPrice: onboarding?.maxPrice ?? null, condition: onboarding?.minCondition ?? "", area: onboarding?.area ?? "" };
+    const rank = (state: PreferenceState) => recommend(pool, uid, comparisonConstraints(shoppingFilters), state).slice(0, 8);
     const localPicks = () => {
       let state: PreferenceState = initialState();
       try {
         const raw = preferenceUid ? localStorage.getItem(preferenceStorageKey(preferenceUid)) : null;
         if (raw) { const parsed = JSON.parse(raw)?.state; if (parsed) state = parsed; }
       } catch { /* fall back to a fresh model */ }
-      try { return recommend(pool, uid, comparisonConstraints(shoppingFilters), state).slice(0, 8); }
+      try { return rank(state); }
       catch { return []; }
     };
     (async () => {
@@ -63,7 +66,10 @@ export function Dashboard() {
             body: JSON.stringify({ action: "next", constraints: comparisonConstraints(shoppingFilters) }) });
           const data = await response.json();
           if (!response.ok || !Array.isArray(data.recommendations)) throw new Error("unavailable");
-          if (active === generation.current) { setPicks((data.recommendations as Listing[]).slice(0, 8)); setLoading(false); }
+          // The server ranks one category at a time, so with several chosen, rank them here with the server's model.
+          let ranked = (data.recommendations as Listing[]).slice(0, 8);
+          if (chosen.length) { validateState(data.state); ranked = rank(data.state as PreferenceState); }
+          if (active === generation.current) { setPicks(ranked); setLoading(false); }
           return;
         } catch { /* fall back to the local ranker below */ }
       }
