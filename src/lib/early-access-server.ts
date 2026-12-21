@@ -32,6 +32,11 @@ export interface EarlyAccessDeps {
   store: EarlyAccessStore | null;
   /** Account IDs with early access from the hosting config (EARLY_ACCESS_UIDS), never matched by email. */
   allowlist?: ReadonlySet<string>;
+  /**
+   * Launch admins from the hosting config (EARLY_ACCESS_ADMIN_UIDS): like moderators for early access only. They see
+   * everything before launch and manage invites. This doesn't give Firestore moderator powers (admins/{uid} does).
+   */
+  adminlist?: ReadonlySet<string>;
   newCode(): string;
   now(): number;
   log?(line: string): void;
@@ -60,11 +65,13 @@ export async function handleEarlyAccess(request: Request, deps: EarlyAccessDeps)
   if (!hasUcDavisAccess(identity)) return fail("not-ucdavis-google", SIGN_IN_WITH_GOOGLE, 403);
   const { uid } = identity;
   const store = deps.store;
-  const listed = deps.allowlist?.has(uid) ?? false;
+  const launchAdmin = deps.adminlist?.has(uid) ?? false;
+  const listed = launchAdmin || (deps.allowlist?.has(uid) ?? false);
+  const isModerator = async () => launchAdmin || await store.isAdmin(uid);
 
   try {
     if (request.method === "GET") {
-      const [admin, access] = await Promise.all([store.isAdmin(uid), store.hasAccess(uid)]);
+      const [admin, access] = await Promise.all([isModerator(), store.hasAccess(uid)]);
       return reply({ access: admin || access || listed, admin });
     }
     const body = await readBody(request);
@@ -83,7 +90,7 @@ export async function handleEarlyAccess(request: Request, deps: EarlyAccessDeps)
     }
 
     // Everything else is for moderators.
-    if (!(await store.isAdmin(uid))) return fail("not-admin", "Only moderators can manage invites.", 403);
+    if (!(await isModerator())) return fail("not-admin", "Only moderators can manage invites.", 403);
     if (body.action === "list") return reply({ invites: await store.listInvites() });
     if (body.action === "create") {
       const valid = validateNewInvite(body);
