@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return <Shell><div className="page-container narrow-page">
     <header className="page-heading"><h1>Privacy policy</h1><p>What Aggie Marketplace saves, who can see it, and where it goes.</p></header>
-    <p className="info-note">Last updated December 2, 2026.</p>
+    <p className="info-note">Last updated December 20, 2026.</p>
     <section className="profile-panel">
       <h2>Signing in</h2>
       <p>You sign in with your UC Davis Google account. Google shows the sign-in button and sends you to UC Davis to sign in, so Google’s and UC Davis’s own policies cover that step. We never see your password.</p>
@@ -22,6 +22,7 @@ export default function PrivacyPage() {
 
       <h2>What we save</h2>
       <ul className="safety-list">
+        <li><strong>Launch email list:</strong> if you enter your UC Davis email on the coming soon page, we keep it and the date, only to email you when the site opens. Only our server can read it. To be taken off the list, email us.</li>
         <li><strong>Listings:</strong> title, description, price, category, condition, general pickup area, dimensions, up to four photos, status, and your first name and account ID.</li>
         <li><strong>Messages and requests:</strong> each message’s text and time, both first names, read times, the request status, pickup confirmations, and any failed-meetup report and how it was resolved.</li>
         <li><strong>Your setup:</strong> whether you’re buying or selling, move timing, categories, budget, pickup area, lowest condition, when you accepted the guidelines, and your setup progress.</li>

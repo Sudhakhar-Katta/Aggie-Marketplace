@@ -1,11 +1,13 @@
 "use client";
 import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMarketplace } from "./marketplace-provider";
 import { Icon, PendingView, PriceTag, Shell, TilePhoto } from "./ui";
 import { cleanedPhoto } from "@/lib/photos";
 import type { Listing } from "@/lib/domain";
 import { launchBigDate, launchConfig } from "@/lib/launch";
 import { Countdown, useLaunch } from "./launch";
+import { isUcDavisEmail, normalizeEmail, PREVIEW_SIGNUP_KEY, signupMessages } from "@/lib/launch-signup";
 
 /** Browse with one category picked (the `category` URL param takes the exact names from `categories`). */
 const categoryHref = (category: string) => `/browse?${new URLSearchParams({ category })}`;
@@ -78,6 +80,7 @@ function EarlyLanding() {
               <Link href={demo ? "/welcome" : "/login"} className="button primary has-arrow" onClick={() => { if (demo) restartPreviewOnboarding(); }}>Make your account</Link>
               <Link href="/invite" className="text-link">I have an invite</Link>
             </div>
+            <LaunchSignup day={day} />
           </div>
           <div className="landing-date">
             {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG drawing */}
@@ -120,6 +123,48 @@ function EarlyLanding() {
     </div>
     <PendingView />
   </Shell>;
+}
+
+/** "Email me when it opens": a UC Davis email, saved by /api/launch-signup. The preview keeps it in the browser. */
+function LaunchSignup({ day }: { day: string }) {
+  const { demo } = useMarketplace();
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (demo && localStorage.getItem(PREVIEW_SIGNUP_KEY)) { setStatus("saved"); setMessage(signupMessages.saved); }
+  }, [demo]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const clean = normalizeEmail(email);
+    if (!isUcDavisEmail(clean)) { setStatus("error"); setMessage(signupMessages.invalid); return; }
+    setStatus("saving");
+    if (demo) { localStorage.setItem(PREVIEW_SIGNUP_KEY, clean); setStatus("saved"); setMessage(signupMessages.saved); return; }
+    try {
+      const response = await fetch("/api/launch-signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: clean, website }) });
+      const body = await response.json().catch(() => null) as { result?: string; message?: string } | null;
+      if (response.ok && body?.result === "saved") { setStatus("saved"); setMessage(signupMessages.saved); return; }
+      setStatus("error"); setMessage(body?.message ?? signupMessages.unavailable);
+    } catch { setStatus("error"); setMessage(signupMessages.unavailable); }
+  }
+
+  if (status === "saved") return <p className="launch-signup-done" role="status"><Icon name="check" size={18} /> {message}</p>;
+  return <form className="launch-signup" onSubmit={submit} noValidate>
+    <label htmlFor="launch-email">Get an email when it opens on {day}</label>
+    <div className="landing-search launch-signup-box">
+      <input id="launch-email" name="email" type="email" inputMode="email" autoComplete="email" placeholder="aggie@ucdavis.edu"
+        value={email} onChange={event => { setEmail(event.target.value); if (status === "error") setStatus("idle"); }}
+        aria-invalid={status === "error"} aria-describedby={status === "error" ? "launch-email-error" : "launch-email-note"} maxLength={254} required />
+      <button type="submit" className="button primary" disabled={status === "saving"}>{status === "saving" ? "Saving…" : "Notify me"}</button>
+    </div>
+    {/* Hidden from people; bots that fill every field are ignored. */}
+    <input className="launch-signup-trap" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={website} onChange={event => setWebsite(event.target.value)} />
+    {status === "error"
+      ? <p id="launch-email-error" className="inline-error" role="alert">{message}</p>
+      : <p id="launch-email-note" className="launch-signup-note">UC Davis emails only. One email at launch, nothing else. <Link href="/privacy" className="text-link">Privacy</Link></p>}
+  </form>;
 }
 
 function OpenLanding() {
