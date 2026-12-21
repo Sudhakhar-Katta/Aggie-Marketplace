@@ -9,7 +9,7 @@ async function noHorizontalOverflow(page: Page) {
 
 async function walkToIntent(page: Page) {
   await page.goto("/welcome");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture from UC Davis students who are moving out.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Furniture from other Aggies.");
   await page.getByRole("link", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Step 2 of 5")).toBeVisible();
   await page.getByRole("button", { name: "Continue in preview" }).click(); // preview step 2

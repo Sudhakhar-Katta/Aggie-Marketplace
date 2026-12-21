@@ -38,24 +38,32 @@ export function Icon({ name, size = 22, ...props }: { name: IconName; size?: num
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true" {...props}>{paths[name]}</svg>;
 }
 
-/** The logo: a cow sitting in an armchair, line art in ink (also public/brand/aggie-marketplace-mark.svg). */
+/** The logo ("cowch"): a cow sitting in an armchair, ink line art with white fills (also public/brand/cowch.svg). */
 export function LogoMark({ size = 36 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="logo-mark">
-    <path d="M22 62V38q0-6 6-6h44q6 0 6 6v24" />
-    <path d="M34 30q-10-5-17-1q3 8 15 7z" fill="currentColor" />
-    <path d="M66 30q10-5 17-1q-3 8-15 7z" fill="currentColor" />
-    <path d="M39 25q-4-3-4-8M61 25q4-3 4-8" />
-    <ellipse cx="50" cy="40" rx="18" ry="16" fill="var(--paper)" />
-    <path d="M34 34q2-10 12-12q0 7-6 11q-3 2-6 1z" fill="currentColor" stroke="none" />
-    <path d="M62 50q5-2 6-7q-6 1-7 6z" fill="currentColor" stroke="none" />
-    <circle cx="43" cy="38" r="2.1" fill="currentColor" stroke="none" />
-    <circle cx="57" cy="38" r="2.1" fill="currentColor" stroke="none" />
-    <ellipse cx="50" cy="48" rx="9.5" ry="5.5" fill="var(--paper)" />
-    <circle cx="46.5" cy="48" r="1.3" fill="currentColor" stroke="none" />
-    <circle cx="53.5" cy="48" r="1.3" fill="currentColor" stroke="none" />
-    <path d="M28 60h44v12H28z" fill="var(--paper)" />
-    <path d="M14 54q0-4 4-4h6q4 0 4 4v22H14zM72 54q0-4 4-4h6q4 0 4 4v22H72z" fill="var(--paper)" />
-    <path d="M28 72h44v4H28zM20 76l-2 10M80 76l2 10" />
+  const fill = "var(--paper)";
+  return <svg width={size} height={Math.round(size * 180 / 152)} viewBox="24 20 152 180" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="logo-mark">
+    <path d="M79 50 Q75 39 81 30 Q85 40 90 46 Z" fill="currentColor" />
+    <path d="M121 50 Q125 39 119 30 Q115 40 110 46 Z" fill="currentColor" />
+    <path d="M66 60 Q52 48 38 56 Q44 72 66 74 Z" fill="currentColor" />
+    <path d="M134 60 Q148 48 162 56 Q156 72 134 74 Z" fill="currentColor" />
+    <path d="M56 104 Q56 98 62 98 H138 Q144 98 144 104 V150" fill={fill} />
+    <path d="M62 150 V82 Q62 42 100 42 Q138 42 138 82 V150" fill={fill} />
+    <path d="M66 60 Q72 46 88 46 Q90 58 80 64 Q72 68 66 66 Z" fill="currentColor" strokeWidth="0" />
+    <path d="M120 46 Q130 50 133 58 Q124 60 120 54 Z" fill="currentColor" strokeWidth="0" />
+    <path d="M138 104 Q128 110 130 122 Q134 128 138 126 Z" fill="currentColor" strokeWidth="0" />
+    <path d="M62 112 Q70 116 69 126 Q66 130 62 129 Z" fill="currentColor" strokeWidth="0" />
+    <ellipse cx="86" cy="76" rx="3.4" ry="4.8" fill="currentColor" stroke="none" />
+    <ellipse cx="114" cy="76" rx="3.4" ry="4.8" fill="currentColor" stroke="none" />
+    <ellipse cx="100" cy="100" rx="21" ry="13" fill={fill} />
+    <ellipse cx="92" cy="97" rx="2.6" ry="2" fill="currentColor" stroke="none" />
+    <ellipse cx="108" cy="97" rx="2.6" ry="2" fill="currentColor" stroke="none" />
+    <path d="M94 104 Q100 108 106 104" strokeWidth="3.5" />
+    <path d="M56 138 Q56 132 64 132 H136 Q144 132 144 138 V156 H56 Z" fill={fill} />
+    <path d="M58 172 V110 Q58 96 44 96 Q32 96 32 108 L36 172 Z" fill={fill} />
+    <path d="M142 172 V110 Q142 96 156 96 Q168 96 168 108 L164 172 Z" fill={fill} />
+    <path d="M58 156 V172 H142 V156" fill={fill} />
+    <path d="M50 172 L46 194 H54 L58 172" fill={fill} />
+    <path d="M150 172 L154 194 H146 L142 172" fill={fill} />
   </svg>;
 }
 
@@ -108,7 +116,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </div></header>
     {demo && <div className="preview-banner"><span>Preview with sample listings.<span className="banner-extra"> Changes stay in this browser.</span></span> <Link href="/welcome">Get started</Link></div>}
     <main id="main-content" tabIndex={-1}>{children}</main>
-    <footer className="site-footer"><span>Aggie Marketplace · For UC Davis students. Not run by UC Davis.</span><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
+    <footer className="site-footer"><div className="footer-brand"><Wordmark href={appChrome ? "/dashboard" : "/"} /><span>Furniture from students, <em>for</em> students. Not run by UC Davis.</span></div><nav className="footer-links" aria-label="Site information"><Link href="/profile#safety">Community guidelines</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav></footer>
     {appChrome && <nav className="bottom-nav" aria-label="Mobile navigation">
       {tabs.map(item => <Link key={item.href} href={item.href} aria-current={here(item.href)}>{item.label}{item.label === "Inbox" && unread > 0 && <><span className="count" aria-hidden="true">{unread}</span><span className="sr-only">, {unread} unread</span></>}</Link>)}
     </nav>}

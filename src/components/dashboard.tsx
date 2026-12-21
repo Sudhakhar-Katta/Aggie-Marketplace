@@ -81,7 +81,7 @@ export function Dashboard() {
 
   const picksCard = (
     <section className="dashboard-card dashboard-picks" aria-labelledby="dash-picks">
-      {head("dash-picks", "Picks for you", <Link className="text-link" href="/browse">See all</Link>)}
+      {head("dash-picks", <>Picks <em>for you</em></>, <Link className="text-link" href="/browse">See all</Link>)}
       {loading ? <LoadingState label="Finding picks for you" count={4} />
         : picks.length ? <><FurnitureGrid listings={picks.slice(0, 4)} /><p className="field-help">Sharpen these by <Link className="text-link" href="/discover">comparing a few pairs in Discover</Link>.</p></>
           : <EmptyState title="Nothing to show yet" action={<Link href="/browse" className="button primary">Browse furniture</Link>}>As new listings arrive, your best matches will appear here.</EmptyState>}
@@ -139,7 +139,7 @@ export function Dashboard() {
   return <Shell>
     <div className="page-container dashboard">
       <header className="page-heading dashboard-greeting">
-        <h1>Hi, {firstName}</h1>
+        <h1>Hi, <em>{firstName}</em></h1>
         <p>{supportLine} <Link className="text-link" href="/welcome?edit=1">Edit your setup</Link></p>
       </header>
 
