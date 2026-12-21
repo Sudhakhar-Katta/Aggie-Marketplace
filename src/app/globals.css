@@ -910,3 +910,10 @@ html[data-url-keys~="edit"] .sell-heading { visibility:hidden; }
 .saved-unavailable .field-help { margin:4px 0 8px; }
 .saved-unavailable .dashboard-row .status-badge { flex-shrink:0; }
 .saved-unavailable .dashboard-row .text-button { flex-shrink:0; min-height:44px; padding:0 4px; }
+
+/* ===== Lilac · Profile (lean) ===== */
+.profile-name { max-width:420px; }
+.profile-links { display:flex; flex-wrap:wrap; gap:8px 24px; margin:20px 0 0; padding:0; list-style:none; }
+.profile-links .text-link { display:inline-flex; align-items:center; min-height:44px; }
+.profile-signout { display:flex; flex-wrap:wrap; align-items:center; gap:8px 20px; margin-top:24px; padding-top:20px; border-top:1px solid var(--line, #E6E1D6); }
+.profile-signout .field-help { margin:0; }
