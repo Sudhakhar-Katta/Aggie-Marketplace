@@ -35,7 +35,15 @@ class FakeClient:
     def _create(self, **kwargs):
         self.calls.append(kwargs)
         payload = self.payloads.pop(0) if len(self.payloads) > 1 else self.payloads[0]
+        if callable(payload):
+            payload = payload(kwargs)
         return payload if isinstance(payload, SimpleNamespace) else response(payload)
+
+
+def quoting_finding(request):
+    """A finding that quotes something really written in conversation A, as Claude should."""
+    text = "\n".join(block["text"] for block in request["messages"][0]["content"] if block["type"] == "text")
+    return {**FINDING, "evidence": [{"conversation": "A", "quote": re.search("<chat>\n(.*)", text)[1], "why": "No payment arrived."}]}
 
 
 FINDING = {"summary": "Claimed payment twice; both sellers saw nothing arrive.", "suggestedAction": "warn", "confidence": "high",
@@ -199,7 +207,7 @@ def review_chats(*chats, chats_left_out=0):
     context = {"score": {"score": 60, "band": "review", "reasons": []}, "subject": {}, "reports": [], "chatsLeftOut": chats_left_out,
                "conversations": [{"label": label, "role": "seller", "messages": [{"from": "THEM", "text": text} for text in texts]}
                                  for label, texts in zip(agent.ascii_uppercase, chats)]}
-    client = FakeClient([FINDING])
+    client = FakeClient([{**FINDING, "evidence": []}])
     caveats = TrustReviewer(client=client).review(context)["caveats"]
     text = client.calls[0]["messages"][0]["content"][0]["text"]
     return [chat.splitlines() for chat in re.findall("<chat>\n(.*?)</chat>", text, re.DOTALL)], caveats, client.calls[0]["system"]
@@ -245,7 +253,7 @@ def test_newer_chats_cannot_push_the_oldest_ones_out_of_a_review(count, evidence
     store = SimStore({"users": [], "events": []}, {"conversations": chats, "listings": {}, "messages": {
         cid: [{"senderId": "them", "text": cid}] for cid in chats}})
     events = [{"type": "payment-failed", "conversationId": f"c{n}"} for n in evidence]
-    client = FakeClient([FINDING])
+    client = FakeClient([{**FINDING, "evidence": []}])
     finding = TrustReviewer(client=client).review(agent.review_context(store, "them", {"score": 60, "band": "review"}, events))
     text = client.calls[0]["messages"][0]["content"][0]["text"]
     assert re.findall("^THEM: (.*)$", text, re.MULTILINE) == [f"c{n}" for n in shown]
@@ -282,7 +290,7 @@ def test_listing_titles_cannot_add_instructions_to_a_chat_check():
 def test_reviewer_request_shape_and_parsing():
     client = FakeClient([FINDING])
     finding = TrustReviewer(client=client).review({"score": {"score": 70, "band": "review", "reasons": ["x"]}, "subject": {},
-                                                   "reports": [], "conversations": []})
+                                                   "reports": [{"reason": "fake-payment", "note": "They said “Sent! Check  your Venmo.”"}], "conversations": []})
     call = client.calls[0]
     assert call["model"] == "claude-opus-5-6"
     assert call["thinking"] == {"type": "adaptive"}
@@ -314,11 +322,12 @@ def test_schema_is_strict_everywhere():
 
 def test_agent_pass_rescores_reviews_flagged_and_skips_unchanged(sim):
     store = SimStore(sim)
-    client = FakeClient([FINDING])
+    client = FakeClient([quoting_finding])
     logs = []
     stats = agent.run_once(store, TrustReviewer(client=client), now=SIM_EPOCH, limit=3, log=logs.append)
-    assert stats["rescored"] == 200 and stats["reviewed"] == 3 and stats["skipped"] == 62
-    assert len(store.scores) == 200 and not store.pending()
+    flagged = {uid for uid, s in store.scores.items() if s["band"] in agent.REVIEW_BANDS}
+    assert stats["rescored"] == 200 and stats["reviewed"] == 3 and stats["skipped"] == len(flagged) - 3
+    assert len(store.scores) == 200 and set(store.pending()) == flagged - set(store.findings)  # over the limit: next pass
     reviewed = sorted(store.findings.values(), key=lambda f: -f["scoreAtReview"])
     assert all(f["status"] == "open" and f["moderatorDecision"] is None and f["demo"] for f in reviewed)
     assert reviewed[0]["evidence"][0]["conversationId"].startswith("sim-1-x")  # letter mapped back to the real conversation
@@ -335,6 +344,74 @@ def test_agent_survives_a_failed_review(sim):
     client = FakeClient([response(FINDING, "refusal")])
     stats = agent.run_once(store, TrustReviewer(client=client), now=SIM_EPOCH, limit=2, log=lambda _: None)
     assert stats["errors"] == 2 and stats["reviewed"] == 0 and not store.findings
+    assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize("answer, tried_again", [(RuntimeError("connection lost"), True), (response(FINDING, "refusal"), False),
+                                                 (response(FINDING, "max_tokens"), False)])
+def test_only_reviews_claude_never_answered_are_tried_again(sim, answer, tried_again):
+    """An outage must not lose a flagged student, and an unusable answer must not be paid for every 15 seconds."""
+    store = SimStore(sim)
+    failing, others = queue_three_flagged(store)
+
+    def fail(request):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    agent.run_once(store, TrustReviewer(client=FakeClient([FINDING, fail, FINDING])), now=SIM_EPOCH, log=lambda _: None)
+    assert set(store.findings) == others
+    assert store.pending() == ([failing] if tried_again else [])
+
+
+def test_only_new_evidence_reopens_a_decided_student_and_the_decision_is_kept(sim):
+    store = SimStore(sim)
+    uid = queue_three_flagged(store)[0]
+    store._events = {**store._events, uid: list(store.events_for(uid))}
+    client = FakeClient([FINDING])
+
+    def run(days):
+        store.queue = [uid]
+        return agent.run_once(store, TrustReviewer(client=client), now=SIM_EPOCH + days * 86_400_000, log=lambda _: None)["reviewed"]
+
+    def add(**fields):
+        store._events[uid].append({"id": f"new-{len(store._events[uid])}", "subjectId": uid, "actorId": "someone", "role": "seller",
+                                   "conversationId": "new", "createdAt": SIM_EPOCH, "source": "simulator", "demo": True, **fields})
+    assert run(0) == 1
+    store.findings[uid].update(moderatorDecision="no-action", decidedBy="mod", decidedAt=5, status="decided")
+    add(type="exchange-completed", agreedPrice=5, finalPrice=5)
+    assert run(3) == 0  # a clean trade and a slightly older score change nothing
+    assert store.findings[uid]["moderatorDecision"] == "no-action"
+    add(type="no-show", conversationId="new-2")
+    assert run(3) == 1
+    finding = store.findings[uid]
+    assert finding["moderatorDecision"] is None and finding["status"] == "open"
+    assert finding["earlierDecisions"] == [{"moderatorDecision": "no-action", "decidedBy": "mod", "decidedAt": 5}]
+    assert finding["caveats"].startswith("Before this review, a moderator chose: No action.")
+
+
+def test_a_decision_made_while_claude_is_reading_is_kept(sim):
+    store = SimStore(sim)
+    uid = queue_three_flagged(store)[0]
+    store.queue = [uid]
+
+    def decide_meanwhile(request):
+        store.findings[uid] = {"moderatorDecision": "warned", "decidedBy": "mod", "decidedAt": 7}
+        return FINDING
+    agent.run_once(store, TrustReviewer(client=FakeClient([decide_meanwhile])), now=SIM_EPOCH, log=lambda _: None)
+    assert store.findings[uid]["earlierDecisions"][0]["moderatorDecision"] == "warned"
+
+
+@pytest.mark.parametrize("quote, kept", [
+    ("I need $80 now", True), ("“i need  $80 NOW”", True), ("THEM: I need $80 now OTHER: We agreed on 60”", True),
+    ("Actually... $80 now", True), ("Actually [...] $80 now", True), ("I need $90 now", False), ("I will hurt you", False), ("...", False), ("", False)])
+def test_quotes_nobody_wrote_never_reach_moderators(quote, kept):
+    context = {"score": {"score": 60, "band": "review", "reasons": []}, "subject": {}, "reports": [], "conversations": [
+        {"label": "A", "role": "seller", "messages": [{"from": "THEM", "text": "Actually\nI need $80 now"}, {"from": "OTHER", "text": 'We agreed on 60"'}]}]}
+    client = FakeClient([{**FINDING, "evidence": [{"conversation": "A", "quote": quote, "why": "x"}]}])
+    finding = TrustReviewer(client=client).review(context)
+    assert len(finding["evidence"]) == kept
+    assert finding["suggestedAction"] == ("warn" if kept else "review")
+    assert finding["caveats"].startswith("Quotes removed") is not kept
 
 
 def queue_three_flagged(store):
@@ -412,6 +489,7 @@ def test_dry_run_makes_no_calls(sim):
     logs = []
     stats = agent.run_once(store, None, now=SIM_EPOCH, limit=2, dry_run=True, log=logs.append)
     assert stats["reviewed"] == 0 and any("[dry run]" in line for line in logs)
+    assert len(store.pending()) == stats["skipped"] + 2  # a dry run leaves them for a real one
 
 
 def test_chat_monitor_only_flags_new_known_messages():

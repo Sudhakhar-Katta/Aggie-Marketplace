@@ -108,6 +108,27 @@
    "demo": true
   },
   {
+   "uid": "sim-user-159",
+   "score": 96,
+   "band": "review",
+   "needsReview": true,
+   "behaviors": [
+    "no-show"
+   ],
+   "primaryCategory": "hard-scam",
+   "reasons": [
+    "Didn't show up to 4 meetups (2 reports from 2 people).",
+    "New account (13 days old), so each issue counts more.",
+    "3 exchanges went smoothly."
+   ],
+   "eventCount": 13,
+   "accountAgeDays": 13,
+   "computedAt": 1793491200000,
+   "displayName": "Simulated student 159",
+   "source": "simulator",
+   "demo": true
+  },
+  {
    "uid": "sim-user-165",
    "score": 96,
    "band": "review",
@@ -128,27 +149,6 @@
    "demo": true
   },
   {
-   "uid": "sim-user-159",
-   "score": 95,
-   "band": "review",
-   "needsReview": true,
-   "behaviors": [
-    "no-show"
-   ],
-   "primaryCategory": "hard-scam",
-   "reasons": [
-    "Didn't show up to 4 meetups (2 reports from 2 people).",
-    "New account (13 days old), so each issue counts more.",
-    "3 exchanges went smoothly."
-   ],
-   "eventCount": 13,
-   "accountAgeDays": 13,
-   "computedAt": 1793491200000,
-   "displayName": "Simulated student 159",
-   "source": "simulator",
-   "demo": true
-  },
-  {
    "uid": "sim-user-033",
    "score": 94,
    "band": "review",
@@ -165,26 +165,6 @@
    "accountAgeDays": 198,
    "computedAt": 1793491200000,
    "displayName": "Simulated student 033",
-   "source": "simulator",
-   "demo": true
-  },
-  {
-   "uid": "sim-user-074",
-   "score": 94,
-   "band": "review",
-   "needsReview": true,
-   "behaviors": [
-    "no-show"
-   ],
-   "primaryCategory": "hard-scam",
-   "reasons": [
-    "Didn't show up to 6 meetups (4 reports from 3 people).",
-    "1 exchange went smoothly."
-   ],
-   "eventCount": 13,
-   "accountAgeDays": 160,
-   "computedAt": 1793491200000,
-   "displayName": "Simulated student 074",
    "source": "simulator",
    "demo": true
   },
@@ -233,6 +213,26 @@
    "demo": true
   },
   {
+   "uid": "sim-user-074",
+   "score": 93,
+   "band": "review",
+   "needsReview": true,
+   "behaviors": [
+    "no-show"
+   ],
+   "primaryCategory": "hard-scam",
+   "reasons": [
+    "Didn't show up to 6 meetups (4 reports from 3 people).",
+    "1 exchange went smoothly."
+   ],
+   "eventCount": 13,
+   "accountAgeDays": 160,
+   "computedAt": 1793491200000,
+   "displayName": "Simulated student 074",
+   "source": "simulator",
+   "demo": true
+  },
+  {
    "uid": "sim-user-131",
    "score": 91,
    "band": "review",
@@ -249,26 +249,6 @@
    "accountAgeDays": 48,
    "computedAt": 1793491200000,
    "displayName": "Simulated student 131",
-   "source": "simulator",
-   "demo": true
-  },
-  {
-   "uid": "sim-user-196",
-   "score": 91,
-   "band": "review",
-   "needsReview": true,
-   "behaviors": [
-    "aggressive"
-   ],
-   "primaryCategory": "bad-behavior",
-   "reasons": [
-    "4 people said they didn't feel safe at the meetup (1 report from 1 person).",
-    "1 exchange went smoothly."
-   ],
-   "eventCount": 20,
-   "accountAgeDays": 344,
-   "computedAt": 1793491200000,
-   "displayName": "Simulated student 196",
    "source": "simulator",
    "demo": true
   },
@@ -376,6 +356,26 @@
    "demo": true
   },
   {
+   "uid": "sim-user-196",
+   "score": 89,
+   "band": "review",
+   "needsReview": true,
+   "behaviors": [
+    "aggressive"
+   ],
+   "primaryCategory": "bad-behavior",
+   "reasons": [
+    "4 people said they didn't feel safe at the meetup (1 report from 1 person).",
+    "1 exchange went smoothly."
+   ],
+   "eventCount": 20,
+   "accountAgeDays": 344,
+   "computedAt": 1793491200000,
+   "displayName": "Simulated student 196",
+   "source": "simulator",
+   "demo": true
+  },
+  {
    "uid": "sim-user-095",
    "score": 88,
    "band": "review",
@@ -477,6 +477,26 @@
    "demo": true
   },
   {
+   "uid": "sim-user-158",
+   "score": 86,
+   "band": "review",
+   "needsReview": true,
+   "behaviors": [
+    "no-show"
+   ],
+   "primaryCategory": "hard-scam",
+   "reasons": [
+    "Didn't show up to 5 meetups (4 reports from 4 people).",
+    "7 exchanges went smoothly."
+   ],
+   "eventCount": 25,
+   "accountAgeDays": 311,
+   "computedAt": 1793491200000,
+   "displayName": "Simulated student 158",
+   "source": "simulator",
+   "demo": true
+  },
+  {
    "uid": "sim-user-028",
    "score": 85,
    "band": "review",
@@ -497,49 +517,6 @@
    "demo": true
   },
   {
-   "uid": "sim-user-035",
-   "score": 85,
-   "band": "review",
-   "needsReview": true,
-   "behaviors": [
-    "overgrading",
-    "pickup-price-change"
-   ],
-   "primaryCategory": "soft-scam",
-   "reasons": [
-    "Buyers said the item was worse than listed in 3 of 3 rated sales, by up to 1 grade (3 reports from 3 people).",
-    "Asked for more than the agreed price at pickup in 1 of 3 sales (about $7 more on average).",
-    "New account (3 days old), so each issue counts more.",
-    "5 exchanges went smoothly."
-   ],
-   "eventCount": 20,
-   "accountAgeDays": 3,
-   "computedAt": 1793491200000,
-   "displayName": "Simulated student 035",
-   "source": "simulator",
-   "demo": true
-  },
-  {
-   "uid": "sim-user-158",
-   "score": 85,
-   "band": "review",
-   "needsReview": true,
-   "behaviors": [
-    "no-show"
-   ],
-   "primaryCategory": "hard-scam",
-   "reasons": [
-    "Didn't show up to 5 meetups (4 reports from 4 people).",
-    "7 exchanges went smoothly."
-   ],
-   "eventCount": 25,
-   "accountAgeDays": 311,
-   "computedAt": 1793491200000,
-   "displayName": "Simulated student 158",
-   "source": "simulator",
-   "demo": true
-  },
-  {
    "uid": "sim-user-135",
    "score": 84,
    "band": "review",
@@ -556,26 +533,6 @@
    "accountAgeDays": 159,
    "computedAt": 1793491200000,
    "displayName": "Simulated student 135",
-   "source": "simulator",
-   "demo": true
-  },
-  {
-   "uid": "sim-user-149",
-   "score": 84,
-   "band": "review",
-   "needsReview": true,
-   "behaviors": [
-    "overgrading"
-   ],
-   "primaryCategory": "soft-scam",
-   "reasons": [
-    "Buyers said the item was worse than listed in 5 of 6 rated sales, by up to 2 grades (4 reports from 3 people).",
-    "7 exchanges went smoothly."
-   ],
-   "eventCount": 30,
-   "accountAgeDays": 121,
-   "computedAt": 1793491200000,
-   "displayName": "Simulated student 149",
    "source": "simulator",
    "demo": true
   },
@@ -621,7 +578,27 @@
    "demo": true
   },
   {
-   "uid": "sim-user-043",
+   "uid": "sim-user-149",
+   "score": 79,
+   "band": "review",
+   "needsReview": true,
+   "behaviors": [
+    "overgrading"
+   ],
+   "primaryCategory": "soft-scam",
+   "reasons": [
+    "Buyers said the item was worse than listed in 5 of 6 rated sales, by up to 2 grades (4 reports from 3 people).",
+    "7 exchanges went smoothly."
+   ],
+   "eventCount": 30,
+   "accountAgeDays": 121,
+   "computedAt": 1793491200000,
+   "displayName": "Simulated student 149",
+   "source": "simulator",
+   "demo": true
+  },
+  {
+   "uid": "sim-user-035",
    "score": 77,
    "band": "review",
    "needsReview": true,
@@ -631,15 +608,15 @@
    ],
    "primaryCategory": "soft-scam",
    "reasons": [
-    "Buyers said the item was worse than listed in 2 of 3 rated sales, by up to 2 grades (2 reports from 2 people).",
-    "Asked for more than the agreed price at pickup in 1 of 3 sales (about $23 more on average) (1 report from 1 person).",
-    "New account (22 days old), so each issue counts more.",
-    "4 exchanges went smoothly."
+    "Buyers said the item was worse than listed in 3 of 3 rated sales, by up to 1 grade (3 reports from 3 people).",
+    "Asked for more than the agreed price at pickup in 1 of 3 sales (about $7 more on average).",
+    "New account (3 days old), so each issue counts more.",
+    "5 exchanges went smoothly."
    ],
-   "eventCount": 18,
-   "accountAgeDays": 22,
+   "eventCount": 20,
+   "accountAgeDays": 3,
    "computedAt": 1793491200000,
-   "displayName": "Simulated student 043",
+   "displayName": "Simulated student 035",
    "source": "simulator",
    "demo": true
   },
@@ -807,6 +784,29 @@
    "demo": true
   },
   {
+   "uid": "sim-user-043",
+   "score": 62,
+   "band": "review",
+   "needsReview": true,
+   "behaviors": [
+    "pickup-price-change",
+    "overgrading"
+   ],
+   "primaryCategory": "bad-behavior",
+   "reasons": [
+    "Asked for more than the agreed price at pickup in 1 of 3 sales (about $23 more on average) (1 report from 1 person).",
+    "Buyers said the item was worse than listed in 2 of 3 rated sales, by up to 2 grades (2 reports from 2 people).",
+    "New account (22 days old), so each issue counts more.",
+    "4 exchanges went smoothly."
+   ],
+   "eventCount": 18,
+   "accountAgeDays": 22,
+   "computedAt": 1793491200000,
+   "displayName": "Simulated student 043",
+   "source": "simulator",
+   "demo": true
+  },
+  {
    "uid": "sim-user-174",
    "score": 59,
    "band": "review",
@@ -927,27 +927,6 @@
    "accountAgeDays": 333,
    "computedAt": 1793491200000,
    "displayName": "Simulated student 153",
-   "source": "simulator",
-   "demo": true
-  },
-  {
-   "uid": "sim-user-039",
-   "score": 50,
-   "band": "review",
-   "needsReview": true,
-   "behaviors": [
-    "fake-payment"
-   ],
-   "primaryCategory": "hard-scam",
-   "reasons": [
-    "1 payment marked as fake or reversed.",
-    "New account (20 days old), so each issue counts more.",
-    "2 exchanges went smoothly."
-   ],
-   "eventCount": 7,
-   "accountAgeDays": 20,
-   "computedAt": 1793491200000,
-   "displayName": "Simulated student 039",
    "source": "simulator",
    "demo": true
   }
