@@ -22,7 +22,7 @@ from ml.trust.stores import FirestoreStore, SimStore
 
 
 def response(payload, stop_reason="end_turn"):
-    return SimpleNamespace(stop_reason=stop_reason, model="claude-opus-5-5",
+    return SimpleNamespace(stop_reason=stop_reason, model="claude-opus-5-6",
                            content=[SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=json.dumps(payload))])
 
 
@@ -284,7 +284,7 @@ def test_reviewer_request_shape_and_parsing():
     finding = TrustReviewer(client=client).review({"score": {"score": 70, "band": "review", "reasons": ["x"]}, "subject": {},
                                                    "reports": [], "conversations": []})
     call = client.calls[0]
-    assert call["model"] == "claude-opus-5-5"
+    assert call["model"] == "claude-opus-5-6"
     assert call["thinking"] == {"type": "adaptive"}
     assert call["output_config"]["format"]["schema"] is FINDING_SCHEMA
     assert call["fallbacks"] == "default" and "server-side-fallback-2026-07-01" in call["betas"]
@@ -294,6 +294,8 @@ def test_reviewer_request_shape_and_parsing():
         parse_finding(response(FINDING, "refusal"))
     with pytest.raises(ReviewError, match="cut off"):
         parse_finding(response(FINDING, "max_tokens"))
+    with pytest.raises(ReviewError, match="schema_enforcement_failed"):
+        parse_finding(response(FINDING, "schema_enforcement_failed"))
     with pytest.raises(ReviewError, match="action"):
         parse_finding(response({**FINDING, "suggestedAction": "ban"}))
 
@@ -507,7 +509,7 @@ def test_a_failed_chat_does_not_stop_the_others_and_only_it_is_retried(method):
 
 
 @pytest.mark.parametrize("answer", [
-    response({"flags": []}, "refusal"), response({"flags": []}, "max_tokens"),
+    response({"flags": []}, "refusal"), response({"flags": []}, "max_tokens"), response({"flags": []}, "schema_enforcement_failed"),
     SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text='{"flags": [')])])
 def test_an_unusable_chat_answer_is_skipped_not_paid_for_again(answer):
     chats, logs = FakeChats("a", "b"), []

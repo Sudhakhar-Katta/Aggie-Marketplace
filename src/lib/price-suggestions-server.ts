@@ -16,12 +16,16 @@ type ClaudeRequest = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type ClaudeReply = Anthropic.Beta.Messages.BetaMessage;
 
 // ---- Settings ----
-// The model, effort and system prompt the PC's runs used. A run only counted if the model that answered was the one asked for.
-export const PRICE_MODEL = "claude-opus-5-5";
+// The effort and system prompt the PC's runs used. Those runs used claude-opus-5-5, so claude-opus-5-6 hasn't been tested.
+// A run only counted if the model that answered was the one asked for.
+export const PRICE_MODEL = "claude-opus-5-6";
 export const PRICE_EFFORT = "high";
 /**
  * Models whose price suggestions may be shown. The feature stays off unless PRICE_MODEL is listed, and only listed
  * models' replies are used.
+ *
+ * Empty since the move to claude-opus-5-6 (2026-12-22), so the price guide is off. The decision and tests below covered
+ * claude-opus-5-5 only.
  *
  * Tony decided to turn it on (2026-12-02, relayed by the orchestrator, after being told no feature had passed its
  * test): "it is fine to turn on the claude features -- we need to test and ensure that they work." It rests on:
@@ -34,7 +38,7 @@ export const PRICE_EFFORT = "high";
  * in the hosting config, and a deploy.
  * Clear this list whenever the model, effort, either prompt, the mapping, PRICE_ROUTE, the context or the photo settings change.
  */
-export const PRICE_TESTED_MODELS: readonly string[] = ["claude-opus-5-5"];
+export const PRICE_TESTED_MODELS: readonly string[] = [];
 /**
  * Route "d" also sends the seller's first photo to the pricing call, before the text. Route "c" prices from the
  * text details only. The PC's pricing comparison (167 held-out 2023 listings, Qwen's details) found route (d) clearly

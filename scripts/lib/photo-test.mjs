@@ -1,7 +1,7 @@
 // Item checks, cost estimates and scoring for scripts/test-condition-ratings.mjs. None of this calls Claude.
 export const RATINGS = ["Like new", "Good", "Fair", "worse-than-fair"];
-/** US dollars per million tokens (input, output), checked 2026-11-30. */
-export const PRICES = { "claude-opus-5-5": [4, 20], "claude-sonnet-5-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5] };
+/** US dollars per million tokens (input, output), checked 2026-11-30 (Opus 5.6: 2026-12-22). */
+export const PRICES = { "claude-opus-5-6": [4, 20], "claude-opus-5-5": [4, 20], "claude-sonnet-5-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5] };
 /** A 1200x1200 photo: ceil(1200 / 28) squared. */
 const PHOTO_TOKENS = 1849;
 const FINAL_ITEMS = 40;

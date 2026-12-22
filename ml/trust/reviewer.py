@@ -17,7 +17,7 @@ from typing import Any
 
 from .events import BEHAVIORS, BEHAVIOR_LABELS
 
-MODEL = os.environ.get("TRUST_AGENT_MODEL", "claude-opus-5-5")
+MODEL = os.environ.get("TRUST_AGENT_MODEL", "claude-opus-5-6")
 ACTIONS = ("no-action", "review", "warn")
 MAX_CONVERSATIONS = 20  # few enough that MAX_CHAT_BYTES always fits every chat's first and last message
 MAX_CHAT_BYTES = 480_000  # for all the chats in a review. Bytes, because emoji and other non-English text can use more tokens
@@ -134,6 +134,8 @@ def parse_finding(response: Any) -> dict:
         raise ReviewError("Claude declined to review this student.")
     if response.stop_reason == "max_tokens":
         raise ReviewError("The review was cut off (max_tokens).")
+    if response.stop_reason != "end_turn":  # such as "schema_enforcement_failed": the text may not match FINDING_SCHEMA
+        raise ReviewError(f"The review can't be used ({response.stop_reason}).")
     text = next((block.text for block in response.content if block.type == "text"), None)
     if text is None:
         raise ReviewError("No finding in the response.")

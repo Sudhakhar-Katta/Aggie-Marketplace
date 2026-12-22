@@ -61,7 +61,7 @@ The access rule, the same everywhere: `request.auth.token.firebase.sign_in_provi
 
 ### Switch-over order
 
-**Once this branch is on `main`, whoever merges it, any app or rules deploy from `main` is this switch-over.** It changes the live site to Google-only sign-in, refuses the old password accounts, and turns on all three Claude features: listing suggestions, condition estimates and the price guide. So don't deploy from `main` for any other reason until the switch-over below is done. Merging alone deploys nothing.
+**Once this branch is on `main`, whoever merges it, any app or rules deploy from `main` is this switch-over.** It changes the live site to Google-only sign-in, and refuses the old password accounts. So don't deploy from `main` for any other reason until the switch-over below is done. Merging alone deploys nothing.
 
 Every step needs Tony's yes. **Never run a bare `firebase deploy` or `--only firestore`.** Expect an outage of at least 10 minutes. Before starting, the privacy policy and terms must be live, the live Google client must exist with `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in `apphosting.yaml`, and the server account must have Service Account Token Creator on itself only. Because `apphosting.yaml` turns on the Claude features, the server account must also be able to read the `anthropic-api-key` secret, or the app build fails. **That access was granted on 2026-12-02, at Tony's instruction** (`secretAccessor` and `viewer` on that one secret only, plus `secretVersionManager` for the App Hosting service agent, the same as `resend-api-key`), so don't repeat it. Set a monthly spend limit for that key in the Anthropic Console first, because Google budget alerts don't cover Anthropic charges.
 
@@ -133,8 +133,8 @@ Then open http://127.0.0.1:3000/welcome, choose **Create account**, and use **Em
 | `src/lib/access.ts` | `hasUcDavisAccess()`, the one access check (mirrors `student()` in the rules) |
 | `src/components/emulator-sign-in.tsx`, `src/lib/emulator-sign-in.ts` | Emulator-only test sign-in (left out of production builds) |
 | `scripts/lock-account.mjs`, `scripts/session-check.js` | Locking/recovery script and the read-only old-session check |
-| `src/app/api/listing-suggestions/route.ts`, `src/lib/listing-suggestions*.ts` | AI listing suggestions and condition estimates (PR #11; turned on at launch by Tony's decision, without the photo test) |
-| `src/app/api/price-suggestion/route.ts`, `src/lib/price-*.ts`, `src/lib/py-json.ts`, `src/components/price-guide.tsx` | AI price suggestions for sellers (turned on at launch by Tony's decision; a port of the PC prototype's tested Python) |
+| `src/app/api/listing-suggestions/route.ts`, `src/lib/listing-suggestions*.ts` | AI listing suggestions and condition estimates (PR #11; off until `claude-opus-5-6` is tested or approved) |
+| `src/app/api/price-suggestion/route.ts`, `src/lib/price-*.ts`, `src/lib/py-json.ts`, `src/components/price-guide.tsx` | AI price suggestions for sellers (off until `claude-opus-5-6` is tested or approved; a port of the PC prototype's tested Python) |
 | `src/lib/domain.ts` | Typed models, search/filter ranking, validation, purchase state transitions |
 | `src/lib/purchase-confirmation.ts` | Shared confirmation planner, atomic Firestore updates, preview updates and timestamp restoration |
 | `src/lib/firebase.ts` | Lazily initialized Firebase SDK and optional emulator connections |
@@ -253,12 +253,12 @@ python -m ml.trust.agent --watch --chats --live    # real project; uses the FIRE
   - **Repeat cost:** if a check's flags can't be saved, the next try pays for that check again. If the agent stops before it saves its position at the end of a pass, the next run pays for all of that pass's checks again.
 - **Not tested with these changes:** the `messages.sentAt` index and the deploy order on the live project (the app and rules combinations were only tested on the emulator), and real Claude calls.
 - Privacy: the agent doesn't add names, emails or user IDs to the text it sends to Claude. In reviews, students appear as THEM/OTHER and conversations as letters. In chat checks, students appear as BUYER/SELLER. Some identifying details can still be sent: anything students type in chats, report notes and listings, and the photo links in reviews, which contain the seller's user ID, the listing ID and an access token. Student text is marked as data. Its `<`, `>` and quotation marks are replaced so it can't close the tags or quotes around it. That doesn't guarantee that Claude ignores instructions in it. Because Claude reads student chats, say so in the community guidelines before turning `--chats` or reviews on for real users.
-- The model is `claude-opus-5-5` by default (set `TRUST_AGENT_MODEL` to change it).
+- The model is `claude-opus-5-6` by default (set `TRUST_AGENT_MODEL` to change it). It needs 30-day data retention on the Claude account: an account with zero data retention gets a 400 error. An answer that never matches the JSON schema (`schema_enforcement_failed`) is treated like a cut-off one.
 - Deploy needed (owner, in the approved switch-over only): the new rules go out with the Storage rules in the Google switch-over (see **Sign-in: UC Davis Google only**). Don't use `--only firestore`. Deploy the `messages.sentAt` index the chat monitor queries with `firebase deploy --only firestore:indexes --project aggie-furniture-plus`, before the app (step 1 of the `sentAt` deploy order above).
 
 ## AI listing suggestions
 
-Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Title, category and description suggestions are turned on in `apphosting.yaml`** (Tony's decision on 2026-12-02, without the photo test), so they start working at the switch-over's app deploy (the server can already read the key). **Condition estimates and the photo check are on too:** `CONDITION_TESTED_MODELS` lists `claude-opus-5-5` (Tony's decision on 2026-12-02, also without the photo test), so they start with the same deploy. Preview mode never uses it. Without it, sellers fill in the form themselves.
+Sellers can ask Claude to suggest a title, category, description and condition from their photos. **Both parts are off since the move to `claude-opus-5-6` (2026-12-22):** `AI_LISTING_DETAILS` is `off` in `apphosting.yaml`, and `CONDITION_TESTED_MODELS` is empty. Tony had turned them on for `claude-opus-5-5` without the photo test (2026-12-02). Run the photo test on the new model, or get a new decision, before turning them back on. Preview mode never uses it. Without it, sellers fill in the form themselves.
 
 **What sellers see:** a short title, a category and a description of up to 5 short bullets, which they can use or copy. With condition estimates on, they also see a suggested condition and any reasons for it. They can change or ignore every suggestion. Claude never suggests a price, size or pickup area.
 
@@ -271,15 +271,15 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 - **Built:** the full feature is in [PR #11](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/11) and is also combined with other work in draft [PR #12](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/12). It hasn't been merged or deployed. The AI features start with the switch-over's app deploy.
 - **Tested:** automated tests use fake Claude replies (see **Verification**). Six real calls also worked in a local copy, but that's too few to show accuracy.
 - **Before merging:** it still needs a review, and the team needs to agree on the three changes above.
-- **Both parts are on without the photo test (Tony's decision, 2026-12-02).** The test still hasn't been run, so nothing shows how accurate the ratings are, and an untested rating could be too high. A seller who accepts Claude's rating can't get trust points over that condition. Run the test when items are ready: it needs items, the owners' written permission, people to rate the items and approval for paid calls. If condition fails, take `claude-opus-5-5` out of `CONDITION_TESTED_MODELS` and deploy the app. **Title, category and description suggestions:** sellers review every suggestion. On 2026-12-02, at Tony's instruction, the live server account was given read access to the saved key (that secret only). We still haven't checked how long Claude keeps API data.
+- **The photo test still hasn't been run on any model,** so nothing shows how accurate the ratings are, and an untested rating could be too high. A seller who accepts Claude's rating can't get trust points over that condition. Run the test when items are ready: it needs items, the owners' written permission, people to rate the items and approval for paid calls. If condition passes, add `claude-opus-5-6` to `CONDITION_TESTED_MODELS` and deploy the app. **Title, category and description suggestions:** sellers review every suggestion. On 2026-12-02, at Tony's instruction, the live server account was given read access to the saved key (that secret only). `claude-opus-5-6` needs 30-day data retention on the Claude account, so an account with zero data retention gets a 400 error.
 - **Condition estimates also need the new rules live,** because they allow `conditionSource`. The switch-over deploys them right after the app. [PR #10](https://github.com/Sudhakhar-Katta/Aggie-Marketplace/pull/10)'s trust fix, which handles AI estimates, is already part of this PR.
 - **Not tested:** real calls for items with obvious wear, calls with several photos or a fallback model, signed-in use on the live site, Safari, and real screen readers.
 - **Not included:** price suggestions. They're a separate feature (see **AI price suggestions**).
 
 | Feature | How to turn it on |
 |---|---|
-| Title, category and description | `ANTHROPIC_API_KEY` and `AI_LISTING_DETAILS=on` are already in `apphosting.yaml` (Tony's decision, 2026-12-02, without the photo test). They work after the app deploy; the server can already read the key. |
-| Condition estimates and the photo check | Nothing more to set. `CONDITION_TESTED_MODELS` in `src/lib/listing-suggestions-server.ts` lists `claude-opus-5-5` (Tony's decision, 2026-12-02, without the photo test), and the key is already in `apphosting.yaml`. Read **Saved estimates** and the three limits first. |
+| Title, category and description | Set `AI_LISTING_DETAILS` to `on` in `apphosting.yaml` and deploy the app. The key is already set there, and the server can already read it. |
+| Condition estimates and the photo check | Add `claude-opus-5-6` to `CONDITION_TESTED_MODELS` in `src/lib/listing-suggestions-server.ts` and deploy the app. The key is already in `apphosting.yaml`. Read **Saved estimates** and the three limits first. |
 
 - **Keep the key on the server.** Never put it in a `NEXT_PUBLIC_` variable or commit it. `npm run dev:local` clears every setting named in `.env.local`, even if it's also set in the terminal. To use a local value, remove that name from `.env.local`, then set it in the terminal.
 - **Daily limits (UTC):** 10 calls per student and 100 for the whole site. Failed calls count. Only the counts are saved, in `aiUsage`. The server only accepts JPEGs up to 1 MB and 1,200 pixels on each side. If many students make calls at the same moment, some may be told that suggestions aren't available. They can still fill in the form, and the limits still hold. About 10 accounts could use up the whole site's limit for the day.
@@ -297,7 +297,7 @@ Sellers can ask Claude to suggest a title, category, description and condition f
     secret: anthropic-api-key
     availability:
       - RUNTIME
-  # Already in apphosting.yaml: Tony chose to turn this on without the photo test (2026-12-02).
+  # Currently "off" in apphosting.yaml, until claude-opus-5-6 is tested or approved. Use "on" to turn it on.
   - variable: AI_LISTING_DETAILS
     value: "on"
     availability:
@@ -322,9 +322,10 @@ To pass the condition test, at least 32 of the 40 ratings must match, with no mo
 Sellers can ask Claude for a rough price guide while they write a listing. Preview mode never uses it.
 
 **Tony decided it can be turned on** (2026-12-02, after being told it hadn't passed its price test): "it is fine to turn on the claude features -- we need to test and ensure that they work."
-- **In code:** `PRICE_TESTED_MODELS` lists `claude-opus-5-5`.
+- **That was for `claude-opus-5-5`. The guide is off since the move to `claude-opus-5-6` (2026-12-22)**, until it passes a new test or gets a new decision.
+- **In code:** `PRICE_TESTED_MODELS` is empty. Add `claude-opus-5-6` to turn the guide on.
 - **In hosting:** `apphosting.yaml` already sets `AI_PRICE_SUGGESTIONS=on` and binds `ANTHROPIC_API_KEY` to the `anthropic-api-key` secret (Tony's decision, 2026-12-02).
-- **In production,** it turns on once this change and an app deploy land, which happens in the switch-over. The server account can already read that secret (access granted on 2026-12-02). Each step needs Tony's yes.
+- **In production,** it turns on once that list has the model and an app deploy lands, which happens in the switch-over. The server account can already read that secret (access granted on 2026-12-02). Each step needs Tony's yes.
 
 **What sellers see:** a **Suggest a price** button below the description. It shows a typical price, a range and Claude's short reason, and says it's a rough guide that hasn't been checked against Davis prices. It never fills in the price field. The guide isn't saved, isn't on the listing and is never shown to buyers.
 
@@ -335,7 +336,7 @@ Under the reason, a **What moved the price** list shows the details Claude says 
 
 For example: "Condition in photos: pushes it down (visible stain on the seat)". The notes are shown as plain text on one line. **App rule:** each note is cut to 100 characters, ending in "…".
 
-**How it works:** it runs the PC prototype's tested chain exactly. Each request makes 2 Claude calls (`claude-opus-5-5`, effort high):
+**How it works:** it runs the PC prototype's tested chain exactly. Each request makes 2 Claude calls (`claude-opus-5-6`, effort high; the prototype was tested on `claude-opus-5-5`):
 1. Claude reads nine fixed-choice details from the seller's title and description (`t2Prompt`). `check` cleans the reply.
 2. Each detail gets a confidence of 0.7, and an age of 0 becomes unknown (`personPart`). They're merged with a blank photo part into the 15-field record.
 3. The pricing call (`pricing_agent.md`) gets only that record. In route (d), it also gets the seller's first photo.
@@ -408,7 +409,7 @@ The reply must pass the hand-off's `parse_reply` and `validate_suggestion`, and 
 
 | Feature | How to turn it on |
 |---|---|
-| Price guide | Nothing more to set. `PRICE_TESTED_MODELS` lists `claude-opus-5-5`, and `ANTHROPIC_API_KEY` and `AI_PRICE_SUGGESTIONS=on` are already in `apphosting.yaml` (both are Tony's decisions). It works after the app deploy; the server can already read the key. Each step needs Tony's yes |
+| Price guide | Add `claude-opus-5-6` to `PRICE_TESTED_MODELS`, then deploy the app. `ANTHROPIC_API_KEY` and `AI_PRICE_SUGGESTIONS=on` are already in `apphosting.yaml`; the server can already read the key. Each step needs Tony's yes |
 
 - **Daily limits (UTC):** 10 requests per student and 100 for the whole site.
   - They're counted in `priceUsage`, separately from listing suggestions' `aiUsage`.

@@ -68,12 +68,14 @@ env:
     secret: anthropic-api-key
     availability:
       - RUNTIME
-  # Title, category and description suggestions. Tony chose to turn these on without the photo test (2026-12-02).
+  # Title, category and description suggestions. Off since the move to claude-opus-5-6 (2026-12-22): Tony turned them on
+  # for claude-opus-5-5 without the photo test (2026-12-02). Set to "on" after a photo test or a new decision.
   - variable: AI_LISTING_DETAILS
-    value: "on"
+    value: "off"
     availability:
       - RUNTIME
-  # Price guide: on, because PRICE_TESTED_MODELS lists claude-opus-5-5 (Tony's decision, 2026-12-02).
+  # Price guide: this switch is on (Tony's decision, 2026-12-02), but the guide stays off until PRICE_TESTED_MODELS lists
+  # claude-opus-5-6.
   - variable: AI_PRICE_SUGGESTIONS
     value: "on"
     availability:
