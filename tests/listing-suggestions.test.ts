@@ -468,6 +468,7 @@ async function run(over: Partial<SuggestionDeps> = {}, request = post(JSON.strin
     claimUsage: uid => { calls.push(['usage', uid]); return deps.claimUsage(uid); },
     callClaude: photos => { calls.push(['claude', photos]); return deps.callClaude(photos); },
     saveEstimate: (...estimate) => { calls.push(['save', ...estimate]); return deps.saveEstimate(...estimate); },
+    log: over.log ?? (() => {}),
   }, testedModels);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.match(response.headers.get('content-type')!, /^application\/json/);
@@ -585,15 +586,57 @@ test('failed and unusable Claude replies return 503 and still count', async () =
   }
 });
 
+test('each failure logs one fixed reason, and a success logs nothing', async () => {
+  const cases: [string | null, Partial<SuggestionDeps>, Request?][] = [
+    [null, {}],
+    ['no-token', {}, post('{}')],
+    ['bad-token', { verifyToken: async () => { throw new Error('expired'); } }],
+    ['auth-unavailable', { verifyToken: async () => null }],
+    ['not-ucdavis-google', { verifyToken: async () => ({ uid: 'amy', firebase: { sign_in_provider: 'password' } }) }],
+    ['switched-off', { features: featuresOff }],
+    ['bad-body', {}, post('not JSON', signedIn)],
+    ['body-too-large', {}, post(tracked(Infinity).stream, signedIn)],
+    ['request-error', {}, post(new ReadableStream({ pull() { throw new Error('connection lost'); } }), signedIn)],
+    ['student-limit', { claimUsage: async () => 'student-limit' }],
+    ['site-limit', { claimUsage: async () => 'site-limit' }],
+    ['usage-error', { claimUsage: async () => { throw new Error('Firestore is down'); } }],
+    ['claude-call-error', { callClaude: async () => { throw new Error('timeout'); } }],
+    ['claude-call-error, status 400', { callClaude: async () => { throw Object.assign(new Error('data retention'), { status: 400 }); } }],
+    // Only a whole number is logged, never other text in its place.
+    ['claude-call-error', { callClaude: async () => { throw Object.assign(new Error('x'), { status: 'secret' }); } }],
+    ['refused', { callClaude: async () => message(goodReply, { stop_reason: 'refusal' }) }],
+    ['cut-off', { callClaude: async () => message(goodReply, { stop_reason: 'max_tokens' }) }],
+    ['schema-failed', { callClaude: async () => message(goodReply, { stop_reason: 'schema_enforcement_failed' }) }],
+    ['not-finished', { callClaude: async () => message(goodReply, { stop_reason: 'pause_turn' }) }],
+    ['bad-reply', { callClaude: async () => message('not JSON') }],
+    // Only Claude's status is logged, so another service's can't be mistaken for it.
+    ['save-estimate-error', { saveEstimate: async () => { throw Object.assign(new Error('x'), { status: 500 }); } }],
+  ];
+  for (const [reason, over, request] of cases) {
+    const lines: string[] = [];
+    await run({ ...over, log: line => { lines.push(line); } }, request, tested);
+    assert.deepEqual(lines, reason ? [`listing-suggestions: failed (${reason})`] : []);
+  }
+});
+
+test('a seller who leaves during the call is logged as leaving, not as a Claude failure', async () => {
+  const controller = new AbortController(), lines: string[] = [];
+  const request = new Request(post(JSON.stringify({ listingId, photos: [photo] }), signedIn), { signal: controller.signal });
+  await run({ callClaude: async () => { controller.abort(); throw new Error('aborted'); }, log: line => { lines.push(line); } }, request, tested);
+  assert.deepEqual(lines, ['listing-suggestions: failed (aborted)']);
+});
+
 test('error text is never returned or logged', async t => {
   const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(name => t.mock.method(console, name, () => {}));
+  const lines: string[] = [];
   const secret = 'sk-ant-test-secret';
   const boom = async () => { throw Object.assign(new Error(`${secret} Bearer good-token ${photo}`), { status: 401, headers: { 'x-api-key': secret } }); };
   for (const [name, expected] of [['verifyToken', 401], ['claimUsage', 503], ['callClaude', 503], ['saveEstimate', 503]] as const) {
-    const { status, body } = await run({ [name]: boom }, undefined, tested);
+    const { status, body } = await run({ [name]: boom, log: line => { lines.push(line); } }, undefined, tested);
     assert.equal(status, expected);
     assert.deepEqual(Object.keys(body), ['error']);
     for (const text of ['sk-ant', 'good-token', photo]) assert.equal(JSON.stringify(body).includes(text), false, text);
   }
   for (const log of logs) assert.equal(log.mock.callCount(), 0);
+  assert.deepEqual(lines, ['bad-token', 'usage-error', 'claude-call-error, status 401', 'save-estimate-error'].map(reason => `listing-suggestions: failed (${reason})`));
 });

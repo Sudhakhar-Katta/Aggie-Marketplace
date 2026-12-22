@@ -11,6 +11,28 @@ const MIN_PER_CATEGORY = 6;
 
 export const cost = (model, input, output) => (input * PRICES[model][0] + output * PRICES[model][1]) / 1_000_000;
 
+/**
+ * Builds the items from photo paths like "Good/Seating/blue-chair/front.jpg": rating, category, item name, photo.
+ * Capital letters don't matter in the rating and category. itemProblems() checks the result.
+ */
+export function itemsFromPaths(paths, categories) {
+  const named = (names, folder) => names.find(name => name.toLowerCase() === folder.toLowerCase()) ?? folder;
+  const items = new Map();
+  const problems = [];
+  // Sorted by name, so the photo order is the same on every computer.
+  for (const path of [...paths].sort()) {
+    const parts = path.split(/[\\/]/);
+    // Skip files that computers add themselves.
+    if (parts.some(part => part.startsWith(".")) || /^(thumbs\.db|desktop\.ini)$/i.test(parts.at(-1))) continue;
+    if (parts.length !== 4) { problems.push(`${path}: put it in rating/category/item, like Good/Seating/blue-chair/front.jpg.`); continue; }
+    const [rating, category, id] = parts;
+    const key = parts.slice(0, 3).join("/");
+    if (!items.has(key)) items.set(key, { id, rating: named(RATINGS, rating), category: named(categories, category), photos: [] });
+    items.get(key).photos.push(path);
+  }
+  return { items: [...items.values()], problems };
+}
+
 /** Returns a list of problems, which is empty if the items are ready. `photoExists` checks one path from the items file. */
 export function itemProblems(items, categories, photoExists) {
   if (!Array.isArray(items) || !items.length) return ["The items file must be a JSON list with at least one item."];
