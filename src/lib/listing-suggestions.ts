@@ -13,6 +13,8 @@ export interface Suggestions {
 }
 export interface SuggestionFeatures { details: boolean; condition: boolean }
 export const featuresOff: SuggestionFeatures = { details: false, condition: false };
+/** How long publishing waits for the photo check. The photo test reports how many replies took longer. */
+export const CHECK_WAIT_MS = 15_000;
 export const SUGGESTIONS_UNAVAILABLE = "AI suggestions aren't available right now. You can still fill in the form yourself.";
 
 /** Compares the seller's rating with Claude's. Claude never sees the seller's rating. */

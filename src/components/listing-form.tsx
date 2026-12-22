@@ -6,7 +6,7 @@ import { claudePhoto } from "@/lib/claude-photo";
 import { areas, categories, conditions, resolveCondition, validateListing, validatePhotos, type Condition, type ConditionChoice, type Listing, type ListingInput } from "@/lib/domain";
 import { descriptionCount, listingFieldErrors, listingFields, type ListingField } from "@/lib/listing-fields";
 import { addPhotos, listingPhoto, makeCover, PHOTO_ACCEPT, tooManyPhotosMessage } from "@/lib/listing-photo";
-import { compareRating, featuresOff, fillEmpty, SUGGESTIONS_UNAVAILABLE, type SuggestedDetails, type Suggestions } from "@/lib/listing-suggestions";
+import { CHECK_WAIT_MS, compareRating, featuresOff, fillEmpty, SUGGESTIONS_UNAVAILABLE, type SuggestedDetails, type Suggestions } from "@/lib/listing-suggestions";
 import { useMarketplace } from "./marketplace-provider";
 import { PriceGuide } from "./price-guide";
 import { useLaunch } from "./launch";
@@ -48,8 +48,6 @@ function FieldError({ name, errors }: { name: FieldKey; errors: Partial<Record<F
 }
 /** Claude's answer for one set of photos. */
 type Answer = { result: Suggestions } | { error: string };
-/** How long publishing waits for the photo check. */
-const CHECK_WAIT_MS = 15_000;
 
 async function requestSuggestions(listingId: string, files: File[], getToken: () => Promise<string>, signal: AbortSignal): Promise<Answer> {
   try {

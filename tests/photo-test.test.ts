@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { categories } from '../src/lib/domain.ts';
-import { estimate, finalSetProblems, itemProblems, RATINGS, score } from '../scripts/lib/photo-test.mjs';
+import { estimate, finalSetProblems, itemProblems, itemsFromPaths, RATINGS, score } from '../scripts/lib/photo-test.mjs';
 
 const real = categories.slice(1);
 const item = { id: 'item-01', category: 'Seating', rating: 'Good', photos: ['a.jpg'] };
@@ -20,6 +20,20 @@ test('items need a unique id, a real category, an allowed rating and 1-4 photos 
     assert.match(itemProblems([{ ...item, ...change }], real, () => true).join(), problem);
   }
   assert.match(itemProblems([item], real, () => false)[0], /can't find photo a\.jpg/);
+});
+
+test('photo folders become items, whatever the computer', () => {
+  const { items, problems } = itemsFromPaths(['Good/Seating/blue-chair/b.jpg', 'Good/Seating/blue-chair/a.jpg', 'worse-than-fair\\desks & tables\\old desk\\1.png', '.DS_Store', 'Good/Seating/blue-chair/Thumbs.db'], real);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(items, [
+    { id: 'blue-chair', rating: 'Good', category: 'Seating', photos: ['Good/Seating/blue-chair/a.jpg', 'Good/Seating/blue-chair/b.jpg'] },
+    { id: 'old desk', rating: 'worse-than-fair', category: 'Desks & tables', photos: ['worse-than-fair\\desks & tables\\old desk\\1.png'] },
+  ]);
+  assert.deepEqual(itemProblems(items, real, () => true), []);
+  // A photo in the wrong place, a misspelled folder and a repeated name are all reported.
+  assert.match(itemsFromPaths(['Good/chair.jpg'], real).problems[0], /rating\/category\/item/);
+  assert.match(itemProblems(itemsFromPaths(['Goood/Chairs/x/1.jpg'], real).items, real, () => true).join(), /category must be.*rating must be/);
+  assert.match(itemProblems(itemsFromPaths(['Good/Seating/x/1.jpg', 'Fair/Seating/x/1.jpg'], real).items, real, () => true).join(), /more than once/);
 });
 
 test('scores count each outcome, and worse than Fair rated as Fair is too high', () => {

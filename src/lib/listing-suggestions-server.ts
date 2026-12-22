@@ -1,5 +1,6 @@
 // Server only: the Claude prompt and request, photo and reply checks, daily limits, saved estimates and the request handler.
-// The route creates the Claude client, so tests can use a fake one. Never log photos, prompts, replies, tokens or errors.
+// The route creates the Claude client, so tests can use a fake one. A failed request logs one fixed reason code.
+// Never log photos, prompts, replies, tokens or error text.
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Firestore } from "firebase-admin/firestore";
 import { categories, conditions, type Category, type Condition } from "./domain.ts";
@@ -108,10 +109,20 @@ function cleanNotes(notes: unknown[], max: number): string[] {
   return notes.map(note => typeof note === "string" ? note.replace(/\s+/g, " ").trim().replace(/^([•*]\s*|[-–]\s+)/, "").slice(0, 200).replace(/[\s.;]+$/, "") : "").filter(Boolean).slice(0, max);
 }
 
+/** Why a reply didn't finish, as a fixed code for the log, or null if it did. */
+function unfinished(message: ClaudeReply): "refused" | "cut-off" | "schema-failed" | "not-finished" | null {
+  if (message.stop_reason === "end_turn") return null;
+  if (message.stop_reason === "refusal") return "refused";
+  if (message.stop_reason === "max_tokens") return "cut-off";
+  // Newer than some SDK versions' types: the reply never matched REPLY_SCHEMA.
+  if ((message.stop_reason as string) === "schema_enforcement_failed") return "schema-failed";
+  return "not-finished";
+}
+
 /** Returns null if the reply can't be used. Otherwise, leaves out invalid suggestions and anything that's switched off. */
 export function readClaudeReply(message: ClaudeReply, features: SuggestionFeatures, testedModels = CONDITION_TESTED_MODELS): Suggestions | null {
   // Check this before reading any content, because a refused or cut-off reply can't be trusted.
-  if (message.stop_reason !== "end_turn") return null;
+  if (unfinished(message)) return null;
   let reply: unknown;
   try { reply = JSON.parse(message.content.map(block => block.type === "text" ? block.text : "").join("")); } catch { return null; }
   if (!isObject(reply) || !isObject(reply.condition)) return null;
@@ -270,36 +281,55 @@ export interface SuggestionDeps {
   claimUsage(uid: string): Promise<UsageResult>;
   callClaude(photos: string[]): Promise<ClaudeReply>;
   saveEstimate(uid: string, listingId: string, condition: Condition): Promise<void>;
+  /** Gets the one line a failed request logs. Defaults to console.warn. */
+  log?(line: string): void;
 }
 
 /**
  * The order matters: check sign-in before reading photos, count usage only for valid photos and before calling Claude,
  * and save the rating before the seller sees it.
+ *
+ * Every failure logs one line, "listing-suggestions: failed (<reason>)", with a fixed code from this file (the README lists
+ * them). A Claude call that throws also logs the API's HTTP status, if there is one. Sellers only see the general message.
  */
 export async function handleSuggestionRequest(request: Request, deps: SuggestionDeps, testedModels = CONDITION_TESTED_MODELS): Promise<Response> {
-  const fail = (error: string, status: number) => Response.json({ error }, { status, headers: noStore });
+  const log = deps.log ?? ((line: string) => console.warn(line));
+  const fail = (reason: string, error: string, status: number) => {
+    log(`listing-suggestions: failed (${reason})`);
+    return Response.json({ error }, { status, headers: noStore });
+  };
   const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  if (!token) return fail("Student sign-in required.", 401);
+  if (!token) return fail("no-token", "Student sign-in required.", 401);
   let identity;
-  try { identity = await deps.verifyToken(token); } catch { return fail("Sign in again to continue.", 401); }
-  if (!identity) return fail(SUGGESTIONS_UNAVAILABLE, 503);
-  if (!hasUcDavisAccess(identity)) return fail(SIGN_IN_WITH_GOOGLE, 403);
-  if (!deps.features.details && !deps.features.condition) return fail(SUGGESTIONS_UNAVAILABLE, 503);
+  try { identity = await deps.verifyToken(token); } catch { return fail("bad-token", "Sign in again to continue.", 401); }
+  if (!identity) return fail("auth-unavailable", SUGGESTIONS_UNAVAILABLE, 503);
+  if (!hasUcDavisAccess(identity)) return fail("not-ucdavis-google", SIGN_IN_WITH_GOOGLE, 403);
+  if (!deps.features.details && !deps.features.condition) return fail("switched-off", SUGGESTIONS_UNAVAILABLE, 503);
+  // Where a thrown error came from, for the log.
+  let step: "request" | "usage" | "claude-call" | "reply" | "save-estimate" = "request";
   try {
     const input = await readSuggestionRequest(request);
-    if ("error" in input) return fail(input.error, input.status);
+    if ("error" in input) return fail(input.status === 413 ? "body-too-large" : "bad-body", input.error, input.status);
     // If the seller skipped or left, don't use up a call.
-    if (request.signal.aborted) return fail(SUGGESTIONS_UNAVAILABLE, 503);
+    if (request.signal.aborted) return fail("aborted", SUGGESTIONS_UNAVAILABLE, 503);
+    step = "usage";
     const usage = await deps.claimUsage(identity.uid);
-    if (usage !== "ok") return fail(limitMessages[usage], 429);
-    const suggestions = readClaudeReply(await deps.callClaude(input.photos), deps.features, testedModels);
-    if (!suggestions) return fail(SUGGESTIONS_UNAVAILABLE, 503);
+    if (usage !== "ok") return fail(usage, limitMessages[usage], 429);
+    step = "claude-call";
+    const reply = await deps.callClaude(input.photos);
+    step = "reply";
+    const suggestions = readClaudeReply(reply, deps.features, testedModels);
+    if (!suggestions) return fail(unfinished(reply) ?? "bad-reply", SUGGESTIONS_UNAVAILABLE, 503);
     // Like new, Good and Fair can be used as an AI estimate. If one can't be saved, the request fails, so nobody uses a rating we can't confirm later.
     const estimate = conditions.find(condition => condition === suggestions.condition?.rating);
+    step = "save-estimate";
     if (estimate) await deps.saveEstimate(identity.uid, input.listingId, estimate);
     return Response.json(suggestions, { headers: noStore });
-  } catch {
+  } catch (error) {
     // Don't log or return the error, because it could include photos, the prompt or account details.
-    return fail(SUGGESTIONS_UNAVAILABLE, 503);
+    // Log only the step it came from and, for a Claude call, the API's HTTP status (the SDK's APIError.status).
+    if (request.signal.aborted) return fail("aborted", SUGGESTIONS_UNAVAILABLE, 503);
+    const status = step === "claude-call" ? (error as { status?: unknown } | null)?.status : undefined;
+    return fail(Number.isInteger(status) ? `${step}-error, status ${status}` : `${step}-error`, SUGGESTIONS_UNAVAILABLE, 503);
   }
 }

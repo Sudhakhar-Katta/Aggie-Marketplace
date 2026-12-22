@@ -290,6 +290,21 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 - **Misleading photos:** these can still work. A record shows that Claude gave the rating, not that the photos show the real item. A seller could use photos of a nicer item, or keep trying until they get a better rating.
 - **Changed ratings:** a record doesn't show which rating the buyer saw. While an item is available (including after a cancelled meetup, or if a request is never accepted), a seller could switch to an older AI rating to avoid points. Changing the rating then can also cost an honest seller this protection. Saving the rating when each chat starts and again when the request is accepted would help, but scoring would still need a rule for changes in between. It also wouldn't show what the buyer saw if they met before the request was accepted, or if it never was.
 
+**When a request fails,** the seller sees the same short message, and the server logs one line with a fixed reason. On the live site, search the App Hosting server log for `listing-suggestions:`. Photos, replies, tokens, account IDs and error text are never logged, and a request that works logs nothing.
+
+| `listing-suggestions: failed (<reason>)` | What happened |
+|---|---|
+| `no-token`, `bad-token`, `not-ucdavis-google` | Not signed in, an expired sign-in, or one that isn't UC Davis Google |
+| `auth-unavailable` | The server couldn't check the sign-in, because its Firebase setup isn't working |
+| `switched-off` | Both features are off |
+| `bad-body`, `body-too-large`, `request-error` | The photos weren't valid, were too large, or couldn't be read |
+| `student-limit`, `site-limit`, `usage-error` | A daily limit was reached, or the count couldn't be saved |
+| `claude-call-error, status <number>` | The API refused the call. 400 can mean no credit or no 30-day data retention, 401 a bad key, 429 a rate limit, and 529 a busy API |
+| `claude-call-error` | A timeout (45 seconds) or a network problem |
+| `refused`, `cut-off`, `schema-failed`, `not-finished`, `bad-reply` | Claude declined, ran out of tokens, didn't match the reply format, stopped for another reason, or sent a reply that couldn't be used |
+| `reply-error`, `save-estimate-error` | Reading the reply failed, or the rating couldn't be saved in `aiEstimates` |
+| `aborted` | The seller skipped or left |
+
 **Hosting:** the key is already saved in Secret Manager as `anthropic-api-key`, so don't create another secret. The live site's backend was given access on 2026-12-02 with `firebase apphosting:secrets:grantaccess anthropic-api-key --backend aggie-marketplace --location us-central1 --project aggie-furniture-plus`, so don't repeat it. The settings below are already under `env:` in `apphosting.yaml`, and they take effect with the next app deploy, which is the switch-over's step 3 (`firebase deploy --only apphosting --project aggie-furniture-plus`). Never put the key itself in that file. To turn AI off, remove both settings and deploy only the app again.
 
 ```yaml
@@ -306,14 +321,20 @@ Sellers can ask Claude to suggest a title, category, description and condition f
 
 ### Photo test
 
+Sort the photos into folders by rating, category and item, such as `Good/Seating/blue-chair/front.jpg`. The rating folders are `Like new`, `Good`, `Fair` and `worse-than-fair`. Photos must be JPG, PNG or WebP, 1-4 for each item.
+
 `scripts/test-condition-ratings.mjs` compares Claude's ratings with ratings that two people agreed on in person. The final test needs exactly 40 items, with at least 8 of each rating and 6 in each category, so always giving the same answer can't pass. Use different items to adjust the prompt. Keep the items, photos and results outside any git folder, and get the owners' written permission first. The file format is at the top of the script.
 
 ```powershell
 # Only checks the items and shows the estimated cost. Nothing is sent.
-node scripts/test-condition-ratings.mjs C:\path\to\items.json
+node scripts/test-condition-ratings.mjs C:\path\to\photos
 # Makes paid calls. Needs ANTHROPIC_API_KEY in this terminal.
-node scripts/test-condition-ratings.mjs C:\path\to\items.json --run --out C:\path\to\results.json
+node scripts/test-condition-ratings.mjs C:\path\to\photos --run --out C:\path\to\results.json
 ```
+
+**Start with a folder that holds one item.** That's a single paid call of a few cents, and it shows whether the key, credit and data retention work with the model. If the API refuses the first call, the script stops and shows why.
+
+It tests only the model the site uses, unless you add `--model`. The photos are prepared the way the seller form does it. The summary lists each item that didn't match, and how many replies took longer than the 15 seconds that publishing waits.
 
 To pass the condition test, at least 32 of the 40 ratings must match, with no more than 2 too high. To pass the suggestions test, at least 38 categories must be correct. A person must also check every title and description for made-up details. If the model, effort, rating guide, prompt or photo settings change, clear `CONDITION_TESTED_MODELS`, turn off detail suggestions, and test again with new items.
 
