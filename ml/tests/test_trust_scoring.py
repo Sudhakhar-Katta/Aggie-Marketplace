@@ -6,7 +6,7 @@ import re
 import pytest
 
 from ml.trust.events import EVENT_KEYS, condition_gap, validate_trust_event
-from ml.trust.scoring import DEFAULT_CONFIG, score_all, score_document, score_user
+from ml.trust.scoring import DEFAULT_CONFIG, LIVE_CONFIG, score_all, score_document, score_user
 
 DAY = 86_400_000
 NOW = 1793491200000
@@ -188,3 +188,43 @@ def test_ai_condition_reports_dont_change_other_points_or_credit():
         assert with_report[key] == without[key]
     assert with_report["exchanges"]["clean"] == 1
 
+
+
+@pytest.mark.parametrize("events", [
+    [("user-report", {"reason": r, "conversationId": "c"}) for r in ("no-show", "aggressive", "fake-payment", "price-changed-at-pickup", "condition-misrepresented")],
+    [("user-report", {"reason": "aggressive"})] * 12,  # a new chat each time
+    [("no-show", {}), ("payment-failed", {}), ("safety-feedback", {"feltSafe": False})] * 3,
+])
+def test_one_person_alone_cannot_put_someone_up_for_review(events):
+    new = {"uid": "s", "createdAt": NOW - 2 * DAY}
+    alone = score([event(t, **{**f, "actorId": "angry"}) for t, f in events], new)
+    assert alone["band"] == "watch"  # moderators still see it
+    if alone["score"] == DEFAULT_CONFIG.review_at - 1:
+        assert any("comes from one person" in reason for reason in alone["reasons"])
+    joined = score([event(t, **{**f, "actorId": f"p{n % 3}"}) for n, (t, f) in enumerate(events * 2)], new)
+    assert joined["band"] == "review"
+
+
+def test_every_recent_report_reaches_a_moderator():
+    """The report form promises "A moderator will look at it"."""
+    result = score([event("user-report", reason="aggressive")])
+    assert (result["band"], result["behaviors"]) == ("watch", ["aggressive"])
+    assert result["reasons"] == ["Reported for aggressive behavior (1 report from 1 person)."]
+    assert score([event("user-report", 31, reason="aggressive")])["band"] == "ok"
+
+
+def test_young_accounts_only_count_more_once_the_site_is_a_month_old():
+    opened = LIVE_CONFIG.opened_at
+    def factor(day, age):
+        now = opened + day * DAY
+        return score_user({"uid": "s", "createdAt": now - age * DAY}, [], now, LIVE_CONFIG)["newAccountFactor"]
+    assert [factor(-5, 3), factor(3, 3), factor(29, 10)] == [1, 1, 1]
+    assert [factor(31, 10), factor(31, 20), factor(31, 45)] == [1.5, 1.25, 1]
+
+
+def test_trading_with_one_friend_earns_credit_once():
+    problem = [event("no-show"), event("no-show")]
+    trades = lambda actor: [event("exchange-completed", agreedPrice=5, finalPrice=5, actorId=actor(n)) for n in range(6)]  # noqa: E731
+    base, friend, many = score(problem), score(problem + trades(lambda n: "friend")), score(problem + trades(lambda n: f"p{n}"))
+    assert abs(base["raw"] - friend["raw"] - DEFAULT_CONFIG.clean_exchange_credit) < 0.2
+    assert many["raw"] < friend["raw"]

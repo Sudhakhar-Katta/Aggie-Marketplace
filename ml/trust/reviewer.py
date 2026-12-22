@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from bisect import bisect_right
 from itertools import accumulate
 from typing import Any
@@ -146,6 +147,32 @@ def parse_finding(response: Any) -> dict:
     return finding
 
 
+def _plain(text: str) -> str:
+    """Text with the differences that don't matter in a quote removed: case, spacing, quote marks and who-said-it labels."""
+    text = re.sub(r"\b(THEM|OTHER): ", "", _escape(text)).replace("⏎", " ")
+    return " ".join(re.sub(r"[\"'“”‘’`]", "", text).lower().split())
+
+
+def drop_made_up_quotes(finding: dict, context: dict) -> int:
+    """Remove evidence whose quote no student wrote, and return how many were removed. Moderators act on these quotes."""
+    texts = [report.get("note") or "" for report in context["reports"]]
+    for convo in context["conversations"]:
+        listing = convo.get("listing") or {}
+        texts += [listing.get("title") or "", listing.get("description") or "", " ".join(m["text"] for m in convo["messages"])]
+    written = [_plain(text) for text in texts]
+
+    def real(quote: str) -> bool:
+        parts = [part for part in (_plain(p) for p in re.split(r"\[?(?:\.\.\.|…)\]?|\[Messages left out: \d+\]", quote)) if part]
+        return bool(parts) and any(all(part in text for part in parts) for text in written)
+
+    kept = [item for item in finding["evidence"] if real(item["quote"])]
+    removed = len(finding["evidence"]) - len(kept)
+    finding["evidence"] = kept
+    if removed and not kept and finding["suggestedAction"] == "warn":
+        finding["suggestedAction"] = "review"  # a warning needs evidence a moderator can check
+    return removed
+
+
 class TrustReviewer:
     """Calls Claude for one structured finding per student. `client` is an anthropic.Anthropic (or a test double)."""
 
@@ -168,7 +195,9 @@ class TrustReviewer:
         )
         finding = parse_finding(response)
         finding["model"] = getattr(response, "model", self.model)
-        left_out = {"Messages Claude didn't see, from the middle of very long chats": sum(count for _, count in _fit_chats(context).values()),
+        made_up = drop_made_up_quotes(finding, context)
+        left_out = {"Quotes removed because they don't match anything students wrote": made_up,
+                    "Messages Claude didn't see, from the middle of very long chats": sum(count for _, count in _fit_chats(context).values()),
                     "Chats Claude didn't see": context.get("chatsLeftOut")}
         # Moderators always need to know, whatever Claude says.
         finding["caveats"] = " ".join([*(f"{what}: {count}." for what, count in left_out.items() if count), finding["caveats"]])

@@ -61,7 +61,7 @@ def test_bad_actors_misbehave_more_than_honest_students():
 
 def test_seed_1_results_are_stable():
     overall = evaluate(simulate(seed=1))["overall"]
-    assert (overall["flagged"], overall["precision"]["hits"], overall["badActors"], overall["honestFlagRate"]["hits"]) == (46, 43, 60, 3)
+    assert (overall["flagged"], overall["precision"]["hits"], overall["badActors"], overall["honestFlagRate"]["hits"]) == (45, 42, 60, 3)
 
 
 def test_held_out_seeds_quality_gate():

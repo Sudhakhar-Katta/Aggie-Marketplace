@@ -2,7 +2,7 @@
 
 Every pass:
   1. Rescore each student in the queue with the rules (scoring.py) and write trustScores/{uid}.
-  2. For anyone in the review or watch band whose score changed since their last finding, gather their chats,
+  2. For anyone in the review or watch band with new evidence since their last finding, gather their chats,
      the reports against them and their listings (with photos), and ask Claude for a finding + suggested action
      (reviewer.py). Write trustFindings/{uid}. A moderator decides on /admin; the agent never bans or hides anyone.
   3. Optionally (--chats), check new chat messages and write chatFlags for risky ones (chat_monitor.py).
@@ -23,7 +23,7 @@ from pathlib import Path
 from string import ascii_uppercase
 
 from .events import BEHAVIOR_LABELS, has_ai_estimate
-from .scoring import score_document, score_user
+from .scoring import DEFAULT_CONFIG, LIVE_CONFIG, score_document, score_user
 from .reviewer import MAX_CONVERSATIONS, ReviewError
 from .chat_monitor import split_chat
 
@@ -71,7 +71,23 @@ def review_context(store, uid: str, score: dict, events: list[dict]) -> dict:
 def needs_review(score: dict, finding: dict | None) -> bool:
     if score["band"] not in REVIEW_BANDS:
         return False
+    # Only new evidence is worth another paid review. A clean trade or an aging report must not reopen a decided case.
+    if finding is not None and "evidenceCountAtReview" in finding:
+        return finding["evidenceCountAtReview"] != score["evidenceCount"]
     return finding is None or finding.get("scoreAtReview") != score["score"] or finding.get("eventCountAtReview") != score["eventCount"]
+
+
+DECISIONS = {"warned": "Warned", "needs-review": "Needs more review", "no-action": "No action"}  # decisionLabels in src/lib/trust.ts
+
+
+def earlier_decisions(finding: dict | None) -> list[dict]:
+    """Every decision moderators have made about a student, oldest first, so a new finding never erases one."""
+    if not finding:
+        return []
+    earlier = list(finding.get("earlierDecisions", []))
+    if finding.get("moderatorDecision"):
+        earlier.append({key: finding.get(key) for key in ("moderatorDecision", "decidedBy", "decidedAt")})
+    return earlier
 
 
 def run_once(store, reviewer=None, now: int | None = None, limit: int | None = None, dry_run: bool = False, log=print) -> dict:
@@ -79,12 +95,20 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
     now = now or int(time.time() * 1000)
     stats = {"rescored": 0, "reviewed": 0, "skipped": 0, "errors": 0}
     to_review = []
+
+    def queue_again(uid, subject):  # this pass already read the queue, so the retry happens next pass
+        try:
+            store.write_pending(uid, {"queuedAt": now, "demo": bool(subject.get("demo"))})
+        except Exception as error:
+            log(f"  ! {uid}: couldn't be queued again: {error}")
+
     for uid in store.pending():
         try:
             subject = store.subject(uid) or {"uid": uid, "createdAt": now}
             previous = store.finding(uid)
             events = store.events_for(uid)
-            score = score_user({"uid": uid, "createdAt": subject.get("createdAt", now)}, events, now)
+            score = score_user({"uid": uid, "createdAt": subject.get("createdAt", now)}, events, now,
+                               DEFAULT_CONFIG if subject.get("demo") else LIVE_CONFIG)
             store.write_score(uid, {**score_document(score, subject.get("displayName"), source="simulator" if subject.get("demo") else "app"),
                                     "signals": score["signals"]})
             store.clear_pending(uid)  # last, so a student who fails above stays queued for the next pass
@@ -94,22 +118,20 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
             continue
         stats["rescored"] += 1
         if needs_review(score, previous):
-            to_review.append((score, events, subject))
+            to_review.append((score, events, subject, previous))
     to_review.sort(key=lambda item: -item[0]["score"])
-    for index, (score, events, subject) in enumerate(to_review):
+    for index, (score, events, subject, previous) in enumerate(to_review):
         uid = score["uid"]
         if limit is not None and index >= limit:
             stats["skipped"] += 1
+            queue_again(uid, subject)
             continue
         try:
             context = review_context(store, uid, score, events)
         except Exception as error:  # one failed read must not stop the pass
             stats["errors"] += 1
             log(f"  ! {uid}: not reviewed, couldn't load their chats: {error}")
-            try:  # this pass already read the queue, so the retry happens next pass
-                store.write_pending(uid, {"queuedAt": now, "demo": bool(subject.get("demo"))})
-            except Exception as queue_error:
-                log(f"  ! {uid}: couldn't be queued again: {queue_error}")
+            queue_again(uid, subject)
             continue
         if dry_run or reviewer is None:
             from .reviewer import build_review_messages
@@ -118,18 +140,33 @@ def run_once(store, reviewer=None, now: int | None = None, limit: int | None = N
                 f"{len(context['conversations'])} conversations, {len(context['reports'])} reports")
             if index == 0:
                 log(text[:2500] + ("\n…" if len(text) > 2500 else ""))
+            queue_again(uid, subject)
             continue
         try:
             finding = reviewer.review(context)
-        except Exception as error:  # one bad review must not stop the pass; it's retried when the score changes
+        except (ReviewError, json.JSONDecodeError) as error:
+            # Claude answered, but the answer can't be used. Asking again would cost money and probably fail too.
             stats["errors"] += 1
-            log(f"  ! {uid}: review failed: {error}")
+            log(f"  ! {uid}: not reviewed until there's new evidence: {error}")
+            continue
+        except Exception as error:  # one bad review must not stop the pass
+            stats["errors"] += 1
+            log(f"  ! {uid}: review failed, trying again next pass: {error}")
+            queue_again(uid, subject)
             continue
         labels = {v: k for k, v in context["labels"].items()}
         for item in finding.get("evidence", []):
             item["conversationId"] = labels.get(item.get("conversation"), "")
+        try:
+            previous = store.finding(uid)  # a moderator may have decided while Claude was reading
+        except Exception as error:
+            log(f"  ! {uid}: couldn't check for a newer decision: {error}")
+        earlier = earlier_decisions(previous)
+        if earlier:
+            finding["caveats"] = f"Before this review, a moderator chose: {DECISIONS.get(earlier[-1]['moderatorDecision'], 'unknown')}. {finding['caveats']}"
         doc = {"uid": uid, "displayName": subject.get("displayName") or uid, **finding,
                "scoreAtReview": score["score"], "bandAtReview": score["band"], "eventCountAtReview": score["eventCount"],
+               "evidenceCountAtReview": score["evidenceCount"], "earlierDecisions": earlier,
                "reviewedAt": now, "status": "open", "moderatorDecision": None, "decidedBy": None, "decidedAt": None,
                "demo": bool(subject.get("demo"))}
         store.write_finding(uid, doc)

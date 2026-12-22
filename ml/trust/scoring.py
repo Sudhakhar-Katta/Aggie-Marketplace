@@ -6,14 +6,20 @@ Rules, in order:
    a conversation count once per reporter per behavior. A report that repeats an observed no-show doesn't double
    it, and one angry person can't stack reports.
 3. The first incident of each behavior counts at `first_incident_factor`; repeats count in full.
-4. Penalties are multiplied for young accounts, then clean completed exchanges are subtracted (capped).
-5. The result maps onto 0-100 and a band. "review" means a moderator should look, never an automatic action.
+   Everything one person says about a student is one point of view: their strongest incident counts in full and the
+   rest at `same_person_factor`, whatever the reason or chat.
+4. Penalties are multiplied for young accounts (not while the whole site is new), then clean completed exchanges are
+   subtracted (capped, and once per trading partner, so two friends can't trade back and forth for credit).
+5. The result maps onto 0-100 and a band. "review" means a moderator should look, never an automatic action. It takes
+   at least `review_needs_people` different people. With fewer, the student stays on the watch list, which moderators
+   and Claude still see. A report from the last `report_visible_days` always puts them at least on the watch list, because
+   the report form promises that a moderator will look at it.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable
 
 from .events import BEHAVIOR_CATEGORY, BEHAVIORS, REPORT_BEHAVIOR, condition_gap, is_ai_condition_report
@@ -45,19 +51,28 @@ class TrustConfig:
     half_life_days: float = 90
     points: Points = field(default_factory=Points)
     first_incident_factor: float = 0.6
+    same_person_factor: float = 0.25
+    review_needs_people: int = 2
     clean_exchange_credit: float = 3
     max_credit: float = 18
     # Penalty multiplier for young accounts: (max_age_days, factor), youngest first.
     new_account: tuple[tuple[float, float], ...] = ((14, 1.5), (30, 1.25))
+    # When the site opened (epoch ms). Every account is new at first, so a young one says nothing about the student
+    # until `opening_days` later. None = the site has been open for a long time.
+    opened_at: int | None = None
+    opening_days: float = 30
     # score = 100 * (1 - e^(-raw/scale))
     scale: float = 40
     watch_at: int = 25
     review_at: int = 50
     # A behavior is named as a reason once its points reach this.
     behavior_tag_at: float = 16
+    report_visible_days: float = 30
 
 
 DEFAULT_CONFIG = TrustConfig()
+# Real students. Opening day is 2027-01-11 00:00 Pacific, the same as NEXT_PUBLIC_LAUNCH_AT in apphosting.yaml.
+LIVE_CONFIG = replace(DEFAULT_CONFIG, opened_at=1799654400000)
 
 
 def _evidence(event: dict, config: TrustConfig) -> tuple[str, float, bool] | None:
@@ -100,8 +115,10 @@ def score_user(subject: dict, all_events: Iterable[dict], now: int, config: Trus
     incidents: dict[str, dict] = {}
     report_stats: dict[str, dict] = {}
     troubled: set[str] = set()
+    evidence_count = 0
     for event in events:
         evidence = _evidence(event, config)
+        evidence_count += evidence is not None or is_ai_condition_report(event)
         if evidence is None:
             continue
         behavior, base, is_report = evidence
@@ -121,11 +138,18 @@ def score_user(subject: dict, all_events: Iterable[dict], now: int, config: Trus
         points = base * decay(event)
         existing = incidents.get(key)
         if existing is None or points > existing["points"]:
-            incidents[key] = {"behavior": behavior, "points": points}
+            incidents[key] = {"behavior": behavior, "points": points, "actor": event["actorId"]}
+
+    people: set[str] = set()
+    for incident in sorted(incidents.values(), key=lambda i: i["points"], reverse=True):
+        if incident["actor"] in people:
+            incident["points"] *= config.same_person_factor
+        people.add(incident["actor"])
 
     # 3. Pattern weighting per behavior (the strongest incident counts as the "first").
     age_days = max(0, (now - subject["createdAt"]) / DAY_MS)
-    factor = next((f for max_age, f in config.new_account if age_days < max_age), 1)
+    opening = config.opened_at is not None and now < config.opened_at + config.opening_days * DAY_MS
+    factor = 1 if opening else next((f for max_age, f in config.new_account if age_days < max_age), 1)
     signals = []
     for behavior in BEHAVIORS:
         found = sorted((i for i in incidents.values() if i["behavior"] == behavior), key=lambda i: i["points"], reverse=True)
@@ -143,10 +167,10 @@ def score_user(subject: dict, all_events: Iterable[dict], now: int, config: Trus
     # 4. Credit for clean trades.
     completed = [e for e in events if e["type"] == "exchange-completed"]
     clean = [e for e in completed if not e.get("conversationId") or e["conversationId"] not in troubled]
-    credit_sum = 0.0
+    newest_with: dict[str, float] = {}  # one credit per trading partner, for the latest trade
     for event in clean:
-        credit_sum += config.clean_exchange_credit * decay(event)
-    credit = min(config.max_credit, credit_sum)
+        newest_with[event["actorId"]] = max(newest_with.get(event["actorId"], 0), decay(event))
+    credit = min(config.max_credit, config.clean_exchange_credit * sum(newest_with.values()))
     penalty = 0.0
     for signal in signals:
         penalty += signal["points"]
@@ -154,8 +178,16 @@ def score_user(subject: dict, all_events: Iterable[dict], now: int, config: Trus
 
     # 5. Score and band.
     score = js_round(100 * (1 - math.exp(-raw / config.scale)))
+    held_back = score >= config.review_at and len(people) < config.review_needs_people
+    if held_back:
+        score = config.review_at - 1
+    reported = any(e["type"] == "user-report" and not is_ai_condition_report(e)
+                   and now - e["createdAt"] < config.report_visible_days * DAY_MS for e in events)
+    report_only = reported and score < config.watch_at
+    if report_only:
+        score = config.watch_at
     band = "review" if score >= config.review_at else "watch" if score >= config.watch_at else "ok"
-    tagged = [s for s in signals if s["points"] >= config.behavior_tag_at]
+    tagged = [s for s in signals if s["points"] >= config.behavior_tag_at or (report_only and s["reports"])]
     behaviors = [s["behavior"] for s in tagged]
     exchanges = {
         "completed": len(completed), "clean": len(clean),
@@ -165,13 +197,13 @@ def score_user(subject: dict, all_events: Iterable[dict], now: int, config: Trus
     return {
         "uid": uid, "score": score, "band": band, "needsReview": band == "review", "behaviors": behaviors,
         "primaryCategory": BEHAVIOR_CATEGORY[behaviors[0]] if behaviors else None,
-        "reasons": _explain(tagged, events, exchanges, age_days, factor),
+        "reasons": _explain(tagged, events, exchanges, age_days, factor, held_back),
         "signals": signals, "exchanges": exchanges, "accountAgeDays": math.floor(age_days), "newAccountFactor": factor,
-        "raw": js_round(raw, 1), "eventCount": len(events), "computedAt": now,
+        "raw": js_round(raw, 1), "eventCount": len(events), "evidenceCount": evidence_count, "computedAt": now,
     }
 
 
-def _explain(signals: list[dict], events: list[dict], exchanges: dict, age_days: float, factor: float) -> list[str]:
+def _explain(signals: list[dict], events: list[dict], exchanges: dict, age_days: float, factor: float, held_back: bool) -> list[str]:
     reasons = []
     for signal in signals:
         reports = (f" ({_plural(signal['reports'], 'report')} from {_plural(signal['reporters'], 'person', 'people')})"
@@ -203,6 +235,8 @@ def _explain(signals: list[dict], events: list[dict], exchanges: dict, age_days:
                            if count else f"Reported for aggressive behavior{reports}.")
     if reasons and factor > 1:
         reasons.append(f"New account ({_plural(math.floor(age_days), 'day')} old), so each issue counts more.")
+    if held_back:
+        reasons.append("All of this comes from one person, so the score stops at the watch list.")
     if reasons and exchanges["clean"]:
         reasons.append(f"{_plural(exchanges['clean'], 'exchange')} went smoothly.")
     ai_reports = sum(1 for e in events if is_ai_condition_report(e))
