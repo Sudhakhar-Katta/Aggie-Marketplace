@@ -3,7 +3,7 @@
 //
 //   node scripts/test-condition-ratings.mjs <items.json>
 //   node scripts/test-condition-ratings.mjs <items.json> --run --out <results.json>
-//   Add --model claude-opus-5-5 to test one model. Otherwise, it tests all three.
+//   Add --model claude-opus-5-6 to test one model. Otherwise, it tests all four.
 //
 // items.json: [{ "id": "item-01", "category": "Seating", "rating": "Good", "photos": ["item-01-a.jpg"] }]
 // Use the rating that two people agreed on in person, before seeing Claude's: Like new, Good, Fair or worse-than-fair.

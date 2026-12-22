@@ -56,9 +56,9 @@ test('features need a key, their own switch and a tested model', () => {
   for (const AI_LISTING_DETAILS of [undefined, '', 'off', 'true', 'ON']) assert.deepEqual(suggestionFeatures({ ...env, AI_LISTING_DETAILS }, tested), { details: false, condition: true });
 });
 
-test('condition features are on for the listed model only (Tony, 2026-12-02, before the photo test)', () => {
-  assert.deepEqual(CONDITION_TESTED_MODELS, [CLAUDE_MODEL]);
-  assert.deepEqual(suggestionFeatures({ ANTHROPIC_API_KEY: 'test-key', AI_LISTING_DETAILS: 'on' }), { details: true, condition: true });
+test('condition features are off until claude-opus-5-6 is tested or approved', () => {
+  assert.deepEqual(CONDITION_TESTED_MODELS, []);
+  assert.deepEqual(suggestionFeatures({ ANTHROPIC_API_KEY: 'test-key', AI_LISTING_DETAILS: 'on' }), { details: true, condition: false });
   assert.deepEqual(suggestionFeatures({ AI_LISTING_DETAILS: 'on' }), { details: false, condition: false });
 });
 
@@ -67,7 +67,7 @@ test('the Claude request only has fixed settings, the photos and one fixed instr
   const request = buildClaudeRequest(['photo-1', 'photo-2']);
   // Listing every key also proves there's no thinking setting, sampling setting or metadata.
   assert.deepEqual(Object.keys(request).sort(), ['betas', 'fallbacks', 'max_tokens', 'messages', 'model', 'output_config', 'system']);
-  assert.equal(request.model, 'claude-opus-5-5');
+  assert.equal(request.model, 'claude-opus-5-6');
   assert.equal(request.max_tokens, 8000);
   assert.equal(request.output_config?.effort, 'medium');
   assert.equal(request.output_config?.format?.type, 'json_schema');
@@ -217,8 +217,9 @@ test("an untested model's rating isn't used, but its details are", () => {
   const iterations = (...entries: object[]) => ({ usage: { iterations: entries } });
   assert.deepEqual(answered({ model: other }), unused);
   assert.deepEqual(answered({}, []), unused);
-  // By default, it uses the real list, which has CLAUDE_MODEL (Tony's decision, 2026-12-02).
-  assert.deepEqual(readClaudeReply(message(goodReply), bothOn), used);
+  assert.deepEqual(answered({}), used);
+  // By default, it uses the real list, which is empty until claude-opus-5-6 is tested or approved.
+  assert.deepEqual(readClaudeReply(message(goodReply), bothOn), unused);
   // A normal answer also has iterations.
   assert.deepEqual(answered(iterations({ type: 'message', model: CLAUDE_MODEL })), used);
   // A fallback on this request has a fallback block.
@@ -476,9 +477,9 @@ const verified = ['verify', 'good-token'], counted = ['usage', 'amy'];
 const unavailable = { status: 503, body: { error: SUGGESTIONS_UNAVAILABLE } };
 
 test('a valid request runs each step once, in order', async () => {
-  assert.deepEqual(await run(), {
+  assert.deepEqual(await run({}, undefined, tested), {
     status: 200, calls: [verified, counted, ['claude', [photo]], ['save', 'amy', listingId, goodReply.condition.rating]],
-    // The real list has CLAUDE_MODEL, so the rating is saved and then used.
+    // The model is in the tested list, so the rating is saved and then used.
     body: { photoProblem: 'none', details: goodDetails, condition: goodReply.condition },
   });
   assert.deepEqual((await run({}, undefined, [])).body, { photoProblem: 'none', details: goodDetails, condition: cannotTell });

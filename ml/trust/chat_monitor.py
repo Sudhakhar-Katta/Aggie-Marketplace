@@ -82,7 +82,7 @@ class ChatMonitor:
             system=SYSTEM_PROMPT,
             messages=build_chat_messages(conversation, messages, new_ids),
         )
-        if response.stop_reason in ("refusal", "max_tokens"):
+        if response.stop_reason != "end_turn":  # refused, cut off, or the answer never matched FLAG_SCHEMA
             raise ReviewError(f"Chat check stopped: {response.stop_reason}.")
         text = next((b.text for b in response.content if b.type == "text"), '{"flags": []}')
         shown = _label(messages)

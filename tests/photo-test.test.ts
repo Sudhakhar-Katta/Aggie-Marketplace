@@ -76,10 +76,10 @@ test('only a balanced set of 40 can pass', () => {
 
 test("the estimate matches the plan's cost for 40 items with 4 photos", () => {
   const items = Array.from({ length: 40 }, () => ({ photos: ['1', '2', '3', '4'] }));
-  const opus = estimate(items, 'claude-opus-5-5');
+  const opus = estimate(items, 'claude-opus-5-6');
   assert.equal(opus.calls, 40);
   assert.equal((opus.about / 40).toFixed(3), '0.064');
   assert.ok(opus.most > opus.about);
-  const all = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'].reduce((sum, model) => sum + estimate(items, model).about, 0);
+  const all = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'].reduce((sum, model) => sum + estimate(items, model).about, 0);
   assert.ok(all > 3 && all < 7);
 });
